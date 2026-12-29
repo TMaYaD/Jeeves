@@ -31,7 +31,7 @@ AppData, without notifications, location or sync. Linux has no project here.
 The Mac's Share extension (`app/macos/ShareExtension/`) queues what is shared in
 `~/Library/Application Support/loonyb.in.jeeves.shared/`, and the app moves it
 into its own folder for the same drain Android uses
-([`shared_items_folder.dart`](../app/lib/capture/shared_items_folder.dart)). It
+([`SharedItemCollector.swift`](../app/macos/Runner/SharedItemCollector.swift)). It
 is an ordinary folder that only those two programs are given sandbox access to,
 not an App Group: these builds carry no Team ID, so macOS would refuse the
 extension a group folder. A development build has its own folder. The app does

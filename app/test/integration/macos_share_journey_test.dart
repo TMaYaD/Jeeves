@@ -2,8 +2,10 @@
 ///
 /// The Share extension cannot write into the app's container, so it leaves each
 /// item in a folder of its own. This journey starts from that folder and drives
-/// the real host, the real drain and the real Inbox screen; only the two
-/// platform channels that name directories are stood in for.
+/// the real host, the real drain and the real Inbox screen. Only the two
+/// platform channels are stood in for: the ones that name directories, and the
+/// native collecting, which `infra/ci/macos-share-queue-check.sh` and
+/// `infra/ci/macos-share-check.sh` check on a Mac.
 @TestOn('!browser')
 library;
 
@@ -50,6 +52,29 @@ void main() {
   Directory sharedQueue() =>
       Directory(p.join(sharedFolder.path, 'share_inbox'));
 
+  /// Stands in for the native collector: moves the queued images and then the
+  /// queued files into [into].
+  List<String> collectInto(String into) {
+    for (final folder in ['capture_attachments', 'share_inbox']) {
+      final source = Directory(p.join(sharedFolder.path, folder));
+      if (!source.existsSync()) continue;
+      Directory(p.join(into, folder)).createSync(recursive: true);
+      for (final file in source.listSync().whereType<File>()) {
+        if (folder == 'share_inbox' && !file.path.endsWith('.json')) continue;
+        file.renameSync(p.join(into, folder, p.basename(file.path)));
+      }
+    }
+    return [];
+  }
+
+  Future<Object?> answerSharedItems(MethodCall call) async {
+    return switch (call.method) {
+      'getFolderPath' => sharedFolder.path,
+      'collect' => collectInto((call.arguments as Map)['into'] as String),
+      _ => null,
+    };
+  }
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
@@ -68,9 +93,7 @@ void main() {
 
     messenger.setMockMethodCallHandler(
         _pathProviderChannel, (call) async => supportDirectory.path);
-    messenger.setMockMethodCallHandler(_sharedItemsChannel, (call) async {
-      return call.method == 'getFolderPath' ? sharedFolder.path : null;
-    });
+    messenger.setMockMethodCallHandler(_sharedItemsChannel, answerSharedItems);
   });
 
   tearDown(() async {
@@ -160,8 +183,10 @@ void main() {
     (tester) async {
       var lookupsToFail = 1;
       messenger.setMockMethodCallHandler(_sharedItemsChannel, (call) async {
-        if (lookupsToFail-- > 0) throw PlatformException(code: 'unavailable');
-        return sharedFolder.path;
+        if (call.method == 'getFolderPath' && lookupsToFail-- > 0) {
+          throw PlatformException(code: 'unavailable');
+        }
+        return answerSharedItems(call);
       });
       await openInbox(tester);
 
@@ -198,6 +223,33 @@ void main() {
 
       expect(find.text('Book the dentist'), findsOneWidget);
       expect(sharedQueue().listSync(), isEmpty);
+
+      await closeApp(tester);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'what was already collected reaches the Inbox when collecting fails',
+    (tester) async {
+      messenger.setMockMethodCallHandler(_sharedItemsChannel, (call) async {
+        if (call.method == 'collect') {
+          throw PlatformException(code: 'shared_items_folder');
+        }
+        return answerSharedItems(call);
+      });
+      sharedQueue()
+          .listSync()
+          .forEach((queued) => queued.deleteSync());
+      final appQueue =
+          Directory(p.join(supportDirectory.path, 'share_inbox'))
+            ..createSync();
+      File('$_fixtures/text.json')
+          .copySync(p.join(appQueue.path, 'text.json'));
+
+      await openInbox(tester);
+
+      expect(find.text('Call the plumber about the boiler'), findsOneWidget);
 
       await closeApp(tester);
     },
