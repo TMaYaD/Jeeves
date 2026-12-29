@@ -57,10 +57,10 @@ abstract interface class SyncHost {
   /// itself.
   ///
   /// The tombstone is the entity's **effective** deletion: it is there only
-  /// while the entity is not revived. The host's own rule — the merge core's,
-  /// and the SQL in `merge_state.dart` — is that a field whose clock is newer
-  /// than the tombstone is live and revives the entity. So an entity that was
-  /// deleted and then written again is live, and comes back with no tombstone.
+  /// while the entity is not revived. A deleted entity is revived, and comes
+  /// back with no tombstone, only when the fields newer than the tombstone can
+  /// build a whole row of its collection; for a collection with no codec, any
+  /// newer field revives it.
   ///
   /// The fields are every field the host holds, live or not. A deleted entity's
   /// hidden values are what a plugin needs to preserve what the entity held.
