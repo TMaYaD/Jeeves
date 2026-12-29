@@ -27,6 +27,7 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-toast-launch-check.ps1"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -53,6 +54,7 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-toast-launch-check.ps1"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -187,6 +189,8 @@ jobs:
               - 'app/lib/services/nudge_notification_scheduler.dart'
               - 'app/lib/services/habit_notification_response.dart'
               - 'app/lib/services/ritual_notification_response_handler.dart'
+              - 'app/lib/services/windows_toasts.dart'
+              - 'app/lib/services/windows_shell.dart'
               - 'app/lib/providers/notification_permission_provider.dart'
               - 'app/lib/providers/location_source_provider.dart'
               - 'app/lib/services/geofence_registrar_io.dart'
@@ -206,6 +210,7 @@ jobs:
               - 'app/lib/services/platform_helper_io.dart'
               - 'app/lib/auth/sws/wallet_signer.dart'
               - 'infra/ci/windows-app-check.ps1'
+              - 'infra/ci/windows-toast-launch-check.ps1'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
 
@@ -720,3 +725,16 @@ jobs:
       - name: Open the app again
         working-directory: app
         run: flutter test integration_test/windows_relaunch_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      # Real toasts: scheduled, shown and removed, and the Windows setting read.
+      - name: Show and remove real toasts
+        working-directory: app
+        run: flutter test integration_test/windows_notifications_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      - name: Build the app that records toast presses
+        working-directory: app
+        run: flutter build windows --debug -t integration_test/windows_toast_launch.dart
+
+      # A toast button pressed on a closed app, and on a running one.
+      - name: Press toast buttons
+        run: ./infra/ci/windows-toast-launch-check.ps1
