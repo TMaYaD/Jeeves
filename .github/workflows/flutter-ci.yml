@@ -783,3 +783,14 @@ jobs:
       # A toast button pressed on a closed app, and on a running one.
       - name: Press toast buttons
         run: ./infra/ci/windows-toast-launch-check.ps1
+
+      # Windows drops a toast without telling the app; its own log says why.
+      - name: Say what Windows did with the toasts
+        if: failure()
+        run: |
+          "session: $([System.Diagnostics.Process]::GetCurrentProcess().SessionId)"
+          Get-Service -Name 'Wpn*' | Format-Table Name, Status
+          Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\loonyb.in.jeeves' -ErrorAction SilentlyContinue
+          Get-WinEvent -LogName 'Microsoft-Windows-PushNotification-Platform/Operational' -MaxEvents 80 -ErrorAction SilentlyContinue |
+            Sort-Object TimeCreated |
+            ForEach-Object { "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $($_.Message)" }
