@@ -44,8 +44,8 @@ Applications **before** opening it.
 
 The app is not signed with an Apple certificate, so macOS blocks the first
 opening. On macOS 12 to 14, right-click the app and choose Open. On macOS 15 or
-later, try to open it, then choose System Settings → Privacy & Security → Open
-Anyway.
+later, try to open it, then choose System Settings → Privacy & Security →
+Open Anyway.
 
 To update, quit Jeeves and replace the app in Applications. If macOS then asks
 for your login password to let Jeeves read its saved items, choose
