@@ -22,7 +22,7 @@ Deletion in `user_preferences` is modelled as a **tombstone** — a present row 
 
 So "absent → keep whatever is local" can never swallow a legitimate delete.
 
-Entities are tombstoned too, never forgotten, so a rebuild deletes the row rather than resurrecting it. A later write brings a deleted entity back only if it carries every required column; a lone field edit leaves it deleted on every device (`collection_codecs.dart`).
+Entities are tombstoned too, never forgotten, so a rebuild deletes the row rather than resurrecting it. Deleted entities with a codec return only once later writes together hold every required column; a lone field edit leaves it deleted on every device (`collection_codecs.dart`).
 
 ## The strategy registry (executable contract)
 
