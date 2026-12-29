@@ -11,10 +11,13 @@ import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/database/daos/focus_session_dao.dart'
+    show focusSessionDispositionIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
-import 'package:jeeves/sync/ids.dart' show focusSessionTaskIdFor;
+import 'package:jeeves/sync/ids.dart'
+    show focusSessionTaskIdFor;
 
 import '../test_helpers.dart';
 
@@ -367,6 +370,208 @@ void main() {
       );
 
       expect(await planDisposition(sessionId, 'Y'), 'leave');
+    });
+  });
+
+  group('implied Dispositions', () {
+    Future<void> syncedPlanRow(
+      String outcomeId,
+      String sessionId, {
+      String? disposition,
+    }) {
+      return db.into(db.focusSessionTasks).insert(FocusSessionTasksCompanion(
+            id: Value(focusSessionTaskIdFor(sessionId, outcomeId)),
+            focusSessionId: Value(sessionId),
+            taskId: Value(outcomeId),
+            position: const Value(1),
+            userId: const Value(_userId),
+            addedDuringExecutionAt: Value(_t0),
+            disposition: Value(disposition),
+          ));
+    }
+
+    /// An off-Plan Disposition another device wrote, arrived through sync.
+    Future<void> syncedOffPlanRow(
+      String outcomeId,
+      String sessionId,
+      String disposition,
+    ) {
+      return db
+          .into(db.focusSessionDispositions)
+          .insert(FocusSessionDispositionsCompanion(
+            id: Value(focusSessionDispositionIdFor(sessionId, outcomeId)),
+            focusSessionId: Value(sessionId),
+            taskId: Value(outcomeId),
+            disposition: Value(disposition),
+            userId: const Value(_userId),
+          ));
+    }
+
+    Future<Map<String, String?>> planDispositions() async => {
+          for (final row in await db.select(db.focusSessionTasks).get())
+            row.taskId: row.disposition,
+        };
+
+    Future<Map<String, String?>> offPlanDispositions() async => {
+          for (final row in await dispositions()) row.taskId: row.disposition,
+        };
+
+    List<CapturedOp> planOps(String sessionId, String taskId) => [
+          for (final op in capture.forCollection(focusSessionTasksCollection))
+            if (op.entityId == focusSessionTaskIdFor(sessionId, taskId) &&
+                op.fields['disposition'] != null)
+              op,
+        ];
+
+    List<CapturedOp> offPlanOps(String sessionId, String taskId) => [
+          for (final op
+              in capture.forCollection(focusSessionDispositionsCollection))
+            if (op.entityId == focusSessionDispositionIdFor(sessionId, taskId))
+              op,
+        ];
+
+    test('are written for an undecided Plan member and an undecided off-Plan '
+        'Outcome, each in its own table', () async {
+      await seedOutcome(_plan);
+      final actionId = await seedOutcome('X');
+      final sessionId = await openSession();
+      await syncedStint('X', actionId, sessionId);
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {},
+        impliedDispositions: const {_plan: 'rollover', 'X': 'rollover'},
+        now: _close,
+      );
+
+      expect(await planDispositions(), {_plan: 'rollover'});
+      expect(await offPlanDispositions(), {'X': 'rollover'});
+      expect(planOps(sessionId, _plan).single.fields['disposition'],
+          'rollover');
+      expect(offPlanOps(sessionId, 'X').single.fields['disposition'],
+          'rollover');
+    });
+
+    test('never replace a Disposition already on a Plan row', () async {
+      await seedOutcome(_plan);
+      await seedOutcome('Y');
+      final sessionId = await openSession();
+      await syncedPlanRow('Y', sessionId, disposition: 'leave');
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {},
+        impliedDispositions: const {'Y': 'rollover'},
+        now: _close,
+      );
+
+      expect((await planDispositions())['Y'], 'leave');
+      expect(planOps(sessionId, 'Y'), isEmpty);
+    });
+
+    test('never replace an existing off-Plan Disposition', () async {
+      await seedOutcome(_plan);
+      final actionId = await seedOutcome('X');
+      final sessionId = await openSession();
+      await syncedStint('X', actionId, sessionId);
+      await syncedOffPlanRow('X', sessionId, 'leave');
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {},
+        impliedDispositions: const {'X': 'rollover'},
+        now: _close,
+      );
+
+      expect(await offPlanDispositions(), {'X': 'leave'});
+      expect(offPlanOps(sessionId, 'X'), isEmpty);
+    });
+
+    for (final minutes in [null, 15]) {
+      test(
+          'an existing off-Plan rollover stands when nothing is implied '
+          '(stated minutes: $minutes)', () async {
+        await seedOutcome(_plan);
+        final actionId = await seedOutcome('X');
+        final sessionId = await openSession();
+        await syncedStint('X', actionId, sessionId);
+        await syncedOffPlanRow('X', sessionId, 'rollover');
+
+        await db.focusSessionDao.reviewAndCloseSession(
+          sessionId: sessionId,
+          dispositions: const {},
+          offPlanLoggedMinutes: {'X': ?minutes},
+          now: _close,
+        );
+
+        expect(await offPlanDispositions(), {'X': 'rollover'});
+        expect(offPlanOps(sessionId, 'X'), isEmpty);
+      });
+    }
+
+    test('give a completed Outcome no Disposition, on the Plan or off it',
+        () async {
+      await seedOutcome(_plan);
+      final actionId = await seedOutcome('X');
+      await markDone(_plan);
+      await markDone('X');
+      final sessionId = await openSession();
+      await syncedStint('X', actionId, sessionId);
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {},
+        impliedDispositions: const {_plan: 'rollover', 'X': 'rollover'},
+        now: _close,
+      );
+
+      expect(await planDispositions(), {_plan: null});
+      expect(await dispositions(), isEmpty);
+    });
+
+    test('lose to the user\'s choice, which still replaces a value already on '
+        'the row', () async {
+      await seedOutcome(_plan);
+      await seedOutcome('Y');
+      final actionId = await seedOutcome('X');
+      final sessionId = await openSession();
+      await syncedPlanRow('Y', sessionId, disposition: 'rollover');
+      await syncedStint('X', actionId, sessionId);
+      await syncedOffPlanRow('X', sessionId, 'rollover');
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {_plan: 'leave', 'Y': 'leave', 'X': 'leave'},
+        impliedDispositions: const {
+          _plan: 'rollover',
+          'Y': 'rollover',
+          'X': 'rollover',
+        },
+        now: _close,
+      );
+
+      expect(await planDispositions(), {_plan: 'leave', 'Y': 'leave'});
+      expect(await offPlanDispositions(), {'X': 'leave'});
+    });
+
+    test('apply to an off-Plan Outcome the user stated minutes for', () async {
+      await seedOutcome(_plan);
+      await seedOutcome('X');
+      final sessionId = await openSession();
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {},
+        impliedDispositions: const {'X': 'rollover'},
+        offPlanLoggedMinutes: const {'X': 15},
+        now: _close,
+      );
+
+      expect(await offPlanDispositions(), {'X': 'rollover'});
+      expect(offPlanOps(sessionId, 'X'), hasLength(1));
+      final stint = await db.select(db.timeLogs).getSingle();
+      expect(stint.taskId, 'X');
+      expect(stint.focusSessionId, sessionId);
     });
   });
 }
