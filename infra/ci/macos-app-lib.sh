@@ -70,7 +70,7 @@ window_names() {
 main_window_is_open() {
   local names
   names="$(window_names 2>/dev/null)" || return 1
-  [[ "$names" == *"Jeeves"* ]]
+  [[ "$names" == *"${process_name}"* ]]
 }
 
 bring_to_front() {
@@ -143,12 +143,12 @@ exists_in_app() {
   system_events "tell process \"${process_name}\" to exists $1" 2>/dev/null
 }
 
-sheet_is_open() { [ "$(exists_in_app 'sheet 1 of window "Jeeves"')" = "true" ]; }
+sheet_is_open() { [ "$(exists_in_app "sheet 1 of window \"${process_name}\"")" = "true" ]; }
 go_to_is_open() {
-  [ "$(exists_in_app 'sheet 1 of sheet 1 of window "Jeeves"')" = "true" ]
+  [ "$(exists_in_app "sheet 1 of sheet 1 of window \"${process_name}\"")" = "true" ]
 }
 go_to_is_closed() {
-  [ "$(exists_in_app 'sheet 1 of sheet 1 of window "Jeeves"')" = "false" ]
+  [ "$(exists_in_app "sheet 1 of sheet 1 of window \"${process_name}\"")" = "false" ]
 }
 
 # Points the open or save dialog at $1, through its "Go to" field.

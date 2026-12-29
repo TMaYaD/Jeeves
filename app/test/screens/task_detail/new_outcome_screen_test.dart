@@ -100,6 +100,14 @@ void main() {
     expect(titleText(tester), 'Call the bank');
   });
 
+  testWidgets('the title field hint is "Title"', (tester) async {
+    await open(tester, title: '');
+
+    final field = tester.widget<TextField>(
+        find.byKey(const Key('new_outcome_title')));
+    expect(field.decoration!.hintText, 'Title');
+  });
+
   testWidgets('the confirm button waits for a title', (tester) async {
     await open(tester, title: '');
 

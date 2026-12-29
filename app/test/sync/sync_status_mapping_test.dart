@@ -289,5 +289,22 @@ void main() {
       expect(find.byIcon(Icons.folder_shared), findsOneWidget);
       expect(find.byTooltip('Syncing through a folder'), findsOneWidget);
     });
+
+    testWidgets('before the first value it says it is checking, not local only', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: SyncIndicator(indication: null)));
+
+      expect(find.byTooltip('Checking sync'), findsOneWidget);
+      expect(find.byTooltip('Local only'), findsNothing);
+    });
+
+    testWidgets('local only says so', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: SyncIndicator(
+          indication: (status: SyncStatus.localOnly, hasSomethingToReport: false),
+        ),
+      ));
+
+      expect(find.byTooltip('Local only'), findsOneWidget);
+    });
   });
 }

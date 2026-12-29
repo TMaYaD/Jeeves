@@ -266,8 +266,14 @@ class FolderSyncController {
   }
 
   /// The plugin [_attach] is starting right now, if any. Turn Off stops it at once
-  /// instead of letting its first pass run while Turn Off waits its turn.
+  /// instead of letting its first pass run while Turn Off waits its turn. A Turn
+  /// Off that arrives before the plugin exists is remembered by
+  /// [_turnOffsWaiting].
   OpLogFolderPlugin? _starting;
+
+  /// Turn Offs that were asked for and are still waiting for their turn. While
+  /// there is one, [_attach] starts no plugin: the person has turned sync off.
+  int _turnOffsWaiting = 0;
 
   Future<void> _attach(String folderId, SegmentFolder folder) async {
     // A retry after a failure says nothing until it knows: the failure stands.
@@ -278,6 +284,9 @@ class FolderSyncController {
       _plugin = null;
       await host.detach(opLogFolderPluginId);
     }
+    // No await between this check and setting [_starting]: a Turn Off then
+    // either is seen here or finds the plugin to stop.
+    if (_turnOffsWaiting > 0) return;
     // What the plugin reported while starting, applied once it is attached.
     bool? startPassUsable;
     late final OpLogFolderPlugin plugin;
@@ -350,10 +359,13 @@ class FolderSyncController {
 
   /// Turn folder sync off. Files already in the folder stay there.
   Future<void> turnOff() {
-    // Stop a plugin that is still starting before waiting for the queue: its first
-    // pass must not write or read once the person has turned sync off.
+    // Before waiting for the queue, because the first pass must not write or read
+    // once the person has turned sync off: a plugin that is still starting is
+    // stopped, and one that does not exist yet is never made, by the count.
+    _turnOffsWaiting++;
     unawaited(_starting?.stop());
     return _inLifecycle(() async {
+      _turnOffsWaiting--;
       final binding = await activeBinding();
       if (binding == null) {
         _setRunState(FolderSyncRunState.notRunning);

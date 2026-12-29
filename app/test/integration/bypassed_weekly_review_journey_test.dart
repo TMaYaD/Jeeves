@@ -183,6 +183,26 @@ void main() {
       expect(await db.focusSessionDao.watchBypassDecisions().first, isEmpty);
     });
 
+    test('an Outcome completed after the snapshot stays Done on Someday/Maybe, '
+        'and is dropped without a decision (#1568)', () async {
+      await review().loadAllSnapshots();
+      await toBypassedStep();
+      final actions = container.read(bypassActionsProvider);
+      final first = state().bypassedNextUndecided!.id;
+      final other = first == 'a' ? 'b' : 'a';
+      await db.todoDao.markDone(first);
+      final completed = (await db.todoDao.getTodo(first))!;
+
+      await review().decideBypassed(first, actions.moveToSomedayMaybe);
+
+      final row = (await db.todoDao.getTodo(first))!;
+      expect(row.doneAt, completed.doneAt);
+      expect(row.intent, completed.intent);
+      expect(state().bypassedDecidedIds, isEmpty);
+      expect(state().bypassedNav.items!.map((t) => t.id), [other]);
+      expect(await db.focusSessionDao.watchBypassDecisions().first, isEmpty);
+    });
+
     test('Back never offers a decided Outcome again, in step or on '
         're-entry', () async {
       await review().loadAllSnapshots();

@@ -637,7 +637,7 @@ class SyncIndicator extends StatelessWidget {
           const Color(0xFF16A34A),
           'Syncing through a folder',
         ),
-      null => (Icons.cloud_off_outlined, const Color(0xFF9CA3AF), 'Local only'),
+      null => (Icons.cloud_outlined, const Color(0xFF9CA3AF), 'Checking sync'),
     };
 
     final glyph = Tooltip(

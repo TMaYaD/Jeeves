@@ -85,12 +85,27 @@ class FolderWriter {
     return acknowledged;
   }
 
-  /// Turn the merged state into ops once per binding, in one transaction with
-  /// the marker that says it was done. [snapshot] is the host's upload read, so
-  /// no value older than an entity's deletion is in it: the folder is not
-  /// encrypted.
+  /// Turn the merged state into ops once each time the folder is turned on, in
+  /// one transaction with the marker that says it was done. [snapshot] is the
+  /// host's upload read, so no value older than an entity's deletion is in it:
+  /// the folder is not encrypted.
+  ///
+  /// Records still waiting from before are replaced by the snapshot, which
+  /// covers them: one of them may hold text deleted while the folder was off.
+  /// Only a record with bytes already in the file is kept, so it is finished and
+  /// the chain stays whole. Nothing changes while that cannot be told.
   Future<void> enqueueSnapshotOnce(Stream<Change> Function() snapshot) async {
     if ((await _binding()).snapshotEnqueued) return;
+    // Only the oldest can be in the file: each record leaves the queue before
+    // the next one is appended.
+    final oldest = await _oldestPending();
+    var oldestIsInFile = false;
+    if (oldest != null) {
+      if (!await mayProceed()) return;
+      final inFile = await _hasBytesInFile(oldest);
+      if (inFile == null) return;
+      oldestIsInFile = inFile;
+    }
     final entries = await snapshot().toList();
     // Collecting the snapshot takes time; the device may have stopped being
     // eligible meanwhile.
@@ -98,12 +113,61 @@ class FolderWriter {
     await database.transaction(() async {
       final state = await _AuthorState.load(this);
       if (state.snapshotEnqueued) return;
+      // In this transaction with the snapshot: a dropped change may exist
+      // nowhere else on its way to the folder.
+      if (oldest != null) {
+        await _dropPending(state, keptId: oldestIsInFile ? oldest.id : null);
+      }
       for (final change in entries) {
         await _enqueue(state, change, 'snapshot:$memberId:${state.nextAuthorSeq}');
       }
       state.snapshotEnqueued = true;
       await state.save(this);
     });
+  }
+
+  Future<FolderPendingAppendRow?> _oldestPending() => (database.select(database.folderPendingAppends)
+        ..where((row) => row.folderId.equals(folderId))
+        ..orderBy([(row) => OrderingTerm(expression: row.id)])
+        ..limit(1))
+      .getSingleOrNull();
+
+  /// Whether any byte of [pending] is in the current segment; null when that
+  /// cannot be told (an alarm has been raised where it is found).
+  Future<bool?> _hasBytesInFile(FolderPendingAppendRow pending) async {
+    final binding = await _binding();
+    final path = '$_ownDirectory/${segmentFileName(binding.segmentNumber)}';
+    final int actual;
+    try {
+      actual = await folder.length(path) ?? 0;
+    } on FolderSizeUnknown {
+      return null;
+    }
+    final tail = await _reconcileTail(path, binding.segmentNumber, binding.segmentLengthBytes,
+        actual, Uint8List.fromList(pending.record));
+    if (tail == null) return null;
+    return tail.complete || tail.offset > 0;
+  }
+
+  /// Delete every queued record but [keptId], and wind the chain back to where
+  /// the first deleted one stood, so its position is used again.
+  Future<void> _dropPending(_AuthorState state, {required int? keptId}) async {
+    final first = await (database.select(database.folderPendingAppends)
+          ..where((row) =>
+              row.folderId.equals(folderId) & row.id.isBiggerThanValue(keptId ?? 0))
+          ..orderBy([(row) => OrderingTerm(expression: row.id)])
+          ..limit(1))
+        .getSingleOrNull();
+    if (first == null) return;
+    final envelope = readRecords(Uint8List.fromList(first.record)).single.envelope;
+    state.nextAuthorSeq = first.authorSeq;
+    // The first position in a chain has no predecessor; its header holds zeroes.
+    state.lastEnvelopeHash =
+        first.authorSeq == 1 ? null : OpHeader.parse(envelope).prevAuthorHash;
+    await (database.delete(database.folderPendingAppends)
+          ..where((row) =>
+              row.folderId.equals(folderId) & row.id.isBiggerOrEqualValue(first.id)))
+        .go();
   }
 
   Future<void> _enqueue(_AuthorState state, Change change, String opName) async {
@@ -147,7 +211,8 @@ class FolderWriter {
 
   /// Write pending records to the segment file, in order, recording the length
   /// after each. Stops, with an alarm, when the file is not what this device
-  /// left.
+  /// left. Writes nothing until [enqueueSnapshotOnce] has queued the snapshot:
+  /// what is queued until then may hold text deleted meanwhile.
   Future<void> appendPending() async {
     try {
       await _appendPendingRecords();
@@ -163,18 +228,15 @@ class FolderWriter {
   Future<void> _appendPendingRecords() async {
     while (true) {
       if (!await mayProceed()) return;
-      final pending = await (database.select(database.folderPendingAppends)
-            ..where((row) => row.folderId.equals(folderId))
-            ..orderBy([(row) => OrderingTerm(expression: row.id)])
-            ..limit(1))
-          .getSingleOrNull();
+      var binding = await _binding();
+      if (!binding.snapshotEnqueued) return;
+      final pending = await _oldestPending();
       if (pending == null) {
         // Nothing to write, but the file this device already wrote must still be
         // there: a rollback is found without waiting for another edit.
         await _checkOwnSegmentHoldsRecordedLength();
         return;
       }
-      var binding = await _binding();
       final now = nowMs();
       final record = Uint8List.fromList(pending.record);
       var segmentNumber = binding.segmentNumber;

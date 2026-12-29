@@ -151,7 +151,6 @@ class OpLogFolderPlugin implements SyncPlugin {
       // The eligibility check again, before the first write: enrolling can finish
       // while this device is starting, and a signed-in device writes nothing.
       await _refuseIfIneligible();
-      await _writer.enqueueSnapshotOnce(_host.uploadSnapshot);
       await _runPass();
     });
     // Turned off during the first pass: stop() had no timer to cancel then, so
@@ -209,10 +208,12 @@ class OpLogFolderPlugin implements SyncPlugin {
       });
 
   /// Write what is waiting, then read the peers, and report whether the folder
-  /// could be used for both.
+  /// could be used for both. The snapshot is queued here rather than at start, so
+  /// one that had to wait for the file is tried again by the next pass.
   Future<void> _runPass() async {
     var folderUsable = false;
     try {
+      await _writer.enqueueSnapshotOnce(_host.uploadSnapshot);
       await _writer.appendPending();
       await _scanPeers();
       // Stopped or no longer eligible: nothing more is asked of the folder.
