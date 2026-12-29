@@ -1,6 +1,6 @@
 # Releases
 
-How the Jeeves **app** versions and tags builds. Distribution channel wiring (Firebase App Distribution groups, Play Store tracks) is **not** covered here yet — see follow-up work. The Mac app is built and signed by hand, under [Mac app](#mac-app-a-distributable-build).
+How the Jeeves **app** versions and tags builds. Distribution channel wiring (Firebase App Distribution groups, Play Store tracks) is **not** covered here yet — see follow-up work. CD builds the Mac app without an Apple certificate ([Mac builds](#mac-builds)); signing it is done by hand ([Mac app](#mac-app-a-distributable-build)).
 
 ## Server releases
 
@@ -84,8 +84,33 @@ This is acceptable at single-contributor scale. Switch to a release branch (`rel
 - `.github/workflows/cd-app.yml` is the source of truth. The `version` job computes `version` and `pubspec_version`; downstream build/publish jobs stamp those into `pubspec.yaml` and produce APK/AAB/web artifacts.
 - The workflow triggers on `workflow_run` of `Flutter CI` on `main` (alpha builds) and on `push` of GA / stage tags (release builds).
 - CI builds (CD and PR APKs) pass `--dart-define=JEEVES_GIT_SHA=<short sha>`; local builds omit it. Settings → About shows `Version <versionName> (<versionCode>)`, plus ` · sha` when the build carries one. Among mainline alpha builds, a higher versionCode means a later CD run; a tagged build can build an older commit, so to claim a device contains a merge, check that the merge is an ancestor of the sha shown, not the versionCode.
-- GitHub Releases are created only when HEAD carries a GA or stage tag. Mid-stage builds (alphas, post-tag betas/rcs) produce artifacts but no Release entry.
+- GitHub Releases are created only when HEAD carries a GA or stage tag. Mid-stage builds (alphas, post-tag betas/rcs) produce artifacts but no Release entry; their Mac builds go to [the development builds repository](#mac-builds).
 - No APK is sent to Firebase or attached to a GitHub Release until the `start-check-android` job has installed it on an emulator and seen it reach its first screen and stay running: the app's own activity has to be the resumed one when the settle window ends, and the app's log must show no unhandled exception. A release build that dies on launch — or that never gets past the system permission dialog — stops there, instead of reaching a tester (#1138, #1284).
+
+## Mac builds
+
+CD publishes the Mac app, one universal zip named `jeeves-macos-<version>-<build>.zip`, in one of two places:
+
+| Build | Repository | Release |
+|---|---|---|
+| `main` commit | [`TMaYaD/Jeeves-dev-builds`](https://github.com/TMaYaD/Jeeves-dev-builds/releases/latest), which holds no code | tag `v<version>`, marked "Latest" |
+| GA or stage tag | this repository | the release for that tag, beside the Android and web files |
+
+CD makes the tags in the development repository; never make one by hand. The first line of each release text, `Commit: TMaYaD/Jeeves@<sha>`, is how CD knows what has been built: do not edit it.
+
+A `main` commit gets no Mac build when nothing changed since the last published one that can affect the Mac app ([`macos-dev-build-scope.sh`](../infra/ci/macos-dev-build-scope.sh) holds the list), or when a newer one is already published.
+
+If the Mac build fails on `main`, the run is red and the next one tries again; Android delivery is unaffected. On a tag it holds back the GitHub release until "Re-run failed jobs" succeeds.
+
+The Mac shows the same full version as Android: the build replaces the digits-only name Flutter would give it. A tagged build older than an installed development build refuses that build's data rather than damaging it ([Going back to an older build](#going-back-to-an-older-build)).
+
+### `DEV_BUILDS_TOKEN`
+
+The key that lets CD publish development builds: a repository secret of this repository holding a fine-grained personal access token, limited to `TMaYaD/Jeeves-dev-builds`, with **Contents: Read and write**. Only the last step of the *Publish development build* job reads it. The development repository needs at least one commit, such as a README.
+
+To replace it, make a new token, save it under the same name, re-run *Publish development build* on the newest App CD run, then delete the old token.
+
+While the secret is missing, the run stays green with a notice that no development build was published. An expired or refused token fails that job with an error naming the secret.
 
 ## Firebase App Distribution channels
 

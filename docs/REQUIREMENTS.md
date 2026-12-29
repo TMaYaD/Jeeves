@@ -163,7 +163,7 @@ To build a hybrid productivity application that merges the rigid organizational 
 
 * **An older build never touches data written by a newer one.** When a store carries a schema version this build does not know, neither store is opened, nothing is migrated, projected or written, and the file keeps its version and every row. The app says the data belongs to a newer Jeeves, and nothing changed.
 
-* **Build version in Settings → About:** it always shows the running build's version name and build number, plus the short commit sha when the build carries one (CI builds do; local builds omit it) (e.g. `Version 1.3.0-alpha.17 (412) · a1b2c3d`), read from the build, not a checked-in value.
+* **Build version in Settings → About:** it shows the running build's version name and build number, read from the build, plus the short commit sha on CI builds (e.g. `Version 1.3.0-alpha.17 (412) · a1b2c3d`). One CD run gives every platform the same version.
 
 * **Export (developer options):** The app can export the current user's GTD data to a JSON file: Captures, Outcomes, Actions, Tags (Labels, Areas, Folders, Persons), TimeLogs, FocusSessions and their links. No preference and no credential is ever exported. The export is the same encoding sync uses ([ADR-0047](adr/0047-export-is-the-op-log-wire-encoding-and-import-detects-it-silently.md)), so a round-trip loses nothing.
 
