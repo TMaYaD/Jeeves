@@ -11,6 +11,7 @@ import 'package:jeeves/database/daos/todo_dao.dart'
         OutcomeAlreadyDoneException,
         StaleFollowUpActionException,
         StaleFollowUpDateException,
+        UnmentionedTimeWindowException,
         StalePersonSelectionException;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/follow_up_change.dart';
@@ -2598,6 +2599,106 @@ void main() {
       expect(after.intent, before.intent);
       expect(after.lastClarifiedAt, before.lastClarifiedAt);
       expect(await db.todoDao.getPersonTagIdsForTodo('w7'), isEmpty);
+    });
+  });
+
+  group('TodoDao — a follow-up date and a named time window (#1579)', () {
+    late GtdDatabase db;
+
+    setUp(() async {
+      db = _openInMemory();
+      await _insertTodo(db, id: 'o1', title: 'Chase the invoice');
+      await _insertPersonTag(db, id: 'alice', name: 'Alice');
+      await seedCurrentAction(db,
+          outcomeId: 'o1', text: 'Chase', userId: _userId);
+      await db.into(db.timeWindows).insert(TimeWindowsCompanion(
+            id: const Value('mornings'),
+            userId: const Value(_userId),
+            name: const Value('Tuesday mornings'),
+            hours: const Value('[{"day":2,"start":"09:00","end":"12:00"}]'),
+            createdAt: Value(DateTime.utc(2026, 7, 1)),
+          ));
+    });
+    tearDown(() async => db.close());
+
+    Future<Action> action() async =>
+        (await db.actionDao.getCurrentAction('o1'))!;
+
+    Future<void> attachWindow(String windowId) async {
+      final id = (await action()).id;
+      await (db.update(db.actions)..where((a) => a.id.equals(id)))
+          .write(ActionsCompanion(timeWindowId: Value(windowId)));
+    }
+
+    Future<bool> route(FollowUpChange followUp) => db.todoDao.applyRouting('o1',
+        to: RoutingKind.waitingFor,
+        personTagIds: {'alice'},
+        followUp: followUp,
+        userId: _userId);
+
+    Future<void> expectRefusedAndUnchanged(FollowUpChange followUp) async {
+      Future<Todo> outcome() =>
+          (db.select(db.todos)..where((t) => t.id.equals('o1'))).getSingle();
+      final before = await outcome();
+      final actionBefore = await action();
+
+      await expectLater(
+          route(followUp), throwsA(isA<UnmentionedTimeWindowException>()));
+
+      expect((await outcome()).intent, before.intent);
+      expect((await outcome()).lastClarifiedAt, before.lastClarifiedAt);
+      expect(await db.todoDao.getPersonTagIdsForTodo('o1'), isEmpty);
+      expect((await action()).timeWindowId, actionBefore.timeWindowId);
+      expect((await action()).timeContext, actionBefore.timeContext);
+    }
+
+    test('a date over a window the sheet did not mention is refused', () async {
+      await attachWindow('mornings');
+
+      await expectRefusedAndUnchanged(FollowUpChange.set(_shownDay));
+    });
+
+    test('a date over a different window than the mentioned one is refused',
+        () async {
+      await attachWindow('mornings');
+
+      await expectRefusedAndUnchanged(FollowUpChange.set(_shownDay,
+          replacesTimeWindowIds: const {'o1': 'evenings'}));
+    });
+
+    test('a date over the mentioned window lands and replaces it', () async {
+      await attachWindow('mornings');
+
+      expect(
+          await route(FollowUpChange.set(_shownDay,
+              replacesTimeWindowIds: const {'o1': 'mornings'})),
+          isTrue);
+
+      expect((await action()).timeWindowId, isNull);
+      expect(TimeContext.tryParse((await action()).timeContext)?.fromDate,
+          _shownDay);
+    });
+
+    test('a window id with no row is no window', () async {
+      await attachWindow('deleted-meanwhile');
+
+      expect(await route(FollowUpChange.set(_shownDay)), isTrue);
+    });
+
+    test('removing a date leaves the window where it is', () async {
+      // Two devices editing while apart can leave one Action with both, as a
+      // sync would write it: the window governs.
+      final id = (await action()).id;
+      await (db.update(db.actions)..where((a) => a.id.equals(id))).write(
+          ActionsCompanion(
+              timeWindowId: const Value('mornings'),
+              timeContext: Value(TimeContext.create(
+                  fromDate: _shownDay, days: const {2})!.encode())));
+
+      expect(await route(const FollowUpChange.remove()), isTrue);
+
+      expect((await action()).timeWindowId, 'mornings');
+      expect((await action()).timeContext, isNull);
     });
   });
 

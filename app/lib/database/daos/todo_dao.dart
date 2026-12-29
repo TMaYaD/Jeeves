@@ -1822,8 +1822,10 @@ AND ${nextPersonArmSql('todos')}''';
   /// A route that cannot write what the user chose is refused instead of
   /// landed: [personTagIds] naming a Person who no longer exists throws
   /// [StalePersonSelectionException], and a [followUp] date with no Action to
-  /// carry it throws [FollowUpDateNotApplicableException]. Both throw inside
-  /// the transaction, so the Outcome is left as it was.
+  /// carry it throws [FollowUpDateNotApplicableException]. A date that would
+  /// replace a named time window [FollowUpChange.replacesTimeWindowIds] does
+  /// not mention throws [UnmentionedTimeWindowException]. All of these throw
+  /// inside the transaction, so the Outcome is left as it was.
   ///
   /// A route whose Outcome is gone is refused for nothing it carries: there is
   /// no write left to refuse, so it writes nothing and returns `false`.
@@ -2025,8 +2027,10 @@ AND ${nextPersonArmSql('todos')}''';
   /// Like [applyRouting], a route that cannot write what the user chose is
   /// refused rather than landed: [personTagIds] naming a Person who no longer
   /// exists throws [StalePersonSelectionException], and a [followUp] date with
-  /// no Action to carry it throws [FollowUpDateNotApplicableException]. Either
-  /// throw rolls the whole batch back, so nothing is written.
+  /// no Action to carry it throws [FollowUpDateNotApplicableException], and one
+  /// that would replace a time window the user was not told about throws
+  /// [UnmentionedTimeWindowException]. Any of these throws rolls the whole batch
+  /// back, so nothing is written.
   ///
   /// A batch whose Outcomes are all gone is refused for nothing it carries:
   /// there is no route left to refuse, so it writes nothing and returns the
@@ -2370,6 +2374,11 @@ AND ${nextPersonArmSql('todos')}''';
   /// [FollowUpDateNotApplicableException], rolling the whole route back rather
   /// than landing a route that dropped the date the user chose. Removing a
   /// date on an Actionless Outcome stays a no-op: there is no date to remove.
+  ///
+  /// An Action has at most one time, so a date replaces the named time window
+  /// it carries. That is refused with [UnmentionedTimeWindowException] unless
+  /// [FollowUpChange.replacesTimeWindowIds] names that window for [todoId].
+  /// Removing a date never drops a window.
   Future<void> _applyFollowUp(
     String todoId,
     FollowUpChange followUp, {
@@ -2394,9 +2403,19 @@ AND ${nextPersonArmSql('todos')}''';
         throw FollowUpDateNotApplicableException(todoId);
       }
     }
+    final window =
+        (await actionDao.currentTimeWindowsOf({todoId}))[todoId];
+    if (!followUp.isRemoval &&
+        window != null &&
+        followUp.replacesTimeWindowIds[todoId] != window.id) {
+      throw UnmentionedTimeWindowException(todoId);
+    }
     final existing = TimeContext.tryParse(current.timeContext);
     final TimeContext? next;
-    if (followUp.isRemoval) {
+    if (followUp.isRemoval && window != null) {
+      // The window governs, and writing any TimeContext would clear it.
+      next = null;
+    } else if (followUp.isRemoval) {
       next = TimeContext.create(
         days: existing?.days,
         startMinute: existing?.startMinute,
@@ -2940,6 +2959,21 @@ class FollowUpDateNotApplicableException implements Exception {
   @override
   String toString() =>
       'No Action to carry the follow-up date on Outcome $outcomeId';
+}
+
+/// Thrown by [TodoDao.applyRouting] and [TodoDao.applyRoutingToOutcomes] when
+/// a follow-up date would replace a named time window the user was not told
+/// about. The whole write is rolled back; nothing was written.
+class UnmentionedTimeWindowException implements Exception {
+  const UnmentionedTimeWindowException(this.outcomeId);
+
+  /// The Outcome whose current Action carries the window.
+  final String outcomeId;
+
+  @override
+  String toString() =>
+      'A follow-up date would replace an unmentioned time window on Outcome '
+      '$outcomeId';
 }
 
 /// Thrown by [TodoDao.applyRouting] when a follow-up removal is bound to an
