@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../database/gtd_database.dart';
 import '../outcome_picker_sheet.dart';
+import '../outcome_suggestion_row.dart';
 import 'guided_clarify.dart' show GuidedChoiceRow;
 import 'guided_clarify_flow.dart';
 
@@ -99,6 +100,17 @@ class _GuidedOutcomeQuestionState extends State<GuidedOutcomeQuestion> {
             hintText: 'Car insurance renewed',
             border: OutlineInputBorder(),
           ),
+        ),
+        OutcomeSuggestionRow(
+          capture: widget.capture,
+          draftUntouched: _outcome.text.isEmpty,
+          onUse: (text) {
+            _outcome.text = text;
+            _outcome.selection = TextSelection.collapsed(
+              offset: _outcome.text.length,
+            );
+            return true;
+          },
         ),
         Align(
           alignment: Alignment.centerLeft,

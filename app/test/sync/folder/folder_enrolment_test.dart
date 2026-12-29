@@ -16,6 +16,7 @@ import 'package:jeeves/providers/folder_sync_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/providers/vault_sync_provider.dart';
 import 'package:jeeves/sync/folder/folder_metadata.dart';
+import 'package:jeeves/sync/folder/folder_platform.dart';
 import 'package:jeeves/sync/folder/folder_refusal.dart';
 import 'package:jeeves/sync/folder/folder_setup.dart';
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';

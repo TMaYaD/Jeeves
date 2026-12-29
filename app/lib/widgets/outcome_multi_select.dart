@@ -318,6 +318,10 @@ List<Tag> _labelsOnEvery(WidgetRef ref, Set<String> ids) {
   return [for (final id in common ?? <String>{}) byId[id]!];
 }
 
+/// Shown when a bulk status change fails to save: the routing bar's words for
+/// a write that did not land.
+const _kWriteFailedMessage = 'Operation failed. Please try again.';
+
 Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
     String userId, Set<String> ids, VoidCallback onDone) async {
   final choice = await showModalBottomSheet<RoutingKind>(
@@ -409,6 +413,13 @@ Future<void> _showStatusSheet(BuildContext context, GtdDatabase database,
     messenger?.showSnackBar(const SnackBar(
         content: Text('An Outcome has no Action and no title, so the follow-up '
             'date cannot be saved. Nothing was changed.')));
+    return;
+  } catch (error, stackTrace) {
+    // The batch is one transaction, so nothing was written; keep the
+    // selection so the user can choose again.
+    debugPrint('Bulk status change failed: $error\n$stackTrace');
+    messenger?.showSnackBar(
+        const SnackBar(content: Text(_kWriteFailedMessage)));
     return;
   }
   onDone();

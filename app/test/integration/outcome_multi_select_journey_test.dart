@@ -364,6 +364,107 @@ void main() {
     expect((await row(tester, 'o1')).intent, 'next');
   });
 
+  /// Refuses any write to o2's row, so a batch that reaches it fails after
+  /// o1 has already been routed.
+  Future<void> failWritesToO2(WidgetTester tester) => _real(
+      tester,
+      () => db.customStatement(
+          'CREATE TRIGGER todos_route_fails BEFORE UPDATE ON todos '
+          "WHEN OLD.id = 'o2' "
+          "BEGIN SELECT RAISE(ABORT, 'todos is unwritable'); END"));
+
+  testWidgets('a bulk status change that fails to save says so, and can be '
+      'chosen again', (tester) async {
+    await pumpApp(tester);
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Outcome o2'));
+    await _settle(tester);
+    await failWritesToO2(tester);
+
+    await tester.tap(find.text('Status'));
+    await _settle(tester);
+    await tester.tap(find.text('Someday'));
+    await _settle(tester);
+
+    expect(
+        find.text('Operation failed. Please try again.'), findsOneWidget);
+    for (final id in ['o1', 'o2']) {
+      expect((await row(tester, id)).intent, 'next', reason: id);
+    }
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await _real(tester,
+        () => db.customStatement('DROP TRIGGER todos_route_fails'));
+    await tester.tap(find.text('Status'));
+    await _settle(tester);
+    await tester.tap(find.text('Someday'));
+    await _settle(tester);
+    for (final id in ['o1', 'o2']) {
+      expect((await row(tester, id)).intent, 'maybe', reason: id);
+    }
+  });
+
+  testWidgets('a bulk Waiting For that fails to save keeps every Outcome\'s '
+      'People', (tester) async {
+    await db.tagDao.upsertTag(const TagsCompanion(
+        id: Value('kim'),
+        name: Value('Kim'),
+        type: Value('person'),
+        userId: Value('local')));
+    await db.tagDao.assignTag('o1', 'sam', 'local');
+    await db.tagDao.assignTag('o2', 'sam', 'local');
+    await pumpApp(tester, start: '/waiting-for');
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Outcome o2'));
+    await _settle(tester);
+    await failWritesToO2(tester);
+
+    await tester.tap(find.text('Status'));
+    await _settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Waiting For'));
+    await _settle(tester);
+    await tester.tap(find.text('Kim'));
+    await _settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+    await _settle(tester);
+
+    expect(
+        find.text('Operation failed. Please try again.'), findsOneWidget);
+    for (final id in ['o1', 'o2']) {
+      expect(await tagIdsOf(tester, id), {'sam'}, reason: id);
+      expect((await row(tester, id)).intent, 'next', reason: id);
+    }
+  });
+
+  testWidgets('a bulk Waiting For for a Person deleted meanwhile asks to '
+      'choose again', (tester) async {
+    await pumpApp(tester);
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Outcome o2'));
+    await _settle(tester);
+    await tester.tap(find.text('Status'));
+    await _settle(tester);
+    await tester.tap(find.text('Waiting For'));
+    await _settle(tester);
+    await tester.tap(find.text('Sam'));
+    await _settle(tester);
+    // Sync deletes the Person underneath the open picker.
+    await _real(tester, () => db.tagDao.deleteTag('sam'));
+    await _settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+    await _settle(tester);
+
+    expect(find.text('That Person no longer exists. Choose again.'),
+        findsOneWidget);
+    expect(find.text('Operation failed. Please try again.'), findsNothing);
+    for (final id in ['o1', 'o2']) {
+      expect(await tagIdsOf(tester, id), isEmpty, reason: id);
+    }
+  });
+
   group('bulk Waiting For over named time windows (#1579)', () {
     final line = find.byKey(const Key('follow-up-replaces-time-window'));
 
