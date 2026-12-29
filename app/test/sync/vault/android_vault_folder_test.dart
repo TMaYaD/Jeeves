@@ -23,20 +23,30 @@ void main() {
   final List<MethodCall> calls = <MethodCall>[];
   Uint8List? pageBytes;
   List<String> files = <String>[];
+  Map<String, List<String>> directories = <String, List<String>>{};
+  Map<String, List<String>> nestedFiles = <String, List<String>>{};
+  PlatformException? channelError;
 
   setUp(() {
     calls.clear();
     pageBytes = null;
     files = <String>[];
+    directories = <String, List<String>>{};
+    nestedFiles = <String, List<String>>{};
+    channelError = null;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
+      if (channelError != null) throw channelError!;
+      final path = call.arguments?['path'] as String?;
       switch (call.method) {
         case 'readAll':
           return pageBytes;
         case 'listFiles':
-          return files;
+          return nestedFiles[path] ?? files;
         case 'listDirectories':
-          return <String>[];
+          return directories[path] ?? <String>[];
+        case 'restoreBackup':
+          return true;
         default:
           return null;
       }
@@ -123,6 +133,89 @@ void main() {
       final folder = AndroidVaultFolder(tree);
 
       expect(await folder.listMarkdownFiles('Outcomes'), isEmpty);
+    });
+  });
+
+  group('the vault finds pages that exist only as a backup', () {
+    test('a backup with no page beside it is reported under the page\'s path',
+        () async {
+      files = <String>[
+        'c.md.jeeves-bak',
+        'a.md',
+        'b.md.jeeves-bak',
+        'c.md',
+        'd.md.jeeves-tmp',
+      ];
+      final folder = AndroidVaultFolder(tree);
+
+      final listing = await folder.listPagesAndBackups('Outcomes');
+
+      expect(listing.pages, <String>['Outcomes/a.md', 'Outcomes/c.md']);
+      expect(listing.onlyBackedUp, <String>['Outcomes/b.md']);
+    });
+
+    test('a backup in a nested folder is reported with the whole path',
+        () async {
+      directories = <String, List<String>>{
+        'Outcomes': <String>['old'],
+      };
+      nestedFiles = <String, List<String>>{
+        'Outcomes/old': <String>['b.md.jeeves-bak'],
+      };
+      final folder = AndroidVaultFolder(tree);
+
+      final listing = await folder.listPagesAndBackups('Outcomes');
+
+      expect(listing.onlyBackedUp, <String>['Outcomes/old/b.md']);
+    });
+
+    test('listing asks once for each folder and restores nothing', () async {
+      files = <String>['b.md.jeeves-bak'];
+      directories = <String, List<String>>{
+        'Outcomes': <String>['old'],
+      };
+      final folder = AndroidVaultFolder(tree);
+
+      await folder.listPagesAndBackups('Outcomes');
+
+      expect(calls.map((call) => call.method), [
+        'listFiles',
+        'listDirectories',
+        'listFiles',
+        'listDirectories',
+      ]);
+    });
+
+    test('a backup is read from beside the page, never by a remembered id',
+        () async {
+      pageBytes = utf8.encode('hello\n');
+      final folder = AndroidVaultFolder(tree);
+
+      expect(await folder.readBackup('Outcomes/b.md'), 'hello\n');
+
+      expect(calls.single.method, 'readAll');
+      expect(calls.single.arguments?['path'], 'Outcomes/b.md.jeeves-bak');
+      expect(calls.single.arguments?['allowRememberedId'], false);
+    });
+
+    test('a restore asks for the page by its own path', () async {
+      final folder = AndroidVaultFolder(tree);
+
+      expect(await folder.restoreBackup('Outcomes/b.md'), isTrue);
+
+      expect(calls.single.method, 'restoreBackup');
+      expect(calls.single.arguments?['tree'], tree);
+      expect(calls.single.arguments?['path'], 'Outcomes/b.md');
+    });
+
+    test('a failed read or restore reaches the caller', () async {
+      channelError = PlatformException(code: 'io_error');
+      final folder = AndroidVaultFolder(tree);
+
+      await expectLater(
+          folder.readBackup('Outcomes/b.md'), throwsA(isA<PlatformException>()));
+      await expectLater(folder.restoreBackup('Outcomes/b.md'),
+          throwsA(isA<PlatformException>()));
     });
   });
 
