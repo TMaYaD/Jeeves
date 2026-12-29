@@ -48,6 +48,18 @@ Future<void> _describeUndelivered(int dueId) async {
   );
   await Future<void>.delayed(const Duration(seconds: 10));
   debugPrint('TOAST after one shown at once: ${await state()}');
+
+  // Whether one scheduled now, after the app has shown a toast, arrives.
+  final dueAt = DateTime.now().add(const Duration(seconds: 10));
+  await service.scheduleReminder(
+    id: dueId,
+    title: 'Notification check, again',
+    body: kDueDateNotificationBody,
+    scheduledAt: dueAt,
+    payload: dueDateNotificationPayload(_outcomeId, fireAt: dueAt),
+  );
+  await Future<void>.delayed(const Duration(seconds: 40));
+  debugPrint('TOAST scheduled after one was shown: ${await state()}');
 }
 
 void main() {
