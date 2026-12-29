@@ -1023,10 +1023,10 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     );
   }
 
-  /// Merge changes saved from before a wipe back in, and project them.
+  /// Merge changes saved from before a wipe back in. The caller projects them.
   Future<void> restore(List<Change> changes) async {
     for (final change in changes) {
-      await _core.apply(change);
+      await _core.restore(change);
     }
   }
 

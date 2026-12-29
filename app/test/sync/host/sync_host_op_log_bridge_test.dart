@@ -1022,6 +1022,92 @@ void main() {
 
         expect(await titles(phone, _outcomeAfterEnrolment), isEmpty);
       });
+
+      // A preference's `key` picks its merge rule, and a change that carries a
+      // `value` without one is refused. A rebuild must not carry one that way.
+      group('a preference value whose key an op names', () {
+        const snooze = 'planning_notification_snoozed_until';
+        const at18 = '"2027-06-01T18:00:00.000Z"';
+        const at20 = '"2027-06-01T20:00:00.000Z"';
+
+        /// Set the snooze here, and let the log learn of it.
+        Future<void> setSnooze(StackPhone phone, String? value) async {
+          clock.advance(1000);
+          await phone.domain.userPreferencesDao.set(_userId, snooze, value);
+          await (await phone.preferencesClient).flushOutbox();
+          await (await phone.preferencesClient).pull();
+        }
+
+        Future<String> snoozeEntityId(StackPhone phone) async =>
+            (await phone.syncStore.customSelect(
+              'SELECT entity_id FROM reduced_fields '
+              "WHERE collection = 'user_preferences' AND field = 'key' "
+              'AND value_json = ?',
+              variables: [Variable<String>(jsonEncode(snooze))],
+            ).getSingle())
+                .read<String>('entity_id');
+
+        /// Another device's later snooze, from a page.
+        Future<void> importSnooze(StackPhone phone) async {
+          final entityId = await snoozeEntityId(phone);
+          final hlc = otherClock();
+          await importFromVault(
+            phone,
+            Change(
+              collection: 'user_preferences',
+              entityId: entityId,
+              fields: {
+                'key': ClockedValue(snooze, hlc),
+                'value': ClockedValue(at20, hlc),
+              },
+            ),
+          );
+        }
+
+        Future<void> rebuildPreferences(StackPhone phone) async {
+          final client = await phone.preferencesClient;
+          await phone.host!.projector.project(await client.rebuildFromOpLog());
+        }
+
+        Future<String?> snoozedUntil(StackPhone phone) =>
+            phone.domain.userPreferencesDao.get(_userId, snooze);
+
+        test('is kept under a cleared snooze, which stays cleared', () async {
+          final phone = await enrolledPhoneWithBothWorkspaces();
+          await setSnooze(phone, at18);
+          await importSnooze(phone);
+          await setSnooze(phone, null);
+          final before = await mergeStateOf(phone, 'user_preferences');
+
+          await rebuildPreferences(phone);
+
+          expect(await mergeStateOf(phone, 'user_preferences'), before);
+          expect(await snoozedUntil(phone), isNull);
+        });
+
+        test('is left out when every op naming the key is refused', () async {
+          final phone = await enrolledPhoneWithBothWorkspaces();
+          await setSnooze(phone, at18);
+          await importSnooze(phone);
+          await setSnooze(phone, null);
+          final preferences = (await phone.preferencesClient).workspaceId;
+          await (phone.syncStore.update(phone.syncStore.opLog)
+                ..where((row) => row.workspaceId.equals(preferences)))
+              .write(OpLogCompanion(
+            refusedReason: Value(SyncRejectionReason.hlcInTheFuture.code),
+            appliedAt: const Value(null),
+          ));
+
+          await rebuildPreferences(phone);
+          final rebuilt = await mergeStateOf(phone, 'user_preferences');
+
+          expect(rebuilt.join(), isNot(contains(snooze)));
+          expect(rebuilt.join(), isNot(contains('2027-06-01T20')));
+          expect(await snoozedUntil(phone), isNull);
+          await rebuildPreferences(phone);
+          expect(await mergeStateOf(phone, 'user_preferences'), rebuilt);
+        });
+      });
     });
   });
 
