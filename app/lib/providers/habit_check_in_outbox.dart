@@ -237,9 +237,14 @@ final habitCheckInOutboxDrainerProvider = Provider<void>((ref) {
     }
   }
 
-  final observer = _ResumeObserver(() => unawaited(run()));
+  // A drain started by a platform event runs in this provider's zone. It
+  // awaits the session restore, and a restore that failed reaches no listener
+  // in another error zone: Dart reports it as uncaught there instead. A widget
+  // test is such a second zone, the real Linux app's among them.
+  final drain = Zone.current.bindCallback(() => unawaited(run()));
+  final observer = _ResumeObserver(drain);
   WidgetsBinding.instance.addObserver(observer);
-  void onOutboxChanged() => unawaited(run());
+  void onOutboxChanged() => drain();
   habitCheckInOutboxChanged.addListener(onOutboxChanged);
   ref.onDispose(() {
     WidgetsBinding.instance.removeObserver(observer);
