@@ -14,6 +14,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/daos/focus_session_dao.dart'
     show focusSessionDispositionIdFor;
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/routing_kind.dart';
+import 'package:jeeves/models/time_choice.dart';
+import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/sync/ids.dart'
@@ -81,6 +84,21 @@ void main() {
         variables: [Variable(_t0.toIso8601String()), Variable(id)],
         updates: {db.todos},
       );
+
+  Future<String?> planDisposition(String sessionId, String taskId) async {
+    final row = await (db.select(db.focusSessionTasks)
+          ..where((fst) =>
+              fst.focusSessionId.equals(sessionId) &
+              fst.taskId.equals(taskId)))
+        .getSingleOrNull();
+    return row?.disposition;
+  }
+
+  /// The ops captured for one Plan row, by its derived entity id.
+  List<CapturedOp> planOps(String sessionId, String taskId) => [
+        for (final op in capture.forCollection(focusSessionTasksCollection))
+          if (op.entityId == focusSessionTaskIdFor(sessionId, taskId)) op,
+      ];
 
   test('a synced stint leaves the session with a leave Disposition, in the '
       'close, and the Outcome does not join the Plan', () async {
@@ -224,21 +242,6 @@ void main() {
           ));
     }
 
-    Future<String?> planDisposition(String sessionId, String taskId) async {
-      final row = await (db.select(db.focusSessionTasks)
-            ..where((fst) =>
-                fst.focusSessionId.equals(sessionId) &
-                fst.taskId.equals(taskId)))
-          .getSingleOrNull();
-      return row?.disposition;
-    }
-
-    /// The ops captured for one Plan row, by its derived entity id.
-    List<CapturedOp> planOps(String sessionId, String taskId) => [
-          for (final op in capture.forCollection(focusSessionTasksCollection))
-            if (op.entityId == focusSessionTaskIdFor(sessionId, taskId)) op,
-        ];
-
     test('leaves the session with a leave Disposition, written in the close',
         () async {
       await seedOutcome(_plan);
@@ -370,6 +373,138 @@ void main() {
       );
 
       expect(await planDisposition(sessionId, 'Y'), 'leave');
+    });
+  });
+
+  group('a Disposition held for an Outcome completed on another device', () {
+    Future<Todo> outcome(String id) async => (await db.todoDao.getTodo(id))!;
+
+    test('is not written to the Plan row', () async {
+      await seedOutcome(_plan);
+      final actionId = await seedOutcome('X');
+      final sessionId = await openSession();
+      await syncedStint('X', actionId, sessionId);
+      await markDone(_plan);
+      capture.clear();
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {_plan: 'rollover', 'X': 'rollover'},
+        now: _close,
+      );
+
+      expect(await planDisposition(sessionId, _plan), isNull);
+      expect(planOps(sessionId, _plan), isEmpty);
+      expect((await dispositions()).single.taskId, 'X');
+      expect((await dispositions()).single.disposition, 'rollover');
+      final session = await (db.select(db.focusSessions)
+            ..where((s) => s.id.equals(sessionId)))
+          .getSingle();
+      expect(session.endedAt, isNotNull);
+    });
+
+    test('leaves a Disposition already on the row as it is', () async {
+      await seedOutcome(_plan);
+      final sessionId = await openSession();
+      await (db.update(db.focusSessionTasks)
+            ..where((fst) => fst.taskId.equals(_plan)))
+          .write(const FocusSessionTasksCompanion(
+        disposition: Value('leave'),
+      ));
+      await markDone(_plan);
+      capture.clear();
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {_plan: 'rollover'},
+        now: _close,
+      );
+
+      expect(await planDisposition(sessionId, _plan), 'leave');
+      expect(planOps(sessionId, _plan), isEmpty);
+    });
+
+    test('is not written off the Plan', () async {
+      await seedOutcome(_plan);
+      final actionId = await seedOutcome('X');
+      final sessionId = await openSession();
+      await syncedStint('X', actionId, sessionId);
+      await markDone('X');
+      capture.clear();
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {'X': 'rollover'},
+        now: _close,
+      );
+
+      expect(await dispositions(), isEmpty);
+      expect(
+        capture.forCollection(focusSessionDispositionsCollection),
+        isEmpty,
+      );
+    });
+
+    test('does not move the Intent when it is maybe', () async {
+      await seedOutcome(_plan);
+      final sessionId = await openSession();
+      await markDone(_plan);
+      final before = await outcome(_plan);
+      capture.clear();
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {_plan: 'maybe'},
+        now: _close,
+      );
+
+      final after = await outcome(_plan);
+      expect(after.intent, 'next');
+      expect(after.lastClarifiedAt, before.lastClarifiedAt);
+      expect(capture.forCollection(todosCollection), isEmpty);
+    });
+
+    test('writes no deferred time', () async {
+      final actionId = await seedOutcome(_plan);
+      final sessionId = await openSession();
+      await markDone(_plan);
+      capture.clear();
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {_plan: 'leave'},
+        deferredTimes: {
+          _plan: (
+            actionId: actionId,
+            time: OneTimeDraft(
+                TimeContext.create(fromDate: DateTime(2026, 7, 3))!),
+          ),
+        },
+        now: _close,
+      );
+
+      final action = (await db.actionDao.getCurrentAction(_plan))!;
+      expect(action.timeContext, isNull);
+      expect(capture.forCollection(actionsCollection), isEmpty);
+    });
+
+    test('does not carry over when the Outcome is restored', () async {
+      await seedOutcome(_plan);
+      final sessionId = await openSession();
+      await markDone(_plan);
+      capture.clear();
+
+      await db.focusSessionDao.reviewAndCloseSession(
+        sessionId: sessionId,
+        dispositions: const {_plan: 'rollover'},
+        now: _close,
+      );
+      await db.todoDao.applyRouting(_plan, to: RoutingKind.nextAction);
+
+      expect(
+        await db.focusSessionDao.getLastClosedSessionRolloverTaskIds(),
+        isEmpty,
+      );
     });
   });
 

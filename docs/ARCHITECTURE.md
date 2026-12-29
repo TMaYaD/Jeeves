@@ -31,7 +31,8 @@ one, and without location. A notification button on a closed Jeeves starts it, a
 on the Mac, and a PC off for more than 5 minutes past a reminder's time misses it.
 [`windows_toasts.dart`](../app/lib/services/windows_toasts.dart) holds the
 identity that must not change and the record of what each notification is for.
-Linux has no project here.
+Linux runs
+it too, kept in the XDG data folder, without notifications, location or sync.
 
 The Mac's Share extension (`app/macos/ShareExtension/`) queues what is shared in
 `~/Library/Application Support/loonyb.in.jeeves.shared/`, and the app moves it

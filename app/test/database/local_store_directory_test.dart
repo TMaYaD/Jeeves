@@ -1,6 +1,6 @@
-/// Where the two local stores live (issues #1439, #1472): Application Support
-/// on a Mac and on Windows, the app documents directory everywhere else, so the
-/// Android path does not move.
+/// Where the two local stores live (issues #1439, #1472 and #1465): Application
+/// Support on a Mac, on Windows and on Linux (the XDG data folder), the app
+/// documents directory everywhere else, so the Android path does not move.
 ///
 /// The real stores are opened over a mocked path provider that hands out two
 /// different directories, so a store that lands in the wrong one is seen.
@@ -86,6 +86,7 @@ void main() {
   for (final (platform, expectsApplicationSupport) in const [
     (TargetPlatform.macOS, true),
     (TargetPlatform.windows, true),
+    (TargetPlatform.linux, true),
     (TargetPlatform.android, false),
   ]) {
     final where = expectsApplicationSupport
