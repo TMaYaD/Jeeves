@@ -138,11 +138,11 @@ if entitlements != expected:
 echo "OK: the sandbox and the shared folder, nothing else"
 
 echo "CHECK: macOS offers the release app's extension"
-# The integration tests leave a Debug copy of the app registered, with an
-# extension of the same identifier.
-debug_app="${script_dir}/../../app/build/macos/Build/Products/Debug/${process_name}.app"
-if [ -d "$debug_app" ]; then
-  "$lsregister" -u "$debug_app" || echo "::warning::Could not unregister ${debug_app}."
+# The sync check leaves its journey build in the build folder: a second release
+# copy of the app, with an extension of the same identifier.
+journey_app="${script_dir}/../../app/build/macos/Build/Products/Release/${process_name}.app"
+if [ -d "$journey_app" ]; then
+  "$lsregister" -u "$journey_app" || echo "::warning::Could not unregister ${journey_app}."
 fi
 "$lsregister" -f "$app_path" || fail "Could not register ${app_path}."
 extension_is_registered() {

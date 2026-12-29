@@ -52,7 +52,9 @@ void main() {
           (call.arguments as Map<Object?, Object?>)['options']! as Map;
       expect(options['usesDataProtectionKeychain'], 'false',
           reason: call.method);
-      expect(options['accountName'], 'loonyb.in.jeeves', reason: call.method);
+      // Unit tests are not release builds, so this is the development name.
+      expect(options['accountName'], 'loonyb.in.jeeves.dev',
+          reason: call.method);
       expect(options.containsKey('accessibility'), isFalse,
           reason: call.method);
     }

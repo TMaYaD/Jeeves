@@ -295,13 +295,18 @@ void _showLabelsSheet(BuildContext context, Set<String> ids) {
   );
 }
 
-/// The Labels every one of the selected Outcomes carries. A Tag shows ticked
-/// only when **every** selected Outcome carries it; one tap on an unticked Tag
-/// applies it to all.
+/// The Labels every selected Outcome still in the database carries. A Tag shows
+/// ticked only when **every** such Outcome carries it; one tap on an unticked
+/// Tag applies it to all.
 List<Tag> _labelsOnEvery(WidgetRef ref, Set<String> ids) {
   Set<String>? common;
   final byId = <String, Tag>{};
   for (final id in ids) {
+    // Deleted while the sheet is open: it has no say in what the rest carry.
+    // A row still loading counts as present.
+    final isDeleted = ref.watch(taskDetailTodoProvider(id)
+        .select((todo) => todo.hasValue && todo.value == null));
+    if (isDeleted) continue;
     final tags = ref.watch(taskTagsProvider(id)).asData?.value ?? const <Tag>[];
     final contextTags = tags.where((t) => t.type == 'context');
     for (final t in contextTags) {

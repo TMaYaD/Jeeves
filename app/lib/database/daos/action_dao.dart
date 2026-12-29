@@ -1913,6 +1913,47 @@ class ActionDao extends DatabaseAccessor<GtdDatabase> with _$ActionDaoMixin {
     return (changed: true, stamped: false, logChanged: closedLog != null);
   }
 
+  /// Makes the Action that achieving [outcomeId] closed its current Action
+  /// again, for a restore of that done Outcome. Returns whether one was.
+  ///
+  /// [applyCompleteCurrentAction] closes it at the Outcome's own `done_at`, so
+  /// [outcomeDoneAt] identifies it: an Action finished earlier, in a Focus
+  /// session, stays done. Both sides go through [encodeInstant] because a
+  /// synced row carries milliseconds only. An Outcome that already has a
+  /// current Action is left alone. TimeLogs are not reopened.
+  ///
+  /// Never stamps: the restore it serves stamps the Outcome itself. Must run
+  /// inside the caller's `capturing` scope.
+  Future<bool> applyReopenActionClosedByDone(
+    String outcomeId, {
+    required DateTime outcomeDoneAt,
+    required DateTime ts,
+  }) async {
+    if (await getCurrentAction(outcomeId) != null) return false;
+    final doneInstant = encodeInstant(outcomeDoneAt);
+    final done = await (select(actions)
+          ..where((a) => a.outcomeId.equals(outcomeId) & a.role.equals('done')))
+        .get();
+    final closedByDone = done
+        .where((a) => encodeInstant(a.doneAt) == doneInstant)
+        .firstOrNull;
+    if (closedByDone == null) return false;
+
+    await (update(actions)..where((a) => a.id.equals(closedByDone.id))).write(
+      ActionsCompanion(
+        role: const Value('current'),
+        doneAt: const Value(null),
+        updatedAt: Value(ts),
+      ),
+    );
+    _captureAction(closedByDone.id, {
+      'role': 'current',
+      'done_at': null,
+      'updated_at': encodeInstant(ts),
+    });
+    return true;
+  }
+
   // ---------------------------------------------------------------------------
   // Stopped at the limit (issue #49).
   // ---------------------------------------------------------------------------

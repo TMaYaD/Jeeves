@@ -208,6 +208,7 @@ void main() {
       await tester.tap(find.byKey(const Key('folder_sync_turn_off')));
       await tester.pumpAndSettle();
       expect(find.textContaining('stay there'), findsOneWidget);
+      expect(find.textContaining('waiting to be written'), findsNothing);
       await tester.tap(find.byKey(const Key('folder_sync_confirm_turn_off')));
       await _eventually(tester, find.byKey(const Key('folder_sync_choose')));
     });

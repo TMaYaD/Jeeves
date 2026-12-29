@@ -61,7 +61,7 @@ class FilesRig {
             memberId: rigAuthorId,
             deviceLabel: 'Author',
             isActive: true,
-            snapshotEnqueued: false,
+            snapshotEnqueued: true,
             nextAuthorSeq: 1,
             segmentNumber: firstSegmentNumber,
             segmentLengthBytes: 0,

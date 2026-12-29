@@ -4,14 +4,17 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
+import 'package:jeeves/sync/host/sync_host.dart';
 import 'package:jeeves/sync/host/sync_host_service.dart';
 import 'package:jeeves/sync/merge_strategy.dart';
 import 'package:jeeves/sync/sync_database.dart';
@@ -26,7 +29,44 @@ const String _outcomeB = '4a3e2d5f-6b7c-4d9e-8f01-2b3c4d5e6f70';
 /// never restored leaves behind.
 const String _memberIdHex = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
+/// Takes the change sequence away as it starts, so the delivery that follows
+/// the attach fails while reading it, outside [deliver].
+class _SequenceRemovingPlugin extends RelayPlugin {
+  _SequenceRemovingPlugin(this.sync) : super('relay', []);
+
+  final SyncDatabase sync;
+
+  @override
+  Future<void> start(SyncHost host) async {
+    await super.start(host);
+    await sync.customStatement('DROP TABLE change_sequence');
+  }
+}
+
 void main() {
+  test('a background delivery that fails is logged and throws nothing further',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final logged = Completer<String>();
+    final print = debugPrint;
+    debugPrint = (message, {wrapWidth}) {
+      if (!logged.isCompleted &&
+          message!.startsWith('sync host: delivery failed')) {
+        logged.complete(message);
+      }
+    };
+    addTearDown(() => debugPrint = print);
+
+    await host.attach(_SequenceRemovingPlugin(device.sync));
+
+    expect(await logged.future, contains('change_sequence'));
+    // An error thrown by the handler itself is unhandled, and reaches the test
+    // zone on a later turn of the event loop.
+    await Future<void>.delayed(Duration.zero);
+  });
+
   test('a delete failing after an earlier row merged still hands the bridge '
       'both changes that merged', () async {
     final device = HostDevice.open('a');

@@ -21,6 +21,18 @@ import '../host/host_harness.dart';
 
 const String _userId = 'vault-user';
 const String _outcomeId = '3f2d1c4e-5a6b-4c8d-9e0f-1a2b3c4d5e6f';
+const String _stuckCapture = '6c5a4f71-8d9e-4fb0-a123-4d5e6f708192';
+
+/// A Capture typed before #1597: in the domain store and never reported. The
+/// DAO reports every insert, so it can no longer make one.
+Future<void> _insertStuck(HostDevice device) => device.domain.customInsert(
+      'INSERT INTO captures (id, title, user_id, created_at) '
+      "VALUES (?, 'Buy milk', ?, '2026-01-01T10:00:00.000Z')",
+      variables: [
+        const Variable<String>(_stuckCapture),
+        const Variable<String>(_userId),
+      ],
+    );
 
 class _VaultDevice {
   _VaultDevice(this.device, this.directory, this.plugin);
@@ -76,6 +88,17 @@ Future<_VaultDevice> _open(String label, Directory root, {String? folderName}) a
   return _VaultDevice(device, directory, plugin);
 }
 
+/// The next launch of [device], with the vault on: a new host and a new plugin
+/// over the same stores and directory.
+Future<_VaultDevice> _relaunch(HostDevice device, Directory directory) async {
+  final host = await device.startHost();
+  addTearDown(host.deliverAll);
+  final plugin = VaultPlugin(folder: DirectoryVaultFolder(directory), sync: device.sync);
+  await host.attach(plugin);
+  await host.deliverAll();
+  return _VaultDevice(device, directory, plugin);
+}
+
 /// The syncer: every page of [from] replaces the same path in [to].
 Future<void> _copyVault(_VaultDevice from, _VaultDevice to) async {
   for (final subfolder in ['Outcomes', 'Sessions', 'Inbox', 'Jeeves']) {
@@ -117,6 +140,39 @@ void main() {
     expect((await b.todoRow())?['title'], 'Ship the vault');
     expect(await b.outcomePage(), page,
         reason: 'two devices in one state write the same bytes');
+  });
+
+  group('a Capture typed before #1597 and never reported', () {
+    const page = 'Inbox/$_stuckCapture.md';
+
+    test('has a page when the vault is turned on after the update', () async {
+      final device = HostDevice.open('a');
+      addTearDown(device.close);
+      await (await device.startHost()).ensureMergeStateSeeded();
+      await _insertStuck(device);
+
+      final a = await _relaunch(
+          device, Directory('${root.path}/a')..createSync(recursive: true));
+
+      expect(await a.folder.read(page), contains('Buy milk'));
+      final b = await _open('b', root);
+      await _copyVault(a, b);
+      await b.plugin.rescan();
+      await b.device.host!.deliverAll();
+      final inbox = await b.device.domain.captureDao.watchInbox().first;
+      expect([for (final capture in inbox) capture.title], ['Buy milk']);
+    });
+
+    test('has a page when the vault was on before the update', () async {
+      final a = await _open('a', root);
+      await _insertStuck(a.device);
+      await a.device.host!.detach(a.plugin.id);
+      expect(await a.folder.listMarkdownFiles('Inbox'), isEmpty);
+
+      await _relaunch(a.device, a.directory);
+
+      expect(await a.folder.read(page), contains('Buy milk'));
+    });
   });
 
   test('different fields edited on two devices both survive', () async {

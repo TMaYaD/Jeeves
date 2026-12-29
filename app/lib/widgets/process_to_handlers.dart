@@ -19,6 +19,7 @@ import 'package:flutter/material.dart' hide Action;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../database/daos/todo_dao.dart' show OutcomeAlreadyDoneException;
 import '../database/gtd_database.dart';
 import '../models/action_draft.dart';
 import '../models/follow_up_change.dart';
@@ -59,7 +60,9 @@ export '../models/routing_kind.dart';
 /// `trash`'s red "Discard Capture", and the two are mutually exclusive —
 /// exactly one of them ends a Capture's clarify act.
 /// `keep` stamps `last_clarified_at` on an
-/// Outcome and leaves a Capture in the Inbox;
+/// Outcome, first returning it to the list under review when the card's
+/// earlier choice ([ProcessToHandlers.lastAction]) took it off that list, and
+/// leaves a Capture in the Inbox;
 /// `nextActionDialog` is a modifier on the `next` button (not a standalone
 /// button) — it is on by default, so tapping Next opens [NextActionDialog]
 /// before invoking the `next` mapping unless a callsite removes it via
@@ -718,15 +721,51 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   /// doesn't reallocate the set on every frame.
   late Set<ProcessAction> _resolvedActions;
 
+  /// Per Outcome id, whether the user knows it is done. A move that would
+  /// reopen an Outcome the user does not know is done is refused (#1568). Kept
+  /// by id so the answer follows the Outcome being written, not the one the bar
+  /// shows by then.
+  final Map<String, bool> _knownDoneByOutcomeId = {};
+
   @override
   void initState() {
     super.initState();
     _resolvedActions = _computeResolvedActions();
+    _rememberFirstSight();
+  }
+
+  /// Records what the user knows about the subject, the first time the bar is
+  /// given it: shown done, or marked done from this card (a review's copy of
+  /// the Outcome still reads not done after Done then Back).
+  ///
+  /// `putIfAbsent`, so that a later live update does not change the answer: a
+  /// completion arriving from elsewhere is not one the user has seen.
+  void _rememberFirstSight() {
+    final subject = widget.subject;
+    if (subject is! OutcomeSubject) return;
+    _knownDoneByOutcomeId.putIfAbsent(
+      subject.id,
+      () =>
+          subject.todo.doneAt != null ||
+          widget.lastAction == ProcessAction.done,
+    );
+  }
+
+  /// Whether a move of this Outcome must be refused if it turns out to be done.
+  bool _refuseIfDone(String outcomeId) =>
+      !(_knownDoneByOutcomeId[outcomeId] ?? false);
+
+  /// Keeps the record in step with a route the user chose here. Trash leaves
+  /// the completion as it was, so it changes nothing.
+  void _rememberLandedRoute(String outcomeId, RoutingKind to) {
+    if (to == RoutingKind.trash) return;
+    _knownDoneByOutcomeId[outcomeId] = to == RoutingKind.done;
   }
 
   @override
   void didUpdateWidget(ProcessToHandlers oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _rememberFirstSight();
     if (!setEquals(oldWidget.include, widget.include) ||
         !setEquals(oldWidget.except, widget.except)) {
       _resolvedActions = _computeResolvedActions();
@@ -765,6 +804,8 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     widget.onProcessingChanged?.call(true);
     try {
       await action();
+    } on OutcomeAlreadyDoneException {
+      _report(kOutcomeAlreadyDoneMessage);
     } catch (e) {
       // This widget owns the tap handler, so no callsite can wrap the write in
       // its own try/catch — an uncaught failure here escapes as an unhandled
@@ -914,7 +955,7 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     final target = subject ?? widget.subject;
     switch (target) {
       case OutcomeSubject(:final todo, :final stopsActionAtLimitId):
-        return service.clarifyToOutcome(
+        final landed = await service.clarifyToOutcome(
           todo.id,
           to: to,
           actionText: actionText,
@@ -927,7 +968,10 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
           // The Sublist link is authored like the Person tags are, so the
           // user id has to be there when one of them is written.
           userId: (personTagIds != null || sublist != null) ? author() : null,
+          refuseIfDone: _refuseIfDone(todo.id),
         );
+        if (landed) _rememberLandedRoute(todo.id, to);
+        return landed;
       case CaptureSubject(:final capture, :final draft):
         if (to == RoutingKind.trash) {
           return _captureLanded(() => service.discardCapture(capture.id));
@@ -991,7 +1035,15 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
   Future<void> _keep() async {
     switch (widget.subject) {
       case OutcomeSubject(:final todo):
-        if (!await _clarification.stampClarified(todo.id)) return;
+        // The subject is the card's snapshot, taken before any choice, so its
+        // intent names the list under review.
+        final reviewed = todo.intent == 'maybe'
+            ? RoutingKind.maybe
+            : RoutingKind.nextAction;
+        final landed = _movedOff(reviewed)
+            ? await _clarification.restoreToReviewedList(todo.id, to: reviewed)
+            : await _clarification.stampClarified(todo.id);
+        if (!landed) return;
       case CaptureSubject(:final capture):
         // "Keep" on a Capture means leave it in the Inbox: the clarify act is
         // not complete, so `clarified_at` must stay NULL. Stamping here would
@@ -1003,6 +1055,17 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
     }
     await _notifyAfterRoute(ProcessAction.keep);
   }
+
+  /// Whether the card's earlier choice took the Outcome off the [reviewed]
+  /// list (Next or Someday/Maybe).
+  bool _movedOff(RoutingKind reviewed) =>
+      switch (widget.lastAction?.toRoutingKind()) {
+        null => false,
+        RoutingKind.done || RoutingKind.trash => true,
+        RoutingKind.maybe => reviewed != RoutingKind.maybe,
+        RoutingKind.nextAction ||
+        RoutingKind.waitingFor => reviewed == RoutingKind.maybe,
+      };
 
   /// Opens the [ClarifyCard] sub-flow as a full-page route. The pushed
   /// card owns its own [ProcessToHandlers], so any routing performed
@@ -1208,8 +1271,10 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       replacingCurrentActionId:
           decision is _ReplaceConfirmed ? decision.currentActionId : null,
       stopAtLimitActionId: stopsAtLimitId,
+      refuseIfDone: _refuseIfDone(outcomeId),
     );
     if (!landed) return;
+    _rememberLandedRoute(outcomeId, RoutingKind.nextAction);
     await _notifyAfterRoute(ProcessAction.nextActionDialog);
   }
 
@@ -1339,8 +1404,10 @@ class _ProcessToHandlersState extends ConsumerState<ProcessToHandlers> {
       replacingCurrentActionId: replacingCurrentActionId,
       stopAtLimitActionId: subject.stopsActionAtLimitId,
       time: chosen,
+      refuseIfDone: _refuseIfDone(subject.id),
     );
     if (!landed) return;
+    _rememberLandedRoute(subject.id, RoutingKind.nextAction);
     await _notifyAfterRoute(ProcessAction.deferUntilTime);
   }
 

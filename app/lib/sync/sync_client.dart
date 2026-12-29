@@ -787,6 +787,7 @@ class SyncClient {
     required String collection,
     required String entityId,
     required Hlc tombstoneClock,
+    Map<String, Object?> fields = const {},
     Hlc? clock,
   }) async {
     final opClock = clock ?? _implicitStampPast(tombstoneClock);
@@ -812,6 +813,12 @@ class SyncClient {
       collection: collection,
       entityId: entityId,
       hlc: opClock,
+      // A class-4 op needs a clock per field: the removal's own, so the fields
+      // identify the row and revive nothing.
+      fields: {
+        for (final entry in fields.entries)
+          entry.key: FieldWrite(entry.value, hlc: tombstoneClock),
+      },
       tombstone: true,
       tombstoneHlc: tombstoneClock,
     );

@@ -1,0 +1,9 @@
+// Debug and Profile builds: a second app, with its own data, credentials and
+// Share folder, beside the release app (#1596).
+#include "AppInfo.xcconfig"
+
+PRODUCT_NAME = Jeeves dev
+PRODUCT_BUNDLE_IDENTIFIER = loonyb.in.jeeves.dev
+
+// SharedItemsFolder.swift reads this.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) JEEVES_DEV

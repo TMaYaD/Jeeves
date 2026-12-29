@@ -72,6 +72,7 @@ import 'package:drift/drift.dart';
 import '../database/gtd_database.dart';
 import 'collection_codecs.dart' show vaultOnlyCollections;
 import 'domain_op_capture.dart';
+import 'host/hosted_capture.dart' show readClockIdentity;
 import 'host/sync_host_service.dart';
 import 'enrolment_state.dart';
 import 'ids.dart';
@@ -548,6 +549,11 @@ class SyncLifecycle {
       preferencesClient: preferencesClient,
       readReducedCollection: readReduced,
       readDeviceStampedEntityIds: _host?.entityIdsStampedByDevice,
+      readEffectiveTombstone: _host == null
+          ? null
+          : (collection, entityId) async =>
+              (await _host.mergedEntity(collection, entityId)).tombstone,
+      deviceNodeId: (await readClockIdentity(_domain)).deviceNodeId,
     );
     await _markers.markComplete(
       userId: _stack.userId,

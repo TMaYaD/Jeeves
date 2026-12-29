@@ -199,25 +199,35 @@ void main() {
           DateTime.utc(2026, 1, 1, 12));
     });
 
-    test('a clear never replaces a live snooze, in either direction',
-        () async {
+    test('a later clear ends a snooze, in either direction', () async {
       final dao = db.userPreferencesDao;
       const key = 'planning_notification_snoozed_until';
 
-      // The sync merge ranks "no value" below every live value, so a carry
-      // that wrote a clear over a live floor would be undone by the host.
       await dao.set(_accountId, key, null,
           updatedAt: '2026-01-01T10:00:00.000Z');
       await dao.set(_signedOutUserId, key, '"2026-01-01T18:00:00.000Z"',
           updatedAt: '2026-01-01T09:00:00.000Z');
       await dao.carryNewestPreferencesInto(_accountId);
-      expect(await dao.get(_accountId, key), '"2026-01-01T18:00:00.000Z"');
+      expect(await dao.get(_accountId, key), isNull);
 
       await dao.set(_accountId, key, '"2026-01-01T18:00:00.000Z"',
           updatedAt: '2026-01-01T09:00:00.000Z');
       await dao.set(_signedOutUserId, key, null,
           updatedAt: '2026-01-01T10:00:00.000Z');
       await dao.carryNewestPreferencesInto(_accountId);
+      expect(await dao.get(_accountId, key), isNull);
+    });
+
+    test('an older clear leaves a later snooze', () async {
+      final dao = db.userPreferencesDao;
+      const key = 'planning_notification_snoozed_until';
+
+      await dao.set(_accountId, key, '"2026-01-01T18:00:00.000Z"',
+          updatedAt: '2026-01-01T11:00:00.000Z');
+      await dao.set(_signedOutUserId, key, null,
+          updatedAt: '2026-01-01T10:00:00.000Z');
+      await dao.carryNewestPreferencesInto(_accountId);
+
       expect(await dao.get(_accountId, key), '"2026-01-01T18:00:00.000Z"');
       // No source row is modified.
       expect(await dao.get(_signedOutUserId, key), isNull);
