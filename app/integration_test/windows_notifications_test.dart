@@ -6,9 +6,7 @@
 /// disposable.
 library;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:jeeves/models/ritual.dart';
@@ -20,47 +18,10 @@ import 'desktop_app.dart';
 
 const _outcomeId = 'notification-check';
 const _ritualNotificationId = 900;
-const _atOnceNotificationId = 901;
 
 Future<int?> _notificationSetting() =>
     const MethodChannel('jeeves/windows_shell').invokeMethod<int>(
         'notificationSetting', kWindowsToastAppUserModelId);
-
-/// Says, in the log of a failed run, what Windows did with a toast that was
-/// never shown, and whether it shows one at once.
-Future<void> _describeUndelivered(int dueId) async {
-  final service = NotificationService.instance;
-  final plugin = FlutterLocalNotificationsPlugin();
-  Future<String> state() async {
-    final due = await service.dueDateNotificationsOnDevice();
-    return 'still scheduled: ${due.pending.contains(dueId)}, shown: '
-        '${[for (final t in await plugin.getActiveNotifications()) t.id]}, '
-        'setting: ${await _notificationSetting()}';
-  }
-
-  debugPrint('TOAST ${DateTime.now()} ${await state()}');
-  await plugin.show(
-    id: _atOnceNotificationId,
-    title: 'Shown at once',
-    body: 'Notification check',
-    notificationDetails:
-        const NotificationDetails(windows: WindowsNotificationDetails()),
-  );
-  await Future<void>.delayed(const Duration(seconds: 10));
-  debugPrint('TOAST after one shown at once: ${await state()}');
-
-  // Whether one scheduled now, after the app has shown a toast, arrives.
-  final dueAt = DateTime.now().add(const Duration(seconds: 10));
-  await service.scheduleReminder(
-    id: dueId,
-    title: 'Notification check, again',
-    body: kDueDateNotificationBody,
-    scheduledAt: dueAt,
-    payload: dueDateNotificationPayload(_outcomeId, fireAt: dueAt),
-  );
-  await Future<void>.delayed(const Duration(seconds: 40));
-  debugPrint('TOAST scheduled after one was shown: ${await state()}');
-}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -73,6 +34,15 @@ void main() {
       await NotificationService.initialize();
       final service = NotificationService.instance;
       addTearDown(service.cancelAll);
+
+      // Windows has a setting for an app only once it knows it, and drops the
+      // scheduled toasts of one it does not. Read through the channel itself:
+      // the service answers "allowed" for a setting it cannot read, which
+      // would hide a broken runner.
+      await waitUntil(
+        () async => await _notificationSetting() != null,
+        reason: 'Windows does not know Jeeves after start-up',
+      );
 
       final dueAt = DateTime.now().add(const Duration(seconds: 10));
       final dueId = dueDateNotificationId(_outcomeId);
@@ -109,23 +79,13 @@ void main() {
         reason: 'Windows does not hold both toasts',
       );
 
-      try {
-        await waitUntil(
-          () async => (await service.dueDateNotificationsOnDevice())
-              .delivered
-              .contains(dueId),
-          reason: 'the due-date toast was never shown',
-          timeout: const Duration(seconds: 60),
-        );
-      } on TestFailure {
-        await _describeUndelivered(dueId);
-        rethrow;
-      }
-
-      // Read through the channel itself: the service answers "allowed" for a
-      // setting it cannot read, which would hide a broken runner. Not before a
-      // toast has been shown: Windows has no setting for the app until then.
-      expect(await _notificationSetting(), isNotNull);
+      await waitUntil(
+        () async => (await service.dueDateNotificationsOnDevice())
+            .delivered
+            .contains(dueId),
+        reason: 'the due-date toast was never shown',
+        timeout: const Duration(seconds: 60),
+      );
 
       await service.cancelReminder(dueId);
       await service.cancelReminder(_ritualNotificationId);
