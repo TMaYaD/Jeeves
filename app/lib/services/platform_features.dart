@@ -11,7 +11,8 @@ import 'package:flutter/foundation.dart'
 // A feature is on only on the platforms named for it, so a platform added later
 // starts with everything off.
 
-/// Whether Jeeves shows notifications here: Android, iOS, macOS and Windows.
+/// Whether Jeeves shows notifications here: Android, iOS, macOS, Windows and
+/// Linux.
 bool get localNotificationsSupported =>
     !kIsWeb &&
     const {
@@ -19,6 +20,7 @@ bool get localNotificationsSupported =>
       TargetPlatform.iOS,
       TargetPlatform.macOS,
       TargetPlatform.windows,
+      TargetPlatform.linux,
     }.contains(defaultTargetPlatform);
 
 /// Whether Jeeves keeps a notification up for as long as a Focus Session runs:
@@ -32,6 +34,11 @@ bool get ongoingFocusNotificationSupported =>
 /// unlike any other platform's.
 bool get windowsToastNotifications =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
+/// Whether notifications here are Jeeves' own to hold and show, over D-Bus,
+/// because the plugin cannot schedule them: Linux.
+bool get linuxDesktopNotifications =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
 
 /// Whether the permission to notify works as it does on a Mac: asked once the
 /// app is on screen, because macOS answers only when the user does.

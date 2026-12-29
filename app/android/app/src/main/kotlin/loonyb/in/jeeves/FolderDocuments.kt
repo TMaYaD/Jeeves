@@ -9,6 +9,11 @@ package loonyb.`in`.jeeves
  */
 class FolderDocuments(private val tree: DocumentTree) {
 
+    private companion object {
+        /** What a page is renamed to while its replacement takes its name. */
+        const val BACKUP_SUFFIX = ".jeeves-bak"
+    }
+
     /**
      * The last listing of each folder: its id to its children by name.
      *
@@ -181,7 +186,8 @@ class FolderDocuments(private val tree: DocumentTree) {
      * leaving nothing there.
      *
      * A crash in the middle leaves a backup and no page, or a page and a
-     * backup; the next write recovers from either before it starts.
+     * backup; the next write recovers from either before it starts. A vault
+     * scan can also restore a lone backup, with [restoreBackup].
      *
      * The old page is found by the id its listing gave, and another program may
      * have moved it since: where ids survive a move, the rename follows it. So
@@ -247,7 +253,7 @@ class FolderDocuments(private val tree: DocumentTree) {
     /** The replacement of [name] in [parentId], which has just been listed. */
     private fun replace(parentId: String, name: String, bytes: ByteArray) {
         val temporaryName = "$name.jeeves-tmp"
-        val backupName = "$name.jeeves-bak"
+        val backupName = "$name$BACKUP_SUFFIX"
 
         // A replacement that was interrupted leaves a backup and no page, or a
         // page and a backup. It is recovered before anything else is touched,
@@ -387,8 +393,11 @@ class FolderDocuments(private val tree: DocumentTree) {
     private fun recover(parentId: String, name: String, backupName: String) {
         val backup = inListing(parentId, backupName) ?: return
         val oldPageLeftAt = putBack(parentId, name, backup) ?: return
-        throw java.io.IOException("the previous $name could not be put back and is at $oldPageLeftAt")
+        throw notPutBack(name, oldPageLeftAt)
     }
+
+    private fun notPutBack(name: String, oldPageLeftAt: String) =
+        java.io.IOException("the previous $name could not be put back and is at $oldPageLeftAt")
 
     /**
      * Where the old page is after a restore that did not put it on its name:
@@ -415,6 +424,33 @@ class FolderDocuments(private val tree: DocumentTree) {
         val document = createFileIn(parentId, temporaryName)
         tree.write(document, bytes)
         return document
+    }
+
+    /**
+     * Put the page at [path] back from its backup, when only the backup is
+     * there. True when the page was put back, and false, with nothing changed,
+     * when there is no folder or no backup, or something has the page's name.
+     * No folder is created.
+     */
+    fun restoreBackup(path: String): Boolean {
+        val slash = path.lastIndexOf('/')
+        val directory = if (slash < 0) "" else path.substring(0, slash)
+        val name = path.substring(slash + 1)
+        val parentId = documentIdOf(directory) ?: return false
+        try {
+            list(parentId)
+            // Checked before [putBack], which deletes the backup of a page that
+            // is there.
+            if (inListing(parentId, name) != null) return false
+            val backup = inListing(parentId, "$name$BACKUP_SUFFIX") ?: return false
+            if (backup.isDirectory) return false
+            val oldPageLeftAt = putBack(parentId, name, backup) ?: return true
+            throw notPutBack(name, oldPageLeftAt)
+        } catch (error: Exception) {
+            // What the folder holds now is not known.
+            childrenByDirectoryIdCache.remove(parentId)
+            throw error
+        }
     }
 
     /** Delete the file at [path]. A file that is not there is not an error. */

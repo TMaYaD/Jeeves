@@ -125,8 +125,9 @@ make linux
 ```
 
 The first build needs the internet. Jeeves then works offline, without an
-account, and keeps its data in `~/.local/share/loonyb.in.jeeves`. Sign-in,
-reminders, and import and export are not supported on Linux yet.
+account, and keeps its data in `~/.local/share/loonyb.in.jeeves`. Reminders
+appear as desktop notifications while Jeeves is running. Sign-in, and import and
+export, are not supported on Linux yet.
 
 Only one copy runs at a time: close Jeeves before `make linux`, or the open
 window comes forward and the command ends.

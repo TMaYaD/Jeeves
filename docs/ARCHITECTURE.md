@@ -31,13 +31,15 @@ one, and without location. A notification button on a closed Jeeves starts it, a
 on the Mac, and a PC off for more than 5 minutes past a reminder's time misses it.
 [`windows_toasts.dart`](../app/lib/services/windows_toasts.dart) holds the
 identity that must not change and the record of what each notification is for.
-Linux runs
-it too, kept in the XDG data folder, without notifications, location or sync.
+Linux runs it too, kept in the XDG data folder, with notifications but not the
+ongoing Focus one, and without location or sync. There Jeeves
+[holds the schedule itself](../app/lib/services/running_app_notification_schedule.dart)
+and [speaks to the desktop over D-Bus](../app/lib/services/linux_notification_client_io.dart).
 
 The Mac's Share extension (`app/macos/ShareExtension/`) queues what is shared in
 `~/Library/Application Support/loonyb.in.jeeves.shared/`, and the app moves it
 into its own folder for the same drain Android uses
-([`shared_items_folder.dart`](../app/lib/capture/shared_items_folder.dart)). It
+([`SharedItemCollector.swift`](../app/macos/Runner/SharedItemCollector.swift)). It
 is an ordinary folder that only those two programs are given sandbox access to,
 not an App Group: these builds carry no Team ID, so macOS would refuse the
 extension a group folder. A development build has its own folder. The app does

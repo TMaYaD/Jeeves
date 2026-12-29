@@ -4,12 +4,18 @@
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
 #endif
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
+
+#include <cstring>
 
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  FlMethodChannel* shell_channel;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -17,6 +23,56 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+}
+
+// Brings the window forward after a click on one of its notifications (#1467).
+// [token] is what the desktop gave with the click, or null.
+static void bring_to_front(GtkWindow* window, const gchar* token) {
+  GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+#ifdef GDK_WINDOWING_WAYLAND
+  // Wayland lets a window come forward only with the desktop's token.
+  if (GDK_IS_WAYLAND_DISPLAY(display) && token != nullptr) {
+    gdk_wayland_display_set_startup_notification_id(display, token);
+    gtk_window_present(window);
+    return;
+  }
+#endif
+#ifdef GDK_WINDOWING_X11
+  GdkWindow* gdk_window = gtk_widget_get_window(GTK_WIDGET(window));
+  if (GDK_IS_X11_DISPLAY(display) && gdk_window != nullptr) {
+    // X11 desktops refuse without the current time, and asking the server for
+    // it never returns unless the window hears property changes.
+    gdk_window_set_events(
+        gdk_window, static_cast<GdkEventMask>(gdk_window_get_events(gdk_window) |
+                                              GDK_PROPERTY_CHANGE_MASK));
+    gtk_window_present_with_time(window, gdk_x11_get_server_time(gdk_window));
+    return;
+  }
+#endif
+  gtk_window_present(window);
+}
+
+static void shell_method_call_cb(FlMethodChannel* channel,
+                                 FlMethodCall* method_call,
+                                 gpointer user_data) {
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (strcmp(fl_method_call_get_name(method_call), "bringToFront") == 0) {
+    FlValue* token = fl_method_call_get_args(method_call);
+    bring_to_front(
+        GTK_WINDOW(user_data),
+        token != nullptr && fl_value_get_type(token) == FL_VALUE_TYPE_STRING
+            ? fl_value_get_string(token)
+            : nullptr);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+
+  g_autoptr(GError) error = nullptr;
+  if (!fl_method_call_respond(method_call, response, &error)) {
+    g_warning("Failed to answer %s: %s",
+              fl_method_call_get_name(method_call), error->message);
+  }
 }
 
 // Implements GApplication::activate.
@@ -84,6 +140,13 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->shell_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "jeeves/linux_shell", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(
+      self->shell_channel, shell_method_call_cb, window, nullptr);
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -130,6 +193,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->shell_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
