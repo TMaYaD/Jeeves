@@ -10,8 +10,9 @@
 # It installs into /Applications and deletes the built app, so it runs in CI
 # only.
 #
-# Usage: infra/ci/macos-install-check.sh <app-path>
+# Usage: infra/ci/macos-install-check.sh <app-path> [<zip-path>]
 #   <app-path>  the built Jeeves.app, relative to the current directory
+#   <zip-path>  where to keep the zip that was installed from, to publish it
 #
 # Exit status: 0 when every check passed, 1 when one failed, 2 when called
 # wrongly or outside CI.
@@ -19,8 +20,8 @@
 # Written for the bash 3.2 that macOS ships.
 set -euo pipefail
 
-if [ "$#" -ne 1 ]; then
-  echo "usage: $0 <app-path>" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  echo "usage: $0 <app-path> [<zip-path>]" >&2
   exit 2
 fi
 if [ "${CI:-}" != "true" ]; then
@@ -41,7 +42,7 @@ fail() {
 echo "CHECK: the app survives being zipped and installed"
 [ -d "$built_app" ] || fail "No app at ${built_app}."
 [ ! -e "$installed_app" ] || fail "There is already an app at ${installed_app}."
-zip="${work_dir}/app.zip"
+zip="${2:-${work_dir}/app.zip}"
 ditto -c -k --keepParent "$built_app" "$zip" || fail "Could not zip ${built_app}."
 ditto -x -k "$zip" /Applications || fail "Could not unzip into /Applications."
 rm -rf "$built_app"
