@@ -980,8 +980,8 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   ///
   /// [dispositions] holds the user's own choices: task IDs to
   /// 'rollover' | 'leave' | 'maybe'. They are written as given, over a value
-  /// already on the row. Done tasks (those with doneAt != null) must not
-  /// appear in this map — the caller is responsible for filtering them out.
+  /// already on the row. An entry for an Outcome completed at commit time is
+  /// ignored, together with its Intent change, Sublist and deferred time.
   ///
   /// [impliedDispositions] maps task IDs to the values the caller derived from
   /// Settlements. One is used only for an Outcome on the Review surface that is
@@ -1030,8 +1030,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// - A 'maybe' task with an entry in [sublistChoices] is filed under that
   ///   Sublist, with `applyRouting`'s rules: the default list clears the link,
   ///   and a Sublist that has gone lands it in the default list. A choice
-  ///   needs [userId]. An Outcome that is already done keeps the Sublist it
-  ///   had.
+  ///   needs [userId].
   /// - Disposition values are persisted by membership class: Plan members to
   ///   [focus_session_tasks], off-Plan engaged Outcomes to
   ///   [focus_session_dispositions]. The Plan never auto-grows from
@@ -1174,8 +1173,22 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
         }
       }
 
+      // A completed Outcome needs no Disposition (CONTEXT.md § Disposition), so
+      // the choice held for it is dropped, with the Intent change, Sublist and
+      // time that are part of it. Read here and not in the caller: a
+      // completion can sync in after the user answered.
+      final completedRows = await (select(todos)
+            ..where((t) =>
+                t.id.isIn(dispositions.keys.toList()) & t.doneAt.isNotNull()))
+          .get();
+      final completedIds = completedRows.map((t) => t.id).toSet();
+      final unfinishedDispositions = {
+        for (final entry in dispositions.entries)
+          if (!completedIds.contains(entry.key)) entry.key: entry.value,
+      };
+
       // Persist dispositions to the correct home (Review-surface members only).
-      for (final entry in dispositions.entries) {
+      for (final entry in unfinishedDispositions.entries) {
         if (!surfaceTaskIds.contains(entry.key)) continue;
         if (planTaskIds.contains(entry.key)) {
           await _writePlanDisposition(
@@ -1200,7 +1213,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       //
       // Sending an Outcome to Someday/Maybe is an Intent edit — a clarifying
       // micro-act per CONTEXT.md — so last_clarified_at is stamped alongside.
-      for (final entry in dispositions.entries) {
+      for (final entry in unfinishedDispositions.entries) {
         if (entry.value == 'maybe' && surfaceTaskIds.contains(entry.key)) {
           await customUpdate(
             'UPDATE todos SET intent = ?, updated_at = ?, '
@@ -1225,12 +1238,6 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
           );
           final sublist = sublistChoices[entry.key];
           if (sublist != null) {
-            // An Outcome completed since the choice was held keeps the
-            // Sublist it had.
-            final outcome = await (select(todos)
-                  ..where((t) => t.id.equals(entry.key)))
-                .getSingleOrNull();
-            if (outcome?.doneAt != null) continue;
             final chosen = sublist.sublistTagId;
             final live =
                 await attachedDatabase.tagDao.isLiveSublistTag(chosen);
@@ -1264,7 +1271,7 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
       // The session still closes; the user is never held up.
       for (final entry in deferredTimes.entries) {
         if (!surfaceTaskIds.contains(entry.key)) continue;
-        if (dispositions[entry.key] != 'leave') continue;
+        if (unfinishedDispositions[entry.key] != 'leave') continue;
         final moved = await _setIntentNext(entry.key, tsInstant, tsCanonical);
         if (moved) changedIntent = true;
         final current =
