@@ -60,19 +60,23 @@ void main() {
     });
   });
 
-  group('readPlatformDeviceName on Windows', () {
-    test("is the computer's name, without asking the channel", () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-      final calls = <MethodCall>[];
-      messenger.setMockMethodCallHandler(native.deviceNameChannel, (call) async {
-        calls.add(call);
-        return 'a name from the channel';
-      });
+  for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+    group('readPlatformDeviceName on ${platform.name}', () {
+      test("is the computer's name, without asking the channel", () async {
+        debugDefaultTargetPlatformOverride = platform;
+        final calls = <MethodCall>[];
+        messenger.setMockMethodCallHandler(native.deviceNameChannel, (
+          call,
+        ) async {
+          calls.add(call);
+          return 'a name from the channel';
+        });
 
-      expect(await readPlatformDeviceName(), Platform.localHostname.trim());
-      expect(calls, isEmpty);
+        expect(await readPlatformDeviceName(), Platform.localHostname.trim());
+        expect(calls, isEmpty);
+      });
     });
-  });
+  }
 
   group('deviceNameFromUserAgent', () {
     test('Chrome on Windows', () {
