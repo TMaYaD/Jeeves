@@ -133,10 +133,9 @@ class _ShareInboxHostState extends ConsumerState<ShareInboxHost> {
   /// A shared folder that cannot be read must not stop the drain: what has
   /// already been collected still belongs in the Inbox.
   Future<void> _collectSharedItems(Directory filesDirectory) async {
-    final loader = widget.sharedItemsFolderLoader;
-    if (loader == null) return;
+    if (widget.sharedItemsFolderLoader == null) return;
     try {
-      await collectSharedItems(from: await loader(), to: filesDirectory);
+      await collectSharedItems(to: filesDirectory);
     } on Object catch (error) {
       debugPrint('shared items: could not collect: $error');
     }

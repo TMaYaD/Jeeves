@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Check how the Mac Share extension reads a shared item and queues it (#1458).
+# Check how the Mac Share extension reads a shared item and queues it, and how
+# the app collects what was queued (#1458).
 #
-# Compiles the extension's Swift with a small check program and runs it over
-# real item providers, in a temporary folder. It needs no Xcode, no Flutter and
-# no sandbox, only `swiftc` on a Mac.
+# Compiles the Swift of each with a small check program and runs it in a
+# temporary folder: the extension over real item providers, the collector over
+# real files. It needs no Xcode, no Flutter and no sandbox, only `swiftc` on a
+# Mac.
 #
 # Usage: infra/ci/macos-share-queue-check.sh
 #
@@ -31,3 +33,12 @@ swiftc -target "$(uname -m)-apple-macosx12.0" -framework AppKit -o "${work_dir}/
   "${root}/app/macos/ShareExtensionCheck/main.swift"
 
 "${work_dir}/check" "${root}/app/test/fixtures/share_inbox" "${work_dir}/run"
+
+swiftc -target "$(uname -m)-apple-macosx12.0" -framework AppKit -o "${work_dir}/collector-check" \
+  "${extension}/SharedItemsFolder.swift" \
+  "${extension}/SharedItemQueue.swift" \
+  "${extension}/SharedItemReader.swift" \
+  "${root}/app/macos/Runner/SharedItemCollector.swift" \
+  "${root}/app/macos/SharedItemCollectorCheck/main.swift"
+
+"${work_dir}/collector-check" "${root}/app/test/fixtures/share_inbox" "${work_dir}/collector"
