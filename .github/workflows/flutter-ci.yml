@@ -199,6 +199,7 @@ jobs:
               - 'app/lib/sync/device_key_store.dart'
               - 'app/lib/sync/workspace_key_store.dart'
               - 'app/lib/sync/pending_rotation_store.dart'
+              - 'app/lib/services/platform_device_name_io.dart'
               - 'app/lib/screens/import_screen.dart'
               - 'app/lib/screens/settings/settings_screen.dart'
               - 'app/lib/services/export_service.dart'
@@ -720,3 +721,9 @@ jobs:
       - name: Open the app again
         working-directory: app
         run: flutter test integration_test/windows_relaunch_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
+
+      # Only Windows shows where the session and keys go, and that they are not
+      # readable there.
+      - name: Store and read back the credentials
+        working-directory: app
+        run: flutter test integration_test/windows_credentials_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
