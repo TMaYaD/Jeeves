@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -209,10 +210,19 @@ class AuthService {
     }
   }
 
+  /// Asks the Linux keyring before the server is asked, so no account or
+  /// session is created that this device cannot keep. Throws when it is shut.
+  Future<void> _requireKeyring() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
+      await getRefreshToken();
+    }
+  }
+
   Future<({String accessToken, String refreshToken})> login(
     String email,
     String password,
   ) async {
+    await _requireKeyring();
     final response = await _api.post('/session', {
       'email': email,
       'password': password,
@@ -230,6 +240,7 @@ class AuthService {
     String email,
     String password,
   ) async {
+    await _requireKeyring();
     final response = await _api.post('/user', {
       'email': email,
       'password': password,

@@ -4,10 +4,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:jeeves/auth/auth_mode.dart';
+import 'package:jeeves/auth/password/password_auth_provider.dart';
 import 'package:jeeves/auth/session_gate.dart';
 import 'package:jeeves/providers/auth_provider.dart';
+import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/router.dart' show buildAppRouterRedirect;
 import 'package:jeeves/screens/auth/login_screen.dart';
+import 'package:jeeves/services/api_service.dart';
+import 'package:jeeves/services/auth_service.dart';
+import 'package:jeeves/services/linux_keyring.dart';
+
+import '../../support/locked_keyring.dart';
 
 // ---------------------------------------------------------------------------
 // Fake notifiers
@@ -303,4 +311,49 @@ void main() {
       expect(find.byKey(const Key('sign_in_button')), findsNothing);
     });
   });
+
+  testWidgets('says a keyring is needed, sends nothing, and works once it opens',
+      (tester) async {
+    final storage = LockableSecureStorage()..locked = true;
+    final adapter = SessionIssuingAdapter();
+    final api = ApiService(baseUrl: 'http://jeeves.invalid', adapter: adapter);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        authServiceProvider
+            .overrideWithValue(AuthService(apiService: api, storage: storage)),
+        authImplProvider.overrideWith(PasswordAuthProvider.new),
+        syncStackProvider
+            .overrideWith((ref) async => throw StateError('no stack here')),
+      ],
+      child: MaterialApp.router(
+        routerConfig: GoRouter(
+          initialLocation: '/login',
+          routes: [
+            GoRoute(
+                path: '/login',
+                builder: (_, _) => const LoginScreen()),
+            GoRoute(
+                path: '/inbox',
+                builder: (_, _) => const Scaffold(body: Text('Inbox'))),
+          ],
+        ),
+      ),
+    ));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('email_field')), 'a@b.com');
+    await tester.enterText(find.byKey(const Key('password_field')), 'password');
+
+    await tester.tap(find.byKey(const Key('sign_in_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(keyringUnavailableMessage), findsOneWidget);
+    expect(adapter.requestedPaths, isEmpty);
+
+    storage.locked = false;
+    await tester.tap(find.byKey(const Key('sign_in_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Inbox'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 }

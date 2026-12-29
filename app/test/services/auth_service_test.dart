@@ -1,10 +1,12 @@
-import 'dart:typed_data';
-
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/services/api_service.dart';
 import 'package:jeeves/services/auth_service.dart';
+
+import '../support/locked_keyring.dart';
 
 // ---------------------------------------------------------------------------
 // Fakes
@@ -343,5 +345,53 @@ void main() {
       expect(token, 'tok123');
       expect(freshApi.capturedToken, 'tok123');
     });
+  });
+
+  group('login and register ask the Linux keyring before the server', () {
+    ({
+      LockableSecureStorage storage,
+      SessionIssuingAdapter adapter,
+      AuthService service,
+    }) fixture() {
+      final storage = LockableSecureStorage();
+      final adapter = SessionIssuingAdapter();
+      final api =
+          ApiService(baseUrl: 'http://jeeves.invalid', adapter: adapter);
+      return (
+        storage: storage,
+        adapter: adapter,
+        service: AuthService(apiService: api, storage: storage),
+      );
+    }
+
+    final calls = <String, Future<Object?> Function(AuthService)>{
+      'login': (service) => service.login('a@b.com', 'password'),
+      'register': (service) => service.register('a@b.com', 'password'),
+    };
+
+    for (final MapEntry(key: name, value: call) in calls.entries) {
+      test('$name sends nothing while the keyring is locked', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final (:storage, :adapter, :service) = fixture();
+        storage.locked = true;
+
+        await expectLater(call(service), throwsA(isA<PlatformException>()));
+        expect(adapter.requestedPaths, isEmpty);
+
+        storage.locked = false;
+        await call(service);
+        expect(adapter.requestedPaths, hasLength(1));
+        expect(storage.entries['refresh_token'], 'refresh');
+      });
+
+      test('$name makes no extra read off Linux', () async {
+        final (:storage, adapter: _, :service) = fixture();
+
+        await call(service);
+
+        expect(storage.readCount, 0);
+      });
+    }
   });
 }
