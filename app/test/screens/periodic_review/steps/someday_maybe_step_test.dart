@@ -256,5 +256,33 @@ void main() {
       expect(state.somedayRoutings[0], RoutingKind.done);
       expect(state.somedayNav.isComplete, isTrue);
     });
+
+    for (final label in ['Trash', 'Done']) {
+      testWidgets(
+          '$label, back, Keep on Someday: the Outcome is back on Someday/Maybe '
+          'and counts as kept', (tester) async {
+        await useTallViewport(tester);
+        await _insertSomedayTodo(db, id: 'sm1');
+        final container = await _enterStep(tester, db);
+
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        await drainRealAsync(tester);
+        container.read(periodicReviewProvider.notifier).previousSomeday();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Keep on Someday'));
+        await tester.pumpAndSettle();
+        await drainRealAsync(tester);
+        await tester.pumpAndSettle();
+
+        final row = await db.todoDao.getTodo('sm1');
+        expect(row?.intent, 'maybe');
+        expect(row?.doneAt, isNull);
+        final state = container.read(periodicReviewProvider);
+        expect(state.somedayRoutings, isEmpty);
+        expect(state.keptOutcomeIds, {'sm1'});
+      });
+    }
   });
 }

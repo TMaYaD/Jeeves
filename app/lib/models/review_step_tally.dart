@@ -10,8 +10,10 @@
 ///   Done or Trash.
 /// - **skipped** — the step walked past the Outcome without a verdict.
 ///
-/// An Outcome counts once. One that was moved and then revisited still counts
-/// as moved: neither a later Keep nor a later Skip undoes the move.
+/// An Outcome counts once. One that was moved and then skipped still counts as
+/// moved: a later Skip does not undo the move. A later Keep does, and the
+/// sitting drops the routing when it records one, except Waiting For chosen on
+/// the Next step, which stays moved.
 library;
 
 import 'routing_kind.dart';
@@ -51,7 +53,7 @@ class ReviewStepTally {
   ///    [keptOutcomeIds] — kept;
   /// 3. otherwise — skipped.
   ///
-  /// The order is what makes an Outcome that was moved and then kept count
+  /// The order is what makes an Outcome that was kept and then moved count
   /// once, as moved.
   factory ReviewStepTally.fromSnapshot({
     required List<String> outcomeIds,
