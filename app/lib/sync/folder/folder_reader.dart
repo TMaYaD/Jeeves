@@ -15,6 +15,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../chain_verifier.dart';
+import '../device_name_text.dart';
 import '../envelope.dart';
 import '../host/change.dart';
 import '../host/sync_host.dart';
@@ -81,7 +82,10 @@ class FolderReader {
       try {
         // A peer scan cut short by losing permission is not a success either:
         // its batch was not applied and its cursor stayed behind.
-        if (!await _scanPeer(peer, applyRemote)) everyPeerRead = false;
+        // A stored label may not be in the one-line form yet.
+        final named = peer.copyWith(
+            deviceLabel: normaliseDeviceName(peer.deviceLabel) ?? 'Paired device');
+        if (!await _scanPeer(named, applyRemote)) everyPeerRead = false;
       } on Object catch (error) {
         everyPeerRead = false;
         lastScanFailed = true;

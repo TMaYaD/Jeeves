@@ -4,6 +4,7 @@
 @TestOn('!browser')
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -210,6 +211,46 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('stay there'), findsOneWidget);
       expect(find.textContaining('waiting to be written'), findsNothing);
+      await tester.tap(find.byKey(const Key('folder_sync_confirm_turn_off')));
+      await _eventually(tester, find.byKey(const Key('folder_sync_choose')));
+    });
+
+    testWidgets('a device name from the folder is shown as one line of plain text',
+        (tester) async {
+      final memberFile = File('${directory.path}/ops/${deviceB.memberId}/member.json');
+      final member = jsonDecode(memberFile.readAsStringSync()) as Map<String, Object?>;
+      memberFile.writeAsStringSync(
+          jsonEncode({...member, 'device_label': 'Kitchen\n\u{202E}tablet\u{2066}'}));
+
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          folderPlatformProvider.overrideWithValue(_TestPlatform(directory)),
+          folderSyncControllerProvider.overrideWith((ref) async => controller),
+        ],
+        child: const MaterialApp(home: FolderSyncScreen()),
+      ));
+      await _eventually(tester, find.byKey(const Key('folder_sync_choose')));
+      await tester.tap(find.byKey(const Key('folder_sync_choose')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('folder_sync_accept_unencrypted')));
+      await _eventually(tester, find.byKey(const Key('folder_sync_fingerprint')));
+      expect(find.text('Kitchen tablet'), findsOneWidget);
+
+      await tester.tap(find.byKey(Key('folder_sync_pair_${deviceB.memberId}')));
+      await tester.pumpAndSettle();
+      expect(find.text('Pair with Kitchen tablet?'), findsOneWidget);
+      final body = tester
+          .widget<Text>(find.textContaining('check that its key fingerprint reads'))
+          .data!;
+      expect(body, contains('On Kitchen tablet, check that'));
+      expect(body, contains('Kitchen tablet shows the same'));
+      expect(body, isNot(contains('\u{202E}')));
+      expect(body, isNot(contains('\u{2066}')));
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('folder_sync_turn_off')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('folder_sync_confirm_turn_off')));
       await _eventually(tester, find.byKey(const Key('folder_sync_choose')));
     });

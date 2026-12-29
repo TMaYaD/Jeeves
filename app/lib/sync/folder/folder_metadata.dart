@@ -11,6 +11,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../device_key_store.dart';
+import '../device_name_text.dart';
 import '../envelope.dart';
 
 const String folderFormatName = 'jeeves-op-log-folder';
@@ -125,6 +126,10 @@ class MemberFile {
     if (label is! String || label.isEmpty || label.length > maxDeviceLabelLength) {
       throw const FolderMetadataRefusal('member.json has no valid device label.');
     }
+    final deviceLabel = normaliseDeviceName(label);
+    if (deviceLabel == null) {
+      throw const FolderMetadataRefusal('member.json has no valid device label.');
+    }
     final Uint8List keyBytes;
     try {
       keyBytes = base64Decode(key is String ? key : '');
@@ -138,7 +143,7 @@ class MemberFile {
       folderId: folderId,
       memberId: memberId,
       signPublicKey: keyBytes,
-      deviceLabel: label,
+      deviceLabel: deviceLabel,
     );
   }
 }
