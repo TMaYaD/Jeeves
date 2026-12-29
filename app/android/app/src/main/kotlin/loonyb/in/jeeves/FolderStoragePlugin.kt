@@ -38,13 +38,16 @@ import java.util.concurrent.Executors
  *   createIfAbsent({tree, path, bytes}) -> Boolean  false if it exists; a failed write is cleaned up best-effort
  *   writeAtomically({tree, path, bytes}) -> null    replaces the file
  *   remove({tree, path}) -> null                    deletes the file, if it is there
+ *   restoreBackup({tree, path}) -> Boolean          puts the page at `path` back from its
+ *                                                   backup; false if there is nothing to do
  *
- * The vault's own are `readAll`, `writeAtomically` and `remove`. It reads a page
+ * The vault's own are `readAll`, `writeAtomically`, `remove` and `restoreBackup`. It reads a page
  * whole, because a provider may answer a question about a document's size with
  * nothing — so the size is not asked for, and only the absence of the document
  * answers "there is no page here". It rewrites a whole page and must not leave a
  * half-written one behind, and it removes a page file that has no page in it
- * any more.
+ * any more. A replacement that was interrupted can leave only the backup of a
+ * page, which the vault asks to have put back.
  *
  * Only `readAll` may answer from a document id found earlier, and only when the
  * caller sends `allowRememberedId`. Where ids survive a move, such an id can
@@ -196,6 +199,7 @@ class FolderStoragePlugin :
                 documents.remove(path)
                 null
             }
+            "restoreBackup" -> documents.restoreBackup(path)
             else -> throw IllegalArgumentException("unknown method ${call.method}")
         }
     }
