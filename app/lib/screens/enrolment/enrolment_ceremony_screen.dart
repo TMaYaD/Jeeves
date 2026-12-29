@@ -117,7 +117,12 @@ class _EnrolmentCeremonyScreenState
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _status = null;
+        // The last state read stays up while its blocks hold the only copy of
+        // a phrase: the generated one, or one typed into an attempt that a
+        // shut keyring then failed.
+        final holdsPhrase = _passphrase != null ||
+            (_failure != null && isKeyringUnavailable(error));
+        if (!holdsPhrase) _status = null;
         _statusError = error;
         _loadingStatus = false;
       });
@@ -228,6 +233,11 @@ class _EnrolmentCeremonyScreenState
   @override
   Widget build(BuildContext context) {
     final status = _status;
+    // The failed attempt's own message already says the keyring is shut.
+    final statusErrorIsRepeat =
+        _failure == EnrolmentCeremonyFailure.keyringUnavailable &&
+            _statusError != null &&
+            isKeyringUnavailable(_statusError!);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Enrolment ceremony'),
@@ -268,7 +278,7 @@ class _EnrolmentCeremonyScreenState
                 ),
               ),
             ),
-          if (_statusError != null)
+          if (_statusError != null && !statusErrorIsRepeat)
             Text(
               isKeyringUnavailable(_statusError!)
                   ? keyringUnavailableMessage

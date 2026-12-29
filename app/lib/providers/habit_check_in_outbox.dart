@@ -253,8 +253,7 @@ final habitCheckInOutboxDrainerProvider = Provider<void>((ref) {
 
   // The drain runs once the session is there, and again when the account
   // changes: a sign-in replaces the account the outbox is written for.
-  ref.listen(currentUserIdProvider, (_, _) => unawaited(run()),
-      fireImmediately: true);
+  ref.listen(currentUserIdProvider, (_, _) => drain(), fireImmediately: true);
 });
 
 /// Waits for the stored session to be restored.

@@ -54,6 +54,7 @@ class _StubRunner implements EnrolmentCeremonyRunner {
     this.resumeFailure,
     this.escrow = false,
     this.escrowProbeFailure,
+    this.statusFailureAfterAttempt,
   });
 
   final List<EnrolmentCeremonyStatus> _statuses;
@@ -66,6 +67,10 @@ class _StubRunner implements EnrolmentCeremonyRunner {
   final bool escrow;
   final Object? escrowProbeFailure;
 
+  /// Thrown by every status read once a founding or a resume has been tried: the
+  /// real read opens the same key store the attempt did.
+  final Object? statusFailureAfterAttempt;
+
   int statusReads = 0;
   int escrowProbes = 0;
   int generated = 0;
@@ -74,6 +79,10 @@ class _StubRunner implements EnrolmentCeremonyRunner {
 
   @override
   Future<EnrolmentCeremonyStatus> status() async {
+    if (statusFailureAfterAttempt case final failure?
+        when foundedWith.isNotEmpty || resumedWith.isNotEmpty) {
+      throw failure;
+    }
     final index = statusReads < _statuses.length ? statusReads : _statuses.length - 1;
     statusReads++;
     return _statuses[index];
@@ -591,6 +600,7 @@ void main() {
       _StubRunner(
         [_status(EnrolmentState.notEnrolled)],
         foundFailure: keyringLocked(),
+        statusFailureAfterAttempt: keyringLocked(),
       ),
     );
 
@@ -609,6 +619,38 @@ void main() {
           .data,
       _generated,
     );
+    // Said once, beside the phrase, and the button that retries is still there.
+    expect(find.byKey(const Key('enrolment_status_error')), findsNothing);
+    expect(find.byKey(const Key('enrolment_found_button')), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('a keyring that shuts during resuming keeps the typed phrase',
+      (tester) async {
+    await _pump(
+      tester,
+      _StubRunner(
+        [_status(EnrolmentState.foundingIncomplete, memberId: 'member-1')],
+        resumeFailure: keyringLocked(),
+        statusFailureAfterAttempt: keyringLocked(),
+      ),
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('enrolment_resume_field')),
+      _generated,
+    );
+    await _tapScrolled(tester, const Key('enrolment_resume_button'));
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('enrolment_resume_field')))
+          .controller!
+          .text,
+      _generated,
+    );
+    expect(find.byKey(const Key('enrolment_resume_button')), findsOneWidget);
+    expect(find.byKey(const Key('enrolment_error')), findsOneWidget);
+    expect(find.byKey(const Key('enrolment_status_error')), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('a state behind a shut keyring is reported without the raw error',
