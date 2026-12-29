@@ -434,16 +434,23 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
     final db = _databaseOrNull();
     if (db == null) return;
     state = state.copyWith(isProcessing: true);
+    final standDownsBefore = _sprintAlertStandDownCount;
+    var adopted = false;
     try {
       HapticFeedback.mediumImpact();
       await _reload();
       // Adopt any live phase for this Outcome (Sprint, Break or either
       // overtime): a restart or a second device opening Focus mid-Break must
       // not end the Break and record a new Sprint.
-      if (state.isActive && state.activeTaskId == task.id) return;
-      await _startRecordedSprint(db, task);
+      adopted = state.isActive && state.activeTaskId == task.id;
+      if (!adopted) await _startRecordedSprint(db, task);
     } finally {
       if (state.isProcessing) state = state.copyWith(isProcessing: false);
+    }
+    // Adopting sets no alert, so one being set again that stood down for this
+    // Start has to run now.
+    if (adopted && _sprintAlertStandDownCount != standDownsBefore) {
+      await setEndAlertAgain();
     }
   }
 
@@ -520,12 +527,20 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
     // An action in progress has its own alert to set or take back, and may
     // already have done the latter. No await between this check and the
     // scheduling call, so no action can begin in between.
-    if (_disposed || state.isProcessing) return;
-    final endAt = DateTime.now().add(state.remaining);
+    if (_disposed) return;
+    if (state.isProcessing) {
+      _sprintAlertStandDownCount++;
+      return;
+    }
     switch (state.phase) {
       case SprintPhase.focus:
+        // The recorded end, not the time left on the countdown: that reads too
+        // long when the clock has moved back.
+        final running = _sprints.last;
         final reset = _scheduleEndNotification(
-          endAt,
+          running.startedAtUtc
+              .add(Duration(minutes: running.plannedDurationMinutes))
+              .toLocal(),
           isFocus: true,
           taskTitle: state.activeTaskTitle,
         );
@@ -538,7 +553,10 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
         await pending;
         if (identical(_sprintAlertReset, pending)) _sprintAlertReset = null;
       case SprintPhase.break_:
-        await _scheduleBreakEnd(endAt, state.currentBreakDurationMinutes);
+        await _scheduleBreakEnd(
+          DateTime.now().add(state.remaining),
+          state.currentBreakDurationMinutes,
+        );
       case SprintPhase.idle:
       case SprintPhase.focusOvertime:
       case SprintPhase.breakOvertime:
@@ -581,6 +599,8 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
     );
     _suppressedSprintId = null;
     await _reload();
+    // An older Sprint's alert still being set again would replace this one.
+    await _sprintAlertReset;
     await _scheduleEndNotification(
       startedAt.add(Duration(minutes: sprintMinutes)),
       isFocus: true,
@@ -756,6 +776,9 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
 
   /// Every Sprint-end alert still being set again, or null. Never fails.
   Future<void>? _sprintAlertReset;
+
+  /// How many times setting the alert again gave way to an action in progress.
+  int _sprintAlertStandDownCount = 0;
 
   /// Bumped by every cancel, so a schedule that was already in flight when
   /// the Break was cancelled can tell it is stale.

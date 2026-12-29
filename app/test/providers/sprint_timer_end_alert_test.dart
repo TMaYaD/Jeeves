@@ -36,6 +36,9 @@ class _EndAlerts extends RecordingNotificationService {
   bool sprintAlertHeld = false;
   bool breakAlertHeld = false;
 
+  /// The end of the Sprint alert the device holds: the last call to land wins.
+  DateTime? heldSprintEndTime;
+
   bool failSchedules = false;
 
   /// Holds back the Sprint-end call or the cancel, when set.
@@ -56,6 +59,7 @@ class _EndAlerts extends RecordingNotificationService {
     await sprintScheduleGate?.future;
     if (failSchedules) throw StateError('platform refused');
     sprintAlertHeld = true;
+    heldSprintEndTime = endTime;
   }
 
   @override
@@ -262,5 +266,62 @@ void main() {
 
     expect(alerts.sprintEndTimes, isEmpty);
     expect(alerts.breakAlertHeld, isTrue);
+  });
+
+  Future<Todo> outcome(String id) async => (await db.todoDao.getTodo(id))!;
+
+  test('the alert is set at the recorded end when the clock moved back',
+      () async {
+    // The record's start is ahead of the clock: the countdown reads a whole
+    // Sprint, but the Sprint still ends 20 minutes after that start.
+    final expected = DateTime.now().add(const Duration(minutes: 30));
+    await record(startedMinutesAgo: -10);
+
+    await timer().setEndAlertAgain();
+
+    expect(alerts.sprintEndTimes, [closeToTime(expected)]);
+  });
+
+  test('a reset that stood down for an adoption runs after it', () async {
+    final expected = DateTime.now().add(const Duration(minutes: 15));
+    await record(startedMinutesAgo: 5);
+    final task = await outcome(_outcomeId);
+    final sprintTimer = timer();
+
+    // The reset reads the record first, so it finds the Start in progress.
+    final reset = sprintTimer.setEndAlertAgain();
+    final adopted = sprintTimer.startSprint(task);
+    await Future.wait([reset, adopted]);
+
+    expect(alerts.sprintEndTimes, [closeToTime(expected)]);
+    expect(await db.sprintDao.getAllRecords(), hasLength(1));
+  });
+
+  test('adopting a Sprint with no permission change sets no alert', () async {
+    await record(startedMinutesAgo: 5);
+
+    await timer().startSprint(await outcome(_outcomeId));
+
+    expectNoAlert();
+  });
+
+  test('an alert still being set again does not replace a new Sprint\'s',
+      () async {
+    await record(startedMinutesAgo: 5);
+    await db.todoDao.insertOutcome(id: 'o2', title: 'Read', userId: _userId);
+    final next = await outcome('o2');
+    final gate = alerts.sprintScheduleGate = Completer<void>();
+    final sprintTimer = timer();
+
+    final reset = sprintTimer.setEndAlertAgain();
+    await alerts.sprintScheduleEntered.future;
+    alerts.sprintScheduleGate = null;
+    final expected = DateTime.now().add(const Duration(minutes: 20));
+    final started = sprintTimer.startSprint(next);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    gate.complete();
+    await Future.wait([reset, started]);
+
+    expect(alerts.heldSprintEndTime, closeToTime(expected));
   });
 }
