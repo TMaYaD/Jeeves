@@ -291,6 +291,59 @@ void main() {
     });
   });
 
+  group('days late leaves out Vacation days', () {
+    Future<void> vacation(String id, int firstDay, int lastDay,
+            {DateTime? endedEarlyAt}) =>
+        container.read(syncedPreferencesProvider.notifier).set(
+              vacationKey(id),
+              Vacation(
+                id: id,
+                firstDay: DateTime.utc(2026, 3, firstDay),
+                lastDay: DateTime.utc(2026, 3, lastDay),
+                endedEarlyAt: endedEarlyAt,
+              ).toStored(),
+            );
+
+    int? daysLateOn(DateTime at) {
+      now = at;
+      container.invalidate(weeklyReviewDaysLateProvider);
+      return container.read(weeklyReviewDaysLateProvider);
+    }
+
+    // The review is due on 8 March 2026.
+    test('a Vacation after the due day adds none of its days', () async {
+      await start(lastReviewed: _lastReviewed);
+      await vacation('v', 11, 20);
+
+      expect(daysLateOn(DateTime(2026, 3, 10, 12)), 2);
+      expect(daysLateOn(DateTime(2026, 3, 15, 12)), 2, reason: 'still away');
+      expect(daysLateOn(DateTime(2026, 3, 21, 12)), 3);
+    });
+
+    test('one ended early leaves out only the days it ran', () async {
+      await start(lastReviewed: _lastReviewed);
+      await vacation('v', 11, 20,
+          endedEarlyAt: DateTime(2026, 3, 14, 10).toUtc());
+
+      expect(daysLateOn(DateTime(2026, 3, 14, 12)), 3);
+    });
+
+    test('a day two Vacations share is left out once', () async {
+      await start(lastReviewed: _lastReviewed);
+      await vacation('a', 11, 20);
+      await vacation('b', 15, 20);
+
+      expect(daysLateOn(DateTime(2026, 3, 21, 12)), 3);
+    });
+
+    test('a Vacation before the due day changes nothing', () async {
+      await start(lastReviewed: _lastReviewed);
+      await vacation('v', 2, 5);
+
+      expect(daysLateOn(DateTime(2026, 3, 10, 12)), 2);
+    });
+  });
+
   group('a Weekly Review due inside a Vacation', () {
     const week = Duration(days: 7);
     // 1 to 14 April: quiet from 1 April to 15 April, at the planning time.

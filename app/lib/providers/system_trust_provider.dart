@@ -7,6 +7,8 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/habit_commitment.dart' show habitDayKey;
+import '../models/habit_vacation_days.dart' show habitVacationDayKeys;
 import '../models/vacation.dart' show nextAnchorOutsideSilences;
 import '../sync/collection_codecs.dart' show decodeInstant;
 import 'clock_provider.dart';
@@ -17,7 +19,8 @@ import 'periodic_review_settings_provider.dart'
     show
         periodicReviewLastCompletedProvider,
         periodicReviewLastSessionFinishedProvider;
-import 'vacation_provider.dart' show vacationSilencesProvider;
+import 'vacation_provider.dart'
+    show vacationSilencesProvider, vacationsProvider;
 
 /// The Inbox is too full when it holds more than this many Captures.
 const int kInboxTooFullCaptureLimit = 50;
@@ -65,8 +68,9 @@ final weeklyReviewDueAtProvider = Provider<DateTime?>((ref) {
   );
 });
 
-/// Local calendar days from the due day to today: 0 on the due day, null
-/// before it (or when nothing is due).
+/// Local calendar days from the due day to today, less the Vacation days after
+/// the due day up to today: 0 on the due day, null before it (or when nothing
+/// is due).
 final weeklyReviewDaysLateProvider = Provider<int?>((ref) {
   final due = ref.watch(weeklyReviewDueAtProvider);
   if (due == null) return null;
@@ -77,9 +81,17 @@ final weeklyReviewDaysLateProvider = Provider<int?>((ref) {
   // Dates built as UTC so a DST change cannot shift the whole-day difference.
   final dueLocal = due.toLocal();
   final nowLocal = now.toLocal();
-  return DateTime.utc(nowLocal.year, nowLocal.month, nowLocal.day)
-      .difference(DateTime.utc(dueLocal.year, dueLocal.month, dueLocal.day))
-      .inDays;
+  final today = DateTime.utc(nowLocal.year, nowLocal.month, nowLocal.day);
+  final dueDay = DateTime.utc(dueLocal.year, dueLocal.month, dueLocal.day);
+  // Day keys sort as text. The list is loaded here: the due date waits for it.
+  final dueKey = habitDayKey(dueDay);
+  final todayKey = habitDayKey(today);
+  final daysAway =
+      habitVacationDayKeys(ref.watch(vacationsProvider) ?? const [])
+          .where((key) =>
+              key.compareTo(dueKey) > 0 && key.compareTo(todayKey) <= 0)
+          .length;
+  return today.difference(dueDay).inDays - daysAway;
 });
 
 /// Count of Captures with `clarified_at IS NULL`. Zero until the stream loads.

@@ -372,10 +372,10 @@ Afterwards each Ritual resumes from its next Cadence anchor. A Weekly Review tha
 falls due inside the silence is due on the first weekly anchor after it instead;
 one already due before the silence began is still due.
 
-Habits sit out the Vacation days, first to last day, or up to the day it is
-ended early. Such a day is neither kept nor missed and is left out of the rates;
-a Check-in on it still counts. A Habit's own Pause is untouched. Reminders on
-the day back wait for the silence to end.
+Vacation days run first to last, or to the day before an early end. For a Habit
+such a day is neither kept nor missed, nor in the rates; a Check-in still counts
+and its own Pause is untouched. A session on one passes no Outcome over; none
+makes a Weekly Review later. Habit reminders resume when the silence ends.
 
 What is not quiet: a live Focus keeps its Banner and its Sprint and Break alerts,
 because the Banner is the only way back to a Focus the user started.

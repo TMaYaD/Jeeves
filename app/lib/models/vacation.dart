@@ -82,6 +82,20 @@ class Vacation {
     );
   }
 
+  /// The days this Vacation ran, both included, or null when it ran none.
+  ///
+  /// Ended early, the days stop the day before the local day it was ended on.
+  ({DateTime firstDay, DateTime lastDay})? get daysRun {
+    var last = lastDay;
+    final early = endedEarlyAt?.toLocal();
+    if (early != null) {
+      final dayBefore = DateTime.utc(early.year, early.month, early.day - 1);
+      if (dayBefore.isBefore(last)) last = dayBefore;
+    }
+    if (last.isBefore(firstDay)) return null;
+    return (firstDay: firstDay, lastDay: last);
+  }
+
   /// The stretch this Vacation silences Jeeves for, or null when it silences
   /// nothing.
   ///
@@ -128,6 +142,27 @@ class Vacation {
   String toString() =>
       'Vacation($id, ${habitDayKey(firstDay)}..${habitDayKey(lastDay)}'
       '${endedEarlyAt == null ? '' : ', ended early $endedEarlyAt'})';
+}
+
+/// The Vacation days of [vacations] as local instants: each span runs from
+/// local midnight on the first day (included) to local midnight after the last
+/// (excluded). Both ends are built with the [DateTime] constructor, so a clock
+/// change does not move them.
+List<({DateTime start, DateTime end})> vacationDaySpans(
+  Iterable<Vacation> vacations,
+) {
+  final spans = <({DateTime start, DateTime end})>[];
+  for (final vacation in vacations) {
+    final days = vacation.daysRun;
+    if (days == null) continue;
+    final first = days.firstDay;
+    final last = days.lastDay;
+    spans.add((
+      start: DateTime(first.year, first.month, first.day),
+      end: DateTime(last.year, last.month, last.day + 1),
+    ));
+  }
+  return spans;
 }
 
 /// The stretch one Vacation silences Jeeves for.

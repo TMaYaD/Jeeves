@@ -22,6 +22,8 @@ on:
       - "infra/ci/macos-sync-build-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "infra/ci/macos-install-check.sh"
+      - "infra/ci/macos-release-build.sh"
+      - "infra/ci/macos-start-check.sh"
       - "infra/ci/sync-server.sh"
       - "infra/ci/macos-share-queue-check.sh"
       - "infra/ci/macos-share-check.sh"
@@ -52,6 +54,8 @@ on:
       - "infra/ci/macos-sync-build-check.sh"
       - "infra/ci/macos-entitlements-check.sh"
       - "infra/ci/macos-install-check.sh"
+      - "infra/ci/macos-release-build.sh"
+      - "infra/ci/macos-start-check.sh"
       - "infra/ci/sync-server.sh"
       - "infra/ci/macos-share-queue-check.sh"
       - "infra/ci/macos-share-check.sh"
@@ -157,11 +161,13 @@ jobs:
               - 'app/lib/sync/workspace_key_store.dart'
               - 'app/lib/sync/pending_rotation_store.dart'
               - 'app/lib/widgets/mac_menu_bar.dart'
+              - 'app/lib/screens/app_shell.dart'
               - 'app/lib/screens/import_screen.dart'
               - 'app/lib/screens/settings/settings_screen.dart'
               - 'app/lib/services/export_service.dart'
               - 'app/test/fixtures/nirvana_small.json'
               - 'app/test/fixtures/nirvana_small.csv'
+              - 'app/lib/widgets/list_commands.dart'
               - 'infra/ci/macos-app-check.sh'
               - 'infra/ci/macos-app-lib.sh'
               - 'infra/ci/macos-file-dialogs-check.sh'
@@ -171,6 +177,8 @@ jobs:
               - 'infra/ci/macos-sync-build-check.sh'
               - 'infra/ci/macos-entitlements-check.sh'
               - 'infra/ci/macos-install-check.sh'
+              - 'infra/ci/macos-release-build.sh'
+              - 'infra/ci/macos-start-check.sh'
               - 'infra/ci/sync-server.sh'
               - 'infra/ci/macos-share-queue-check.sh'
               - 'infra/ci/macos-share-check.sh'
@@ -391,12 +399,12 @@ jobs:
       - name: Test zone-sensitive tests east of UTC
         env:
           TZ: Asia/Kolkata
-        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/integration/vacation_trust_signals_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
       # The same tests west of UTC, where a local day ends before the suite's UTC day does.
       - name: Test zone-sensitive tests west of UTC
         env:
           TZ: America/Los_Angeles
-        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
+        run: flutter test test/integration/batch_suggestion_journey_test.dart test/integration/habit_vacation_journey_test.dart test/integration/shutdown_done_verdict_journey_test.dart test/integration/vacation_trust_signals_journey_test.dart test/widgets/day_timeline/day_timeline_test.dart test/widgets/guided_clarify/guided_filing_question_test.dart
 
   # Real-SDK coverage for the pre-commit hook's Flutter path (#678). Lives here,
   # in the Flutter workflow, rather than the fast SDK-less `Infra & hooks` job
@@ -624,9 +632,10 @@ jobs:
       # The same command a developer runs on a Mac.
       - run: make setup
 
+      # A sample version, in the form CD gives it, so that a pull request shows
+      # the Mac app carries it unshortened.
       - name: Build the release app
-        working-directory: app
-        run: flutter build macos --release
+        run: ./infra/ci/macos-release-build.sh 1.2.3-alpha.4 567
 
       # Zipped, unzipped into /Applications and removed from the build folder,
       # as another Mac would get it. The checks of the release app below drive
@@ -705,6 +714,11 @@ jobs:
       # real ⌘Q.
       - name: Check the menu bar, quitting and the sandbox
         run: ./infra/ci/macos-app-check.sh /Applications/Jeeves.app
+
+      # The check CD makes of the app it publishes. It comes after the sync
+      # check, which must be the first to open the release app.
+      - name: Check the app starts and shows its version
+        run: ./infra/ci/macos-start-check.sh /Applications/Jeeves.app 1.2.3-alpha.4 567
 
       # The real Share service and the real extension, with Jeeves closed.
       - name: Check sharing into Jeeves

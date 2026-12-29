@@ -1753,8 +1753,18 @@ class FocusSessionDao extends DatabaseAccessor<GtdDatabase>
   /// Next's own membership rule is the PersonBlocker arm
   /// ([nextPersonArmSql]): a wait counts as Bypassed only once its
   /// **Follow-up** is due, and an Outcome that waits on no Person always
-  /// counts. The day binds one variable, **before** the threshold.
-  static final String _bypassedOutcomeIdsSql = '''
+  /// counts.
+  ///
+  /// A pass-over dated inside one of the caller's excluded spans (start
+  /// included, end excluded) is not counted; floors are unaffected.
+  ///
+  /// A span compares to the millisecond, the first 23 characters: a stored
+  /// instant may carry microseconds, and as text `.000001Z` sorts before a
+  /// bound's `.000Z`.
+  ///
+  /// Variables bind in this order: the Follow-up day, the start and end of each
+  /// of the [excludedSpanCount] spans, the threshold.
+  static String _bypassedOutcomeIdsSql(int excludedSpanCount) => '''
 SELECT f.task_id AS id, COUNT(DISTINCT p.session_id) AS pass_count
 FROM (
   SELECT t.id AS task_id,
@@ -1788,7 +1798,8 @@ JOIN (
   UNION ALL
   SELECT r.task_id, r.focus_session_id, r.recorded_at
   FROM focus_session_reschedules r
-) p ON p.task_id = f.task_id AND p.passed_at > f.floor_at
+) p ON p.task_id = f.task_id AND p.passed_at > f.floor_at${' AND NOT (substr(p.passed_at, 1, 23) >= substr(?, 1, 23)'
+        ' AND substr(p.passed_at, 1, 23) < substr(?, 1, 23))' * excludedSpanCount}
 GROUP BY f.task_id
 HAVING COUNT(DISTINCT p.session_id) >= ?''';
 
@@ -1806,10 +1817,24 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
         outcomeBypassDecisions,
       };
 
-  String get _bypassedOutcomesSql =>
+  String _bypassedOutcomesSql(int excludedSpanCount) =>
       'SELECT $_todoColumnsSql, c.pass_count AS pass_count FROM todos t '
-      'JOIN ($_bypassedOutcomeIdsSql) c ON c.id = t.id '
+      'JOIN (${_bypassedOutcomeIdsSql(excludedSpanCount)}) c ON c.id = t.id '
       'ORDER BY c.pass_count DESC, t.created_at';
+
+  List<Variable<Object>> _bypassedVariables(
+    int threshold,
+    DateTime? followUpDay,
+    List<({DateTime start, DateTime end})> excludedSpans,
+  ) =>
+      [
+        Variable<String>(TimeContext.dateKey(followUpDay ?? localToday())),
+        for (final span in excludedSpans) ...[
+          Variable<String>(encodeInstant(span.start)),
+          Variable<String>(encodeInstant(span.end)),
+        ],
+        Variable<int>(threshold),
+      ];
 
   BypassedOutcome _bypassedOutcomeFromRow(QueryRow r) => BypassedOutcome(
         outcome: todos.map(r.data),
@@ -1825,14 +1850,11 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
   Future<List<BypassedOutcome>> getBypassedOutcomes(
     int threshold, {
     DateTime? followUpDay,
+    List<({DateTime start, DateTime end})> excludedSpans = const [],
   }) async {
-    final day = followUpDay ?? localToday();
     final rows = await customSelect(
-      _bypassedOutcomesSql,
-      variables: [
-        Variable<String>(TimeContext.dateKey(day)),
-        Variable<int>(threshold),
-      ],
+      _bypassedOutcomesSql(excludedSpans.length),
+      variables: _bypassedVariables(threshold, followUpDay, excludedSpans),
       readsFrom: _bypassTables,
     ).get();
     return rows.map(_bypassedOutcomeFromRow).toList();
@@ -1843,14 +1865,11 @@ HAVING COUNT(DISTINCT p.session_id) >= ?''';
   Stream<List<BypassedOutcome>> watchBypassedOutcomes(
     int threshold, {
     DateTime? followUpDay,
+    List<({DateTime start, DateTime end})> excludedSpans = const [],
   }) {
-    final day = followUpDay ?? localToday();
     return customSelect(
-      _bypassedOutcomesSql,
-      variables: [
-        Variable<String>(TimeContext.dateKey(day)),
-        Variable<int>(threshold),
-      ],
+      _bypassedOutcomesSql(excludedSpans.length),
+      variables: _bypassedVariables(threshold, followUpDay, excludedSpans),
       readsFrom: _bypassTables,
     ).watch().map((rows) => rows.map(_bypassedOutcomeFromRow).toList());
   }

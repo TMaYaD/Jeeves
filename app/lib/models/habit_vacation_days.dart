@@ -29,17 +29,11 @@ const int kMaxHabitVacationDays = 400;
 Set<String> habitVacationDayKeys(Iterable<Vacation> vacations) {
   final keys = <String>{};
   for (final vacation in vacations) {
-    var lastDay = vacation.lastDay;
-    final endedEarlyAt = vacation.endedEarlyAt;
-    if (endedEarlyAt != null) {
-      final endedOn = endedEarlyAt.toLocal();
-      final dayBefore = DateTime.utc(
-          endedOn.year, endedOn.month, endedOn.day - 1);
-      if (dayBefore.isBefore(lastDay)) lastDay = dayBefore;
-    }
+    final run = vacation.daysRun;
+    if (run == null) continue;
     var days = 0;
-    for (var day = vacation.firstDay;
-        !day.isAfter(lastDay) && days < kMaxHabitVacationDays;
+    for (var day = run.firstDay;
+        !day.isAfter(run.lastDay) && days < kMaxHabitVacationDays;
         day = DateTime.utc(day.year, day.month, day.day + 1)) {
       keys.add(habitDayKey(day));
       days++;

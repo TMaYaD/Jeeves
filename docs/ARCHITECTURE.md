@@ -23,8 +23,8 @@ that way is a correctness requirement rather than a nicety
 
 The fleet is one Android phone. macOS runs the app over the native store, kept
 in Application Support, with notifications but not the ongoing Focus one,
-and syncs as Android does; no
-Mac build is distributed. Web compiles and
+and syncs as Android does; CD
+publishes its builds ([`RELEASES.md`](RELEASES.md#mac-builds)). Web compiles and
 carries no storage adapter. Windows runs the app over the native store, kept in
 AppData, syncing as Android does, with notifications but not the ongoing Focus
 one, and without location. A notification button on a closed Jeeves starts it, as

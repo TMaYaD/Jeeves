@@ -50,23 +50,35 @@ its saved items: choose "Always Allow".
 
 ### Install Jeeves on a Mac
 
-After `make setup`:
+Download the newest development build from
+<https://github.com/TMaYaD/Jeeves-dev-builds/releases/latest> (macOS 12.0 or
+later, Intel or Apple silicon). It is the real app, with your real data, not the
+"Jeeves dev" debug app above.
+
+1. Unzip the file and move Jeeves to Applications **before** opening it.
+2. The app is not signed with an Apple certificate, so macOS blocks the first
+   opening. Up to macOS 14, right-click the app and choose Open. From macOS 15,
+   try to open it, then choose System Settings → Privacy & Security → Open
+   Anyway.
+3. To update, quit Jeeves and replace the app in Applications. If macOS then asks
+   for your login password, choose "Always Allow".
+
+Or build it yourself. After `make setup`:
 
 ```sh
 cd app && flutter build macos --release
 ```
 
 Copy `app/build/macos/Build/Products/Release/Jeeves.app` to Applications. It runs
-there, or on another Mac, without Flutter or Xcode. The app is not signed with an
-Apple certificate, so macOS blocks the first opening of a copy that was
-downloaded or sent by AirDrop. Up to macOS 14, right-click the app and choose
-Open. From macOS 15, try to open it, then choose System Settings → Privacy &
-Security → Open Anyway. To sign and notarise it, see
-[`docs/RELEASES.md`](docs/RELEASES.md#mac-app-a-distributable-build).
+there, or on another Mac, without Flutter or Xcode; approve the first opening of
+a copy that was downloaded or sent by AirDrop as above. To sign and notarise it,
+see [`docs/RELEASES.md`](docs/RELEASES.md#mac-app-a-distributable-build).
 
 To share text, links and images into Jeeves from other apps, switch it on in the Share menu:
 open Jeeves once, then choose Share → Edit Extensions, or System Settings → General → Login
 Items & Extensions → Sharing (on macOS 12, System Preferences → Extensions → Share Menu).
+
+On any main list screen, ⌘K or `/` opens Search and ⌘N opens Capture, and the menu bar lists both (Edit → Search, File → New Capture).
 
 ## Running on Windows
 
