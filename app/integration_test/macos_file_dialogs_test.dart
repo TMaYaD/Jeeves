@@ -15,7 +15,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'mac_app.dart';
+import 'desktop_app.dart';
 
 /// The real file dialogs, counting the ones that have been answered: a
 /// cancelled dialog leaves nothing on screen to wait for.
@@ -169,7 +169,7 @@ Future<void> _importThrough(
 }
 
 void main() {
-  testMacApp(
+  testDesktopApp(
     'imports and exports through the macOS file dialogs',
     (tester) async {
       final dialogs = _CountedFileDialogs(FilePickerPlatform.instance);
