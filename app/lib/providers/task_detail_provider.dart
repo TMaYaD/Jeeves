@@ -148,8 +148,9 @@ class TaskDetailNotifier {
 
   /// Runs [write] only if the Outcome is still in local storage, checked inside
   /// the write's own transaction. Returns whether it landed. Every write below
-  /// goes through here — except the two Person-set writes, whose DAO method
-  /// makes the same check inside the same transaction — so a surface that
+  /// goes through here — except [setPersonTags], [routeToWaitingFor] and
+  /// [routeToNextAction], whose DAO methods make the same check inside the
+  /// same transaction — so a surface that
   /// outlives its Outcome (a focus-loss save, a dispose flush, a sheet opened
   /// before the delete) cannot write to it (#447). Callers that do not care may
   /// ignore the result.
@@ -522,14 +523,20 @@ class TaskDetailNotifier {
   Future<bool> setPersonTags(Set<String> tagIds) =>
       _db.todoDao.setPersonTagsAndStamp(_todoId, tagIds, _userId);
 
-  /// Removes all person-typed tags from this todo and stamps last_clarified_at.
+  /// Routes this Outcome to Next, waiting on nobody.
   ///
-  /// An empty target set is the whole delegate set, so this reuses the same
-  /// path the Person picker uses: every link it drops is tombstoned in the
-  /// same transaction as the stamp, and the peer ends up with no delegates
-  /// rather than with the ones this device still had.
-  Future<bool> clearAllPersonTags() =>
-      _db.todoDao.setPersonTagsAndStamp(_todoId, const <String>{}, _userId);
+  /// Next clears the People, so the Outcome lands on Next and not on Waiting
+  /// For. The route and the removals land in one transaction. Returns whether
+  /// the route landed: an Outcome that has gone from local storage writes
+  /// nothing. [refuseIfDone] is [TodoDao.applyRouting]'s.
+  Future<bool> routeToNextAction({bool refuseIfDone = false}) =>
+      _db.todoDao.applyRouting(
+        _todoId,
+        to: RoutingKind.nextAction,
+        personTagIds: const <String>{},
+        userId: _userId,
+        refuseIfDone: refuseIfDone,
+      );
 
   /// Routes this Outcome to Waiting For, waiting on the People in [people].
   ///
