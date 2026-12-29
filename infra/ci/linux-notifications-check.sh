@@ -32,7 +32,11 @@ if [ "${1:-}" = "--in-session" ]; then
   dunst_pid=$!
   trap 'kill "$dunst_pid" 2>/dev/null || true' EXIT
   seconds_left=30
-  until dunstctl count displayed >/dev/null 2>&1; do
+  # Asking the bus, not dunst: a call to the service before this dunst owns it
+  # would have the bus start a second one, with no display.
+  until dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+    /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner \
+    string:org.freedesktop.Notifications | grep -q 'boolean true'; do
     if [ "$seconds_left" -le 0 ]; then
       cat "$work_directory/dunst.log"
       fail "dunst did not start."

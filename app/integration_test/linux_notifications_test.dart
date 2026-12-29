@@ -83,6 +83,9 @@ void main() {
       reason: 'the click never reached the app',
     );
     expect(responses.single.payload, duePayload);
+    // A desktop may keep a clicked notification up, as dunst does after an
+    // action from `dunstctl`: take it off before the next one.
+    await service.cancelReminder(dueId);
     await _waitForDisplayed(0);
 
     await scheduleDueDate();
