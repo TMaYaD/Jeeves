@@ -27,7 +27,10 @@ and syncs as Android does; CD
 publishes its builds ([`RELEASES.md`](RELEASES.md#mac-builds)). Web compiles and
 carries no storage adapter. Windows runs the app over the native store, kept in
 AppData, without notifications or location, and syncs as Android does. Linux runs
-it too, kept in the XDG data folder, without notifications, location or sync.
+it too, kept in the XDG data folder, with notifications but not the ongoing Focus
+one, and without location or sync. There Jeeves
+[holds the schedule itself](../app/lib/services/running_app_notification_schedule.dart)
+and [speaks to the desktop over D-Bus](../app/lib/services/linux_notification_client_io.dart).
 
 The Mac's Share extension (`app/macos/ShareExtension/`) queues what is shared in
 `~/Library/Application Support/loonyb.in.jeeves.shared/`, and the app moves it
