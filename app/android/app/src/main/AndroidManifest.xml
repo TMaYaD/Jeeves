@@ -1,4 +1,10 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- The built-in model library declares API 26 and the app supports API 24.
+         OnDeviceModelPlugin answers "not ready" below API 26 before it touches
+         the library, so raising minSdk would drop Android 7 phones for an
+         optional feature. -->
+    <uses-sdk tools:overrideLibrary="com.google.mlkit.genai.prompt, com.google.mlkit.genai.common" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- The user's own location, on their ask: "Use where I am" and the Place
