@@ -33,7 +33,8 @@ into its own folder for the same drain Android uses
 ([`shared_items_folder.dart`](../app/lib/capture/shared_items_folder.dart)). It
 is an ordinary folder that only those two programs are given sandbox access to,
 not an App Group: these builds carry no Team ID, so macOS would refuse the
-extension a group folder. The app does not trust what it finds there.
+extension a group folder. A development build has its own folder. The app does
+not trust what it finds there.
 
 ```text
 jeeves/
