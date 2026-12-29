@@ -168,9 +168,16 @@ class AuthService {
   }
 
   Future<void> clearTokens() async {
+    try {
+      await _storage.delete(_kAccessTokenKey);
+      await _storage.delete(_kRefreshTokenKey);
+    } catch (error) {
+      // A shut Linux keyring refuses the sign-out, so the user stays signed in
+      // and the client keeps the token it was sending.
+      if (!isKeyringUnavailable(error)) _api.clearAuthToken();
+      rethrow;
+    }
     _api.clearAuthToken();
-    await _storage.delete(_kAccessTokenKey);
-    await _storage.delete(_kRefreshTokenKey);
   }
 
   /// Attempt a silent token refresh using the stored refresh token.

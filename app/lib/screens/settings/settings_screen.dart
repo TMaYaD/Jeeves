@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../auth/session_gate.dart';
@@ -27,6 +28,7 @@ import '../../providers/outcome_suggestion_provider.dart';
 import '../../providers/periodic_review_provider.dart';
 import '../../providers/periodic_review_settings_provider.dart';
 import '../../providers/shutdown_settings_provider.dart';
+import '../../providers/sync_stack_provider.dart';
 import '../../providers/bypassed_outcomes_provider.dart';
 import '../../providers/vault_sync_provider.dart';
 import '../../services/export_service.dart';
@@ -165,24 +167,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           if (folderOffer != FolderSyncOffer.none) _folderSyncTile(context, folderOffer),
           if (!isAuthenticated &&
               competingOffersAllowed &&
-              _isKeyringShut(ref))
-            ListTile(
-              key: const Key('keyring_unavailable_tile'),
-              leading: const Icon(Icons.lock_outline, color: Color(0xFFDC2626)),
-              title: const Text(
-                "Jeeves can't open your keyring",
-                style: TextStyle(
-                  fontWeight: FontWeight.w500,
-                  color: Color(0xFF374151),
-                ),
-              ),
-              subtitle: const Text(
-                keyringUnavailableMessage,
-                style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
-              ),
-              // Reads the session again: an opened keyring signs the user in.
-              onTap: () => ref.invalidate(authTokenProvider),
-            )
+              _isKeyringShut(ref, authTokenProvider))
+            // Reads the session again: an opened keyring signs the user in.
+            _keyringTile(() => ref.invalidate(authTokenProvider))
           else if (!isAuthenticated && competingOffersAllowed) ...[
             ListTile(
               key: const Key('sign_in_to_sync_tile'),
@@ -202,6 +189,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               onTap: () => context.push('/login'),
             ),
           ] else if (isAuthenticated) ...[
+            // Signed in, but the keyring shut before the sync stack read this
+            // device's keys: nothing syncs until it is assembled again.
+            if (_isKeyringShut(ref, syncStackProvider))
+              _keyringTile(
+                () => ref.read(authTokenProvider.notifier).retrySyncStack(),
+              ),
             // The only door into the enrolment ceremony. `push`, not `go`: the
             // user is choosing to look at it and must be able to back out with
             // the app bar's own arrow.
@@ -785,12 +778,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  bool _isKeyringShut(WidgetRef ref) {
-    // Only Linux has this keyring, so no other platform needs the session here.
+  bool _isKeyringShut(
+    WidgetRef ref,
+    ProviderListenable<AsyncValue<Object?>> read,
+  ) {
+    // Only Linux has this keyring, so no other platform needs [read] here.
     if (!usesLinuxKeyring) return false;
-    final error = ref.watch(authTokenProvider).error;
+    final error = ref.watch(read).error;
     return error != null && isKeyringUnavailable(error);
   }
+
+  Widget _keyringTile(VoidCallback onTap) => ListTile(
+        key: const Key('keyring_unavailable_tile'),
+        leading: const Icon(Icons.lock_outline, color: Color(0xFFDC2626)),
+        title: const Text(
+          "Jeeves can't open your keyring",
+          style: TextStyle(
+            fontWeight: FontWeight.w500,
+            color: Color(0xFF374151),
+          ),
+        ),
+        subtitle: const Text(
+          keyringUnavailableMessage,
+          style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+        ),
+        onTap: onTap,
+      );
 
   Future<void> _confirmLogout(BuildContext context) async {
     final confirmed = await showDialog<bool>(

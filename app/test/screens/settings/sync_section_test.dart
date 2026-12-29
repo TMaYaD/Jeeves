@@ -59,6 +59,7 @@ Future<void> _pumpSettings(
   WidgetTester tester,
   SessionGate gate, {
   LockableSecureStorage? keyring,
+  Future<void> Function()? assembleStack,
 }) async {
   // A viewport tall enough to inflate the whole list, so "the section is not
   // there" cannot be confused with "the section is below the fold".
@@ -80,8 +81,10 @@ Future<void> _pumpSettings(
         authServiceProvider
             .overrideWithValue(AuthService(apiService: api, storage: keyring)),
         authImplProvider.overrideWith(PasswordAuthProvider.new),
-        syncStackProvider
-            .overrideWith((ref) async => throw StateError('no stack here')),
+        syncStackProvider.overrideWith((ref) async {
+          await assembleStack?.call();
+          throw StateError('no stack here');
+        }),
       ],
       nudgeBoundaryTickProvider.overrideWithValue(0),
       databaseProvider.overrideWithValue(db),
@@ -189,6 +192,33 @@ void main() {
       await tester.tap(find.byKey(const Key('keyring_unavailable_tile')));
       await tester.pumpAndSettle();
 
+      expect(find.byKey(const Key('keyring_unavailable_tile')), findsNothing);
+      expect(find.byKey(const Key('sign_out_tile')), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('says so when only the sync stack found it shut, and a tap '
+        'assembles again', (tester) async {
+      var shut = true;
+      var assembled = 0;
+      await _pumpSettings(
+        tester,
+        SessionGate.ready,
+        keyring: signedInKeyring(),
+        assembleStack: () async {
+          assembled++;
+          if (shut) throw keyringLocked();
+        },
+      );
+
+      expect(find.byKey(const Key('keyring_unavailable_tile')), findsOneWidget);
+      expect(find.byKey(const Key('sign_out_tile')), findsOneWidget);
+      expect(assembled, 1);
+
+      shut = false;
+      await tester.tap(find.byKey(const Key('keyring_unavailable_tile')));
+      await tester.pumpAndSettle();
+
+      expect(assembled, 2);
       expect(find.byKey(const Key('keyring_unavailable_tile')), findsNothing);
       expect(find.byKey(const Key('sign_out_tile')), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));

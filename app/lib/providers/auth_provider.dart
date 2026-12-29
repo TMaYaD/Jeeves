@@ -159,6 +159,13 @@ class AuthNotifier extends AsyncNotifier<String?> {
     sessionGateNotifier.value = SessionGate.signedOut;
   }
 
+  /// Assembles the sync stack again after a shut Linux keyring refused it, and
+  /// asks the gate the question that failure left unanswered.
+  Future<void> retrySyncStack() async {
+    ref.invalidate(syncStackProvider);
+    sessionGateNotifier.value = await _enrolmentGate();
+  }
+
   /// Whether this signed-in device is enrolled, as a [SessionGate].
   ///
   /// Read from this device's own store, with **no network** — a device that has

@@ -347,6 +347,22 @@ void main() {
     });
   });
 
+  test('a keyring that shuts before the tokens go keeps the client signed in',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final storage = LockableSecureStorage();
+    final api = ApiService(
+        baseUrl: 'http://jeeves.invalid', adapter: SessionIssuingAdapter());
+    final sut = AuthService(apiService: api, storage: storage);
+    await sut.saveTokens(SessionIssuingAdapter.accessToken, 'refresh');
+    storage.locked = true;
+
+    await expectLater(sut.clearTokens(), throwsA(isA<PlatformException>()));
+
+    expect(api.isAuthenticated, isTrue);
+  });
+
   group('login and register ask the Linux keyring before the server', () {
     ({
       LockableSecureStorage storage,

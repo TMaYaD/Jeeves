@@ -103,11 +103,14 @@ open_run() {
   app_pid=$!
 }
 
+# What a run writes when it has gone wrong.
+run_failures='SYNC-RUN-FAILED|EXCEPTION CAUGHT BY|Some tests failed'
+
 # Waits up to $2 seconds for the open app to write the line starting $1.
 await_line() {
   local deadline=$((SECONDS + $2))
   until grep -q -F "$1" "$run_output"; do
-    if grep -q -E 'SYNC-RUN-FAILED|EXCEPTION CAUGHT BY|Some tests failed' "$run_output"; then
+    if grep -q -E "$run_failures" "$run_output"; then
       # What follows the first line is the reason.
       sleep 5
       fail "The run failed before writing '$1'."
@@ -125,7 +128,7 @@ close_app() {
   kill "$app_pid"
   wait_up_to 30 ended "$app_pid" || fail "Jeeves was still running 30 seconds after it was told to end."
   app_pid=""
-  if grep -q -E 'Unhandled [Ee]xception|MissingPluginException' "$run_output"; then
+  if grep -q -E "${run_failures}|Unhandled [Ee]xception|MissingPluginException" "$run_output"; then
     fail "The app raised an exception."
   fi
 }
