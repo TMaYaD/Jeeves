@@ -79,9 +79,9 @@ final shutdownSessionDateProvider =
 
 class ShutdownSessionDateNotifier extends Notifier<String> {
   @override
-  String build() => planningToday();
+  String build() => planningToday(ref.read(clockProvider)());
 
-  void reset() => state = planningToday();
+  void reset() => state = planningToday(ref.read(clockProvider)());
 }
 
 /// The local calendar day (`yyyy-MM-dd`) Evening Shutdown is closing: the day
@@ -1374,7 +1374,7 @@ class EveningShutdownNotifier extends Notifier<EveningShutdownState> {
       return result;
     }
 
-    final today = planningToday();
+    final today = planningToday(ref.read(clockProvider)());
     final prefs = await SharedPreferences.getInstance();
     // The review is written and the session is closed, so the ceremony's
     // own state goes with them: a failure in the completion preference

@@ -17,6 +17,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart';
 import 'package:jeeves/models/place_area.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/outcome_filter_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
@@ -546,7 +547,8 @@ void main() {
     // The user is standing at Home.
     location.freshPoint = _home;
     // The Action's time context is a day that is not today.
-    final today = DateTime.now().weekday;
+    final now = DateTime(2026, 11, 23, 12);
+    final today = now.weekday;
     await db.actionDao.setTimeContext(
       actionId,
       TimeContext.create(days: {today == 7 ? 1 : 7})!,
@@ -554,6 +556,7 @@ void main() {
 
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
+      clockProvider.overrideWithValue(() => now),
       locationSourceProvider.overrideWithValue(location),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
     ]);

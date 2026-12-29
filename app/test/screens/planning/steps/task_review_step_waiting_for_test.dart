@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/screens/planning/steps/task_review_step.dart';
@@ -98,9 +99,13 @@ Future<void> _attachPersonTag(
   ));
 }
 
-Widget _harness(GtdDatabase db) {
+/// The clock of the tests that set a Follow-up, which their seeds count from.
+final _now = DateTime(2026, 11, 23, 12);
+
+Widget _harness(GtdDatabase db, {DateTime Function()? clock}) {
   return ProviderScope(
     overrides: [
+      if (clock != null) clockProvider.overrideWithValue(clock),
       databaseProvider.overrideWithValue(db),
     ],
     child: const MaterialApp(
@@ -111,8 +116,9 @@ Widget _harness(GtdDatabase db) {
 
 /// Loads the review snapshot via the real notifier so the card renders against
 /// the same plumbing the planning ritual uses in production.
-Future<void> _enterReviewStep(WidgetTester tester, GtdDatabase db) async {
-  await tester.pumpWidget(_harness(db));
+Future<void> _enterReviewStep(WidgetTester tester, GtdDatabase db,
+    {DateTime Function()? clock}) async {
+  await tester.pumpWidget(_harness(db, clock: clock));
   // Grab the notifier from the running ProviderScope element.
   final container = ProviderScope.containerOf(
     tester.element(find.byType(TaskReviewStep)),
@@ -184,21 +190,20 @@ void main() {
         'stale delegated task renders waiting-for badge with delegate name '
         'and "Still waiting" keep label', (tester) async {
       final clarifiedAt =
-          DateTime.now().subtract(_staleTaskClarifiedOffset).toUtc();
+          _now.subtract(_staleTaskClarifiedOffset).toUtc();
       final completedAt =
-          DateTime.now().subtract(_staleTaskCompletedOffset).toUtc();
-      final today = DateTime.now();
+          _now.subtract(_staleTaskCompletedOffset).toUtc();
       final id = await _insertClarifiedTask(
         db,
         actionText: 'Email Trixy',
         lastClarifiedAt: clarifiedAt,
         actionTerminatedAt: completedAt,
-        followUpFrom: DateTime(today.year, today.month, today.day),
+        followUpFrom: DateTime(_now.year, _now.month, _now.day),
         title: 'Waiting on Trixy',
       );
       await _attachPersonTag(db, id, name: 'Trixy', tagId: 'p-trixy');
 
-      await _enterReviewStep(tester, db);
+      await _enterReviewStep(tester, db, clock: () => _now);
 
       expect(find.textContaining('Waiting for Trixy'), findsOneWidget,
           reason: 'badge should name the delegate');
@@ -287,23 +292,22 @@ void main() {
         'stale delegated task with multiple person tags joins names with comma',
         (tester) async {
       final clarifiedAt =
-          DateTime.now().subtract(_staleTaskClarifiedOffset).toUtc();
+          _now.subtract(_staleTaskClarifiedOffset).toUtc();
       final completedAt =
-          DateTime.now().subtract(_staleTaskCompletedOffset).toUtc();
-      final today = DateTime.now();
+          _now.subtract(_staleTaskCompletedOffset).toUtc();
       final id = await _insertClarifiedTask(
         db,
         actionText: 'Sync with team',
         lastClarifiedAt: clarifiedAt,
         actionTerminatedAt: completedAt,
-        followUpFrom: DateTime(today.year, today.month, today.day),
+        followUpFrom: DateTime(_now.year, _now.month, _now.day),
         title: 'Multi-delegate',
       );
       // Tag names are returned ORDER BY name ASC by getPersonTagsForTodos.
       await _attachPersonTag(db, id, name: 'Alice', tagId: 'p-alice');
       await _attachPersonTag(db, id, name: 'Bob', tagId: 'p-bob');
 
-      await _enterReviewStep(tester, db);
+      await _enterReviewStep(tester, db, clock: () => _now);
 
       expect(find.textContaining('Waiting for Alice, Bob'), findsOneWidget);
       // One chip per Person, matching the banner's two names.
@@ -317,13 +321,12 @@ void main() {
         'stale delegated task whose Follow-up is not due yet is dropped from '
         'the review queue', (tester) async {
       final clarifiedAt =
-          DateTime.now().subtract(_staleTaskClarifiedOffset).toUtc();
+          _now.subtract(_staleTaskClarifiedOffset).toUtc();
       final completedAt =
-          DateTime.now().subtract(_staleTaskCompletedOffset).toUtc();
+          _now.subtract(_staleTaskCompletedOffset).toUtc();
       // The next calendar day, not 24 hours on: the Follow-up is a date, and
       // a day across a DST change is not the same date.
-      final today = DateTime.now();
-      final tomorrow = DateTime(today.year, today.month, today.day + 1);
+      final tomorrow = DateTime(_now.year, _now.month, _now.day + 1);
       final id = await _insertClarifiedTask(
         db,
         actionText: 'Email Trixy',
@@ -334,7 +337,7 @@ void main() {
       );
       await _attachPersonTag(db, id, name: 'Trixy', tagId: 'p-trixy');
 
-      await _enterReviewStep(tester, db);
+      await _enterReviewStep(tester, db, clock: () => _now);
 
       // The wait is not due yet, so there is nothing to answer today: the
       // card never reaches the review queue.

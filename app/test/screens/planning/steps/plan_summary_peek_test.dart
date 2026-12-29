@@ -28,6 +28,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/providers/place_gate_provider.dart';
@@ -78,9 +79,11 @@ List<Todo> _manyTodos(int n) => [
         ),
     ];
 
-Widget _harness(GtdDatabase db, List<Todo> todos) {
+Widget _harness(GtdDatabase db, List<Todo> todos,
+    {DateTime Function()? clock}) {
   return ProviderScope(
     overrides: [
+      if (clock != null) clockProvider.overrideWithValue(clock),
       // The Habits row watches live Drift streams; none of these tests are
       // about Habits, so keep it empty rather than leave a stream timer.
       activeHabitProgressProvider.overrideWithValue(const {}),
@@ -146,9 +149,11 @@ Widget _harness(GtdDatabase db, List<Todo> todos) {
 Future<void> _pumpStep(
   WidgetTester tester,
   GtdDatabase db,
-  List<Todo> todos,
-) async {
-  await tester.pumpWidget(_harness(db, todos));
+  List<Todo> todos, {
+  // The app's clock, for the test that moves a date to tomorrow.
+  DateTime Function()? clock,
+}) async {
+  await tester.pumpWidget(_harness(db, todos, clock: clock));
   await tester.pumpAndSettle();
 }
 
@@ -421,10 +426,11 @@ void main() {
     testWidgets(
         'a Follow-up moved in the peek takes the carried-over default out of '
         "Today's Plan", (tester) async {
+      // The step's clock, which today's and tomorrow's Follow-up count from.
+      final now = DateTime(2026, 11, 23, 12);
       // The wait the pre-selection carries over: it waits on a Person whose
       // Follow-up is due today, so it rides along into the draft.
       await tester.runAsync(() async {
-        final now = DateTime.now();
         await db.into(db.todos).insert(TodosCompanion(
           id: const Value('t1'),
           title: const Value('Task one'),
@@ -462,7 +468,7 @@ void main() {
 
       await _pumpStep(tester, db, [
         _todo(id: 't1', title: 'Task one', timeEstimate: 30),
-      ]);
+      ], clock: () => now);
 
       // The pre-selection adds the carried-over wait to the draft.
       await tester
@@ -478,7 +484,7 @@ void main() {
         await db.actionDao.setTimeContext(
           action.id,
           TimeContext.create(
-            fromDate: DateTime.now().add(const Duration(days: 1)),
+            fromDate: DateTime(now.year, now.month, now.day + 1),
           )!,
         );
       });

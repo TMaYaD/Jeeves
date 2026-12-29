@@ -644,14 +644,17 @@ Future<void> showOutcomePrioritySheet(
 /// reach — opens the dialog on the nearest allowed day instead of tripping
 /// its asserts.
 ///
+/// [now] is the caller's reading of the app clock: what counts as today.
+///
 /// Returns the picked date, or null when dismissed (which means "no change",
 /// not "clear the date").
 Future<DateTime?> pickOutcomeDueDate(
   BuildContext context,
   DateTime? current, {
+  required DateTime now,
   bool clarifyBounds = false,
 }) {
-  final today = DateUtils.dateOnly(DateTime.now());
+  final today = DateUtils.dateOnly(now);
   final firstDate = clarifyBounds ? today : DateTime(2000);
   final lastDate = clarifyBounds
       ? DateTime(today.year, today.month, today.day + 365)
@@ -670,6 +673,7 @@ Future<DateTime?> pickOutcomeDueDate(
     initialDate: initialDate,
     firstDate: firstDate,
     lastDate: lastDate,
+    currentDate: today,
     helpText: 'Set due date',
   );
 }

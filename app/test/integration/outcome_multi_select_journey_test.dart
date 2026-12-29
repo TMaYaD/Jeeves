@@ -17,6 +17,7 @@ import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/time_context.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/screens/done/done_screen.dart';
 import 'package:jeeves/screens/next/next_screen.dart';
@@ -92,7 +93,10 @@ void main() {
   tearDown(() async => db.close());
 
   Future<void> pumpApp(WidgetTester tester,
-      {String start = '/next', bool shell = false}) async {
+      {String start = '/next',
+      bool shell = false,
+      // The app's clock, for the test that asserts on today.
+      DateTime Function()? clock}) async {
     lastRoute = start;
     final router = GoRouter(
       initialLocation: start,
@@ -118,8 +122,10 @@ void main() {
         ),
       ],
     );
-    final container = ProviderContainer(
-        overrides: [databaseProvider.overrideWithValue(db)]);
+    final container = ProviderContainer(overrides: [
+      databaseProvider.overrideWithValue(db),
+      if (clock != null) clockProvider.overrideWithValue(clock),
+    ]);
     addTearDown(container.dispose);
     appContainer = container;
     await tester.pumpWidget(UncontrolledProviderScope(
@@ -288,7 +294,8 @@ void main() {
 
   testWidgets('a bulk Waiting For writes the follow-up date on every '
       'Outcome\'s current Action', (tester) async {
-    await pumpApp(tester);
+    final now = DateTime(2026, 11, 23, 12);
+    await pumpApp(tester, clock: () => now);
     await tester.longPress(find.text('Outcome o1'));
     await _settle(tester);
     await tester.tap(find.text('Outcome o2'));
@@ -308,8 +315,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Done'));
     await _settle(tester);
 
-    final today = DateTime.now();
-    final day = DateTime(today.year, today.month, today.day);
+    final day = DateTime(now.year, now.month, now.day);
     for (final id in ['o1', 'o2']) {
       final action = await _real(tester, () => db.actionDao.getCurrentAction(id));
       expect(action, isNotNull, reason: id);

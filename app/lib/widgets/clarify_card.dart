@@ -55,6 +55,7 @@ import '../models/time_window_hours.dart';
 import '../models/timeboxed.dart';
 import '../providers/auth_provider.dart';
 import '../providers/clarify_mode_provider.dart';
+import '../providers/clock_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/location_permission_flow.dart';
 import '../providers/location_source_provider.dart';
@@ -1308,6 +1309,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             final picked = await pickOutcomeDueDate(
               context,
               _dueDate.shown,
+              now: ref.read(clockProvider)(),
               clarifyBounds: true,
             );
             if (picked != null && context.mounted) {

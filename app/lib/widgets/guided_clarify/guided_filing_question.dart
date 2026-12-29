@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../database/gtd_database.dart' show Tag;
 import '../../models/outcome_priority.dart';
 import '../../models/sublist_choice.dart';
+import '../../providers/clock_provider.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/tags_provider.dart';
 import '../clarify_shared_widgets.dart';
@@ -126,6 +127,7 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
     final picked = await pickOutcomeDueDate(
       context,
       _answers.dueDate,
+      now: ref.read(clockProvider)(),
       clarifyBounds: true,
     );
     if (picked != null && mounted && !widget.busy) {
