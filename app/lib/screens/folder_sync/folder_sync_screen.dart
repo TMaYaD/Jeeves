@@ -90,6 +90,8 @@ class _FolderSyncScreenState extends ConsumerState<FolderSyncScreen> {
         builder: (context) => AlertDialog(
           title: Text(title),
           content: Text(body),
+          // Long text on a small screen must not be cut off.
+          scrollable: true,
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
@@ -154,8 +156,13 @@ class _FolderSyncScreenState extends ConsumerState<FolderSyncScreen> {
       body: 'On ${member.deviceLabel}, check that its key fingerprint reads '
           '${member.fingerprint}. Then pair only if it matches.\n\n'
           'This device\'s fingerprint is ${summary.fingerprint}; check that '
-          '${member.deviceLabel} shows the same when you pair there.',
-      action: 'It matches, pair',
+          '${member.deviceLabel} shows the same when you pair there.\n\n'
+          'If ${member.deviceLabel} can no longer show its fingerprint, for '
+          'example because you reinstalled Jeeves, compare with a fingerprint '
+          'you noted from its folder sync screen earlier. If you have none, you '
+          'can pair without comparing, but that trusts everyone who can write '
+          'to this folder.',
+      action: 'Pair',
       actionKey: const Key('folder_sync_confirm_pair'),
     );
     final shownKey = member.signPublicKey;
