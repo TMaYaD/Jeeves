@@ -242,6 +242,11 @@ class DeviceLink implements SyncTransport, UserTransport {
   /// the server yet.
   Set<int> withheldKeyWrapEpochs = {};
 
+  /// One-shot: run just before the next key-wrap upload leaves the device, so a
+  /// test can put something between a founder's last pull and its upload, or
+  /// throw to stop the founding there.
+  Future<void> Function(String workspaceId)? beforeKeyWraps;
+
   /// Fails the next [postOps] for one Workspace, once, **before** the batch
   /// reaches the server.
   ///
@@ -406,6 +411,9 @@ class DeviceLink implements SyncTransport, UserTransport {
     Uint8List? keyWrapDigest,
   }) async {
     _requireOnline();
+    final before = beforeKeyWraps;
+    beforeKeyWraps = null;
+    await before?.call(workspaceId);
     return _member.putKeyWraps(
       workspaceId,
       epoch: epoch,

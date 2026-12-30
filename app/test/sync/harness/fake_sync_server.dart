@@ -887,8 +887,7 @@ class FakeSyncServer {
             header.keyEpoch == 0 &&
             plaintextRefusedAtKeyedEpochOpClasses.contains(header.opClass) &&
             existingSeq(header.authorMemberId, header.opId) == null) {
-          throw SyncTransportException(409, 'ops[$index]',
-              code: plaintextAtEncryptedEpochCode);
+          throw PlaintextAtKeyedEpochException('ops[$index]', opIndex: index);
         }
       }
     }

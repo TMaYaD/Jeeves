@@ -1546,7 +1546,15 @@ class SyncClient {
   /// never drain — a permanent outage in exactly the offline case the outbox is
   /// for. Chunking in chain order is what keeps the server seeing this author's
   /// positions in the order they were authored.
-  Future<FlushOutcome> flushOutbox() async {
+  ///
+  /// **`plaintext_at_encrypted_epoch` is repaired here.** The Workspace was keyed
+  /// while this device held unsent content in the clear. The server refused the
+  /// batch whole, so those bytes are nowhere but here: they are sealed, signed
+  /// again and sent. Without the key they stay queued, and the passphrase resume
+  /// is offered to fetch it.
+  Future<FlushOutcome> flushOutbox() => _flushOutbox(mayReseal: true);
+
+  Future<FlushOutcome> _flushOutbox({required bool mayReseal}) async {
     final queueGeneration = _outboxQueueGeneration;
     final pending = await (_db.select(_db.outbox)
           ..where((row) =>
@@ -1584,6 +1592,26 @@ class SyncClient {
         if (queueGeneration != _outboxQueueGeneration) return FlushOutcome.retained;
         await _recordOwnWritesVerdict(conflict, queueGeneration: queueGeneration);
         return FlushOutcome.retained;
+      } on PlaintextAtKeyedEpochException catch (refusal) {
+        final index = refusal.opIndex;
+        // Sealed at most once per flush: a second refusal is not one that
+        // sealing answers.
+        if (!mayReseal || index == null || index < 0 || index >= chunk.length) {
+          return FlushOutcome.retained;
+        }
+        final refused = chunk[index];
+        await refreshEpochKeys();
+        final keyEpoch = OpHeader.parse(refused.envelope).keyEpoch;
+        if (await workspaceKeys.keyFor(workspaceId, keyEpoch) == null) {
+          await markKeyAdoptionPending();
+          return FlushOutcome.retained;
+        }
+        final resealed = await _resealOutboxFrom(
+          refused,
+          queueGeneration: queueGeneration,
+        );
+        if (!resealed) return FlushOutcome.retained;
+        return _flushOutbox(mayReseal: false);
       } on SyncTransportException catch (refusal) {
         if (refusal.code != genesisNotFirstCode) rethrow;
         // Genesis sits at the head of the queue, so everything still unsent is
@@ -1598,6 +1626,113 @@ class SyncClient {
     await _settleKeptOursRollback();
     await _settleReEnrolledRollback();
     return FlushOutcome.flushed;
+  }
+
+  /// Seal and sign again every unsent op of this device from [refused] onwards,
+  /// in one turn of the authoring queue so no capture interleaves.
+  ///
+  /// Starts at the refused op and not at the first plaintext one: an earlier row
+  /// may be stored already, with the answer lost. Returns false, having written
+  /// nothing, if any of it cannot be done.
+  Future<bool> _resealOutboxFrom(
+    OutboxRow refused, {
+    required int queueGeneration,
+  }) {
+    final resealed = _authoring.then(
+      (_) => _resealOutboxFromLocked(refused, queueGeneration: queueGeneration),
+    );
+    _authoring = resealed.then<void>((_) {}, onError: (Object _) {});
+    return resealed;
+  }
+
+  Future<bool> _resealOutboxFromLocked(
+    OutboxRow refused, {
+    required int queueGeneration,
+  }) async {
+    if (queueGeneration != _outboxQueueGeneration) return false;
+    // A position the log holds is spent: a second envelope there would be a fork
+    // of this device's own chain.
+    final head = await _chainHead(identity.memberId);
+    if (head != null && head.authorSeq >= refused.authorSeq) return false;
+
+    final rows = await (_db.select(_db.outbox)
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.sentAt.isNull() &
+              row.authorMemberId.equals(identity.memberId) &
+              row.authorSeq.isBiggerOrEqualValue(refused.authorSeq))
+          ..orderBy([(row) => OrderingTerm(expression: row.authorSeq)]))
+        .get();
+    if (rows.isEmpty) return false;
+
+    // The envelope before the refused one does not change, so the chain
+    // continues from the link the refused one already names.
+    var previousHash = OpHeader.parse(rows.first.envelope).prevAuthorHash;
+    final envelopes = <int, Uint8List>{};
+    for (final row in rows) {
+      final parts = splitEnvelope(row.envelope);
+      final old = OpHeader.parse(parts.header);
+      final staysPlaintext = mustStayPlaintextOpClasses.contains(old.opClass);
+      var framedBody = parts.body;
+      Uint8List? workspaceKey;
+      if (!staysPlaintext) {
+        workspaceKey = await workspaceKeys.keyFor(workspaceId, old.keyEpoch);
+        if (workspaceKey == null) return false;
+        if (old.suite == suiteAeadV1) {
+          // The header is the body's authenticated data, so a sealed body has to
+          // be opened under the old one before the link in it changes.
+          try {
+            framedBody = await openBody(
+              headerBytes: parts.header,
+              body: parts.body,
+              workspaceKey: workspaceKey,
+            );
+          } on SyncRejection {
+            return false;
+          }
+        }
+      }
+      final header = OpHeader(
+        workspaceId: old.workspaceId,
+        opClass: old.opClass,
+        suite: workspaceKey == null ? suitePlaintextV1 : suiteAeadV1,
+        keyEpoch: old.keyEpoch,
+        opId: old.opId,
+        authorMemberId: old.authorMemberId,
+        authorKeyId: old.authorKeyId,
+        authorSeq: old.authorSeq,
+        prevAuthorHash: previousHash,
+        observedHead: old.observedHead,
+        // Always fresh: one nonce never covers two headers.
+        nonce: workspaceKey == null ? null : randomBytes(_nonceEntropy, nonceBytes),
+      );
+      final body = workspaceKey == null
+          ? framedBody
+          : await sealBody(
+              headerBytes: header.serialize(),
+              framedBody: framedBody,
+              workspaceKey: workspaceKey,
+            );
+      final envelope = await identity.signer.buildEnvelope(header, body);
+      envelopes[row.id] = envelope;
+      previousHash = envelopeHash(envelope);
+    }
+
+    return _db.transaction(() async {
+      if (queueGeneration != _outboxQueueGeneration) return false;
+      for (final MapEntry(key: id, value: envelope) in envelopes.entries) {
+        await (_db.update(_db.outbox)..where((row) => row.id.equals(id)))
+            .write(OutboxCompanion(envelope: Value(envelope)));
+      }
+      await (_db.update(_db.authorState)
+            ..where((row) =>
+                row.workspaceId.equals(workspaceId) &
+                row.memberId.equals(identity.memberId)))
+          .write(AuthorStateCompanion(lastEnvelopeHash: Value(previousHash)));
+      // Flushes already in flight read the bytes this replaces.
+      _outboxQueueGeneration++;
+      return true;
+    });
   }
 
   /// Resolve the rollback alarm the User settled by keeping this device's own
@@ -4801,7 +4936,8 @@ class SyncClient {
   /// fetch at once. Later ones at the same epoch prove nothing more.
   final Set<int> _epochsRefusedForMissingKey = {};
 
-  /// Bumped every time the outbox is re-queued for a re-send ("keep ours").
+  /// Bumped every time the outbox is re-queued for a re-send ("keep ours") or
+  /// its unsent envelopes are replaced.
   ///
   /// A flush remembers the generation it read its queue in. An acknowledgement
   /// that comes back after the queue was re-made belongs to the old queue: the

@@ -152,9 +152,10 @@ const Set<String> _permanentPublishCodes = {
 ///
 /// The op is already signed, so anything the server judges *about the op* is
 /// final: re-posting the same bytes gets the same answer, and the client has no
-/// path that re-signs them. `author_chain_conflict` and `genesis_not_first` are
-/// absent because `SyncClient.flushOutbox` handles both itself and never rethrows
-/// them.
+/// path that re-signs them. `author_chain_conflict`, `genesis_not_first` and
+/// `plaintext_at_encrypted_epoch` are absent because `SyncClient.flushOutbox`
+/// handles them itself and never rethrows them; the last is the one it does
+/// answer by signing again.
 const Set<String> _permanentFlushCodes = {
   // 409: the loser of a rotation race. Its `from_epoch` is signed into the op, so
   // it can never become the epoch the Workspace actually stands at. This is the

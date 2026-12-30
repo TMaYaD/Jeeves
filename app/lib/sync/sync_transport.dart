@@ -244,6 +244,20 @@ class AuthorChainConflictException extends SyncTransportException {
       'author_seq: $submittedAuthorSeq, expected: $expectedAuthorSeq): $detail';
 }
 
+/// `POST /w/{w}/ops` refused a `plaintext_v1` op because its epoch is keyed
+/// ([plaintextAtEncryptedEpochCode]).
+///
+/// Typed because `SyncClient.flushOutbox` has to know where in the batch the
+/// refusal fell: nothing from there on can be at the server, so that is where it
+/// starts sealing again.
+class PlaintextAtKeyedEpochException extends SyncTransportException {
+  const PlaintextAtKeyedEpochException(String detail, {this.opIndex})
+      : super(409, detail, code: plaintextAtEncryptedEpochCode);
+
+  /// Which op of the posted batch the server refused.
+  final int? opIndex;
+}
+
 /// The User-credential surface: everything a Device needs *before* it holds a
 /// member credential, and nothing that speaks for a Device.
 abstract class UserTransport {
