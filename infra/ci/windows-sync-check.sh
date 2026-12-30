@@ -3,8 +3,9 @@
 # it founds an account, keeps working while the server is gone, catches up when
 # it returns, joins again from nothing and signs out, with a second device
 # without a screen looking on. It also delivers a Daily Planning notification and
-# imports a Nirvana export through the open dialog. No session token, Device key
-# or recovery passphrase may be readable in AppData.
+# imports a Nirvana export through the open dialog. The credentials must be in
+# the package's data and nowhere in ordinary AppData, and no session token, Device
+# key or recovery passphrase may be readable in either.
 #
 # Then, signed out, it keeps a vault folder picked through the real folder
 # dialog (#1471): taking in an edit while another program holds the page open,
@@ -269,19 +270,20 @@ echo "CHECK: a second device joins and sees what was made before there was an ac
 second_device found
 echo "OK: the Capture, the Outcome, the day's plan and the computer name arrived"
 
-echo "CHECK: the credentials are not readable in AppData"
-# The package's own copy of AppData, and the real one, which must hold nothing.
-searched=()
-for folder in "${package_dir}/LocalCache" \
-  "$(cygpath -u "$APPDATA")/loonyb.in" \
+echo "CHECK: the credentials are in the package's data only, and not readable"
+# The package's own copy of AppData, which uninstalling removes.
+searched=("${package_dir}/LocalCache")
+[ -n "$(find "${searched[0]}" -name flutter_secure_storage.dat)" ] ||
+  fail "No credential file in ${searched[0]}."
+# The real AppData, where a file would outlive the app.
+for folder in "$(cygpath -u "$APPDATA")/loonyb.in" \
   "$(cygpath -u "$LOCALAPPDATA")/loonyb.in"; do
   if [ -d "$folder" ]; then
+    [ -z "$(find "$folder" -name flutter_secure_storage.dat)" ] ||
+      fail "A credential file is in ${folder}, outside the package."
     searched+=("$folder")
   fi
 done
-[ "${#searched[@]}" -gt 0 ] || fail "No data folder under ${package_dir}."
-[ -n "$(find "${searched[@]}" -name flutter_secure_storage.dat)" ] ||
-  fail "No credential file in: ${searched[*]}"
 # How every JWT starts.
 expect_unreadable "A session token" 'eyJhbGciOi' "${searched[@]}"
 expect_unreadable "A Device key" 'sign_seed' "${searched[@]}"
