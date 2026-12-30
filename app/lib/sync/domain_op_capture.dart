@@ -75,6 +75,17 @@ class CapturedOp {
   /// removal — that one is about the removal, not about an earlier link.
   Hlc? reassertedTombstoneClock;
 
+  /// When these fields were first asserted, for a write that carries an earlier
+  /// assertion over to this entity. Null for every other effect.
+  Hlc? assertedAt;
+
+  /// [assertedAt]'s place in time under the author [memberIdHex]: an op's clock
+  /// names its author.
+  Hlc? assertedAtBy(String memberIdHex) {
+    final at = assertedAt;
+    return at == null ? null : Hlc(at.wallMs, at.counter, memberIdHex);
+  }
+
   @override
   String toString() => tombstone
       ? 'CapturedOp($collection/$entityId, tombstone)'
@@ -139,10 +150,15 @@ class CaptureScope {
 abstract interface class DomainOpCapture {
   /// Assert [fields] on `(collection, entityId)`: snake_case column names,
   /// values already encoded per `collection_codecs.dart`.
+  ///
+  /// [assertedAt] is for a write that carries an earlier assertion over to
+  /// another entity: it is ordered as made then, not now, so a choice made
+  /// since and not yet delivered here still wins. Null for every other write.
   void write({
     required String collection,
     required String entityId,
     required Map<String, Object?> fields,
+    Hlc? assertedAt,
   });
 
   /// Delete `(collection, entityId)` — a tombstone op, never row absence.
@@ -220,6 +236,7 @@ class NoopDomainOpCapture implements DomainOpCapture {
     required String collection,
     required String entityId,
     required Map<String, Object?> fields,
+    Hlc? assertedAt,
   }) {}
 
   @override
@@ -329,8 +346,10 @@ abstract class BufferedDomainOpCapture implements DomainOpCapture {
     required String collection,
     required String entityId,
     required Map<String, Object?> fields,
+    Hlc? assertedAt,
   }) {
     final slot = _slotFor(collection, entityId);
+    slot.assertedAt = assertedAt;
     slot.tombstone = false;
     slot.fields.addAll(fields);
     // A write revives the link, so the net effect is no longer the removal —
@@ -347,6 +366,7 @@ abstract class BufferedDomainOpCapture implements DomainOpCapture {
   }) {
     final slot = _slotFor(collection, entityId);
     slot.tombstone = true;
+    slot.assertedAt = null;
     slot.fields
       ..clear()
       ..addAll(identityFields);
@@ -379,6 +399,7 @@ abstract class BufferedDomainOpCapture implements DomainOpCapture {
         if (!_hasEffect(op)) continue;
         final slot = _slotIn(parent, op.collection, op.entityId);
         slot.tombstone = op.tombstone;
+        slot.assertedAt = op.assertedAt;
         if (op.tombstone) {
           slot.fields
             ..clear()
@@ -440,6 +461,7 @@ class SyncOpCapture extends BufferedDomainOpCapture {
       entityId: op.entityId,
       fields: op.fields,
       tombstone: op.tombstone,
+      clock: op.assertedAtBy(client.identity.memberIdHex),
     );
   }
 }
@@ -718,7 +740,7 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
           entityId: op.entityId,
           fields: op.fields,
           tombstone: op.tombstone,
-          clock: hostClock,
+          clock: hostClock ?? op.assertedAtBy(client.identity.memberIdHex),
         );
       }
     } on SyncRejection {

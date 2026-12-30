@@ -320,62 +320,46 @@ class DomainReconciler {
       final survivorId = await _survivorOf(tagsView, deadTagId);
       if (survivorId == null) continue;
 
-      await _dropLinksOlderThanTheirRival(
-        deadTagId: deadTagId,
-        survivorId: survivorId,
-      );
-      await domain.tagDao
-          .repointTagReferences(from: deadTagId, to: survivorId);
+      await domain.capturing(() async {
+        await domain.tagDao.repointTagReferences(
+          from: deadTagId,
+          to: survivorId,
+          linkClocks: await _exclusiveLinkClocks(deadTagId, survivorId),
+        );
+      });
     }
   }
 
-  /// Where the survivor is a Folder or Sublist, remove each link to [deadTagId]
-  /// whose Outcome holds a newer link to another live Tag of that type.
+  /// Where the survivor is a Folder or Sublist, when each Outcome's link to
+  /// [deadTagId] was chosen.
   ///
-  /// Moving a link writes it again with a new clock, and the greatest clock wins
-  /// the exclusive pass. Without this a link stranded long ago would displace
-  /// the Folder or Sublist the user chose after it, so the clocks are compared
-  /// before the move.
-  Future<void> _dropLinksOlderThanTheirRival({
-    required String deadTagId,
-    required String survivorId,
-  }) async {
-    final linksView = registry.register(todoTagsCollection);
-    await domain.capturing(() async {
-      final rivals = await domain.customSelect(
-        'SELECT dead.todo_id AS todo_id, rival.tag_id AS rival_tag_id '
-        'FROM todo_tags dead '
-        'JOIN tags survivor ON survivor.id = ? '
-        "AND survivor.type IN ('project', 'sublist') "
-        'JOIN todo_tags rival ON rival.todo_id = dead.todo_id '
-        'JOIN tags t ON t.id = rival.tag_id AND t.type = survivor.type '
-        'AND t.id <> survivor.id '
-        'WHERE dead.tag_id = ?',
-        variables: [
-          Variable<String>(survivorId),
-          Variable<String>(deadTagId),
-        ],
-        readsFrom: {domain.todoTags, domain.tags},
-      ).get();
-      if (rivals.isEmpty) return;
+  /// The greatest clock wins the exclusive pass, so a moved link stamped "now"
+  /// would displace a Folder or Sublist the user chose after it, including one
+  /// another Device has not delivered yet. A link with no clock is left out and
+  /// moves as of now.
+  Future<Map<String, Hlc>> _exclusiveLinkClocks(
+    String deadTagId,
+    String survivorId,
+  ) async {
+    final links = await domain.customSelect(
+      'SELECT dead.todo_id AS todo_id FROM todo_tags dead '
+      'JOIN tags survivor ON survivor.id = ? '
+      "AND survivor.type IN ('project', 'sublist') "
+      'WHERE dead.tag_id = ?',
+      variables: [Variable<String>(survivorId), Variable<String>(deadTagId)],
+      readsFrom: {domain.todoTags, domain.tags},
+    ).get();
+    if (links.isEmpty) return const {};
 
-      final outbox = await _outboxLinkClocks();
-      var removed = false;
-      for (final row in rivals) {
-        final todoId = row.read<String>('todo_id');
-        final deadClock =
-            await _linkClock(linksView, todoId, deadTagId, outbox);
-        final rivalClock = await _linkClock(
-            linksView, todoId, row.read<String>('rival_tag_id'), outbox);
-        if (deadClock == null || rivalClock == null) continue;
-        if (rivalClock > deadClock) {
-          await domain.tagDao
-              .unassignTag(todoId, deadTagId, reassertAt: deadClock);
-          removed = true;
-        }
-      }
-      if (removed) domain.notifyTodosViewWrite(includeTodoTags: true);
-    });
+    final linksView = registry.register(todoTagsCollection);
+    final outbox = await _outboxLinkClocks();
+    final clocks = <String, Hlc>{};
+    for (final row in links) {
+      final todoId = row.read<String>('todo_id');
+      final clock = await _linkClock(linksView, todoId, deadTagId, outbox);
+      if (clock != null) clocks[todoId] = clock;
+    }
+    return clocks;
   }
 
   /// The live Tag that took the links of [deadTagId], or null when there is

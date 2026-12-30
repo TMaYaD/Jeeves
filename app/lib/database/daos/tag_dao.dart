@@ -348,11 +348,17 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     );
   }
 
-  void _captureTodoTag(String todoId, String tagId, String userId) {
+  void _captureTodoTag(
+    String todoId,
+    String tagId,
+    String userId, {
+    Hlc? assertedAt,
+  }) {
     attachedDatabase.opCapture.write(
       collection: todoTagsCollection,
       entityId: todoTagIdFor(todoId, tagId),
       fields: {'todo_id': todoId, 'tag_id': tagId, 'user_id': userId},
+      assertedAt: assertedAt,
     );
   }
 
@@ -943,9 +949,13 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// The repair half of both `DomainReconciler` passes: the fold calls the private
   /// form inside its own scope, and the rehome pass — which repoints a junction
   /// whose `tag_id` has no row in `tags` at all — calls this one.
+  ///
+  /// An Outcome named in [linkClocks] has its link moved as of that clock, and
+  /// the old link removed at it, rather than both as of now.
   Future<void> repointTagReferences({
     required String from,
     required String to,
+    Map<String, Hlc> linkClocks = const {},
   }) =>
       attachedDatabase.capturing(() async {
         // The destination was chosen before this scope began. If it has gone
@@ -954,7 +964,8 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
         final destination = await (select(tags)..where((t) => t.id.equals(to)))
             .getSingleOrNull();
         if (destination == null) return;
-        await _repointTagReferences(from: from, to: to);
+        await _repointTagReferences(
+            from: from, to: to, linkClocks: linkClocks);
         attachedDatabase.notifyTodosViewWrite(includeTodoTags: true);
         attachedDatabase.notifyCapturesViewWrite();
       });
@@ -974,6 +985,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   Future<void> _repointTagReferences({
     required String from,
     required String to,
+    Map<String, Hlc> linkClocks = const {},
   }) async {
     final todoJunctions =
         await (select(todoTags)..where((tt) => tt.tagId.equals(from))).get();
@@ -988,11 +1000,12 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
         ),
         mode: InsertMode.insertOrReplace,
       );
-      _captureTodoTag(row.todoId, to, row.userId);
+      final linkClock = linkClocks[row.todoId];
+      _captureTodoTag(row.todoId, to, row.userId, assertedAt: linkClock);
       if (row.id != movedId) {
         await (delete(todoTags)..where((tt) => tt.id.equals(row.id))).go();
       }
-      _tombstoneTodoTag(row.todoId, from);
+      _tombstoneTodoTag(row.todoId, from, reassertAt: linkClock);
     }
 
     final captureJunctions =

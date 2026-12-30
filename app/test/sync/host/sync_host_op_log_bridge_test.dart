@@ -315,6 +315,35 @@ void main() {
           reason: 'the op\'s own clock is when the removal happened');
     });
 
+    test('a moved link is authored at the clock it was chosen at', () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+      await phone.domain.tagDao.upsertTag(const TagsCompanion(
+        id: Value(_ownTagId),
+        name: Value('Other Folder'),
+        type: Value('project'),
+        userId: Value(_userId),
+      ));
+
+      clock.advance(1000);
+      await phone.domain.tagDao.repointTagReferences(
+        from: _tagId,
+        to: _ownTagId,
+        linkClocks: {_outcomeAfterEnrolment: link},
+      );
+      await phone.stack.defaultClient.flushOutbox();
+
+      final movedId = todoTagIdFor(_outcomeAfterEnrolment, _ownTagId);
+      expect(await linkClock(phone, movedId), link);
+      final authored = [
+        for (final op in server.storedOps)
+          if (op.header?.opClass == opClassContent) await payloadOf(phone, op),
+      ].singleWhere((payload) => payload.entityId == movedId);
+      expect(authored.hlc, link);
+      expect(await tombstoneClock(phone, junctionId), link);
+    });
+
     test('leaves no record behind once it has been authored', () async {
       final phone = await enrolledPhone();
       final junctionId = await linkedPhone(phone);

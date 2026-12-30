@@ -82,7 +82,8 @@ class HostedDomainOpCapture extends BufferedDomainOpCapture {
           skewBoundMs: futureSkewBoundMs,
         );
       }
-      final hlc = _clock.send(nodeIdHex: stampWith);
+      final hlc = effect.assertedAtBy(stampWith) ??
+          _clock.send(nodeIdHex: stampWith);
       // A deletion's identity fields carry the deletion's own clock, which
       // the merge hides.
       final tombstone = effect.tombstone ? reassertAt ?? hlc : null;
