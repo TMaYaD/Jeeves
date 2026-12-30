@@ -135,6 +135,44 @@ void main() {
     });
   });
 
+  group('bypassed signal', () {
+    test('needs attention once an Outcome has been passed over three times',
+        () async {
+      await db.todoDao.insertOutcome(
+          id: 'a', title: 'Outcome a', userId: 'u', now: _lastReviewed);
+      await seedCurrentAction(db,
+          outcomeId: 'a',
+          text: 'work on a',
+          userId: 'u',
+          createdAt: _lastReviewed);
+      for (var day = 2; day <= 4; day++) {
+        final at = DateTime.utc(2026, 3, day, 10);
+        final sessionId = await db.focusSessionDao.openSession(
+            userId: 'u', taskIds: [], skippedTaskIds: {'a'}, now: at);
+        await db.focusSessionDao.closeSession(
+            sessionId: sessionId, now: at.add(const Duration(hours: 1)));
+      }
+      now = _lastReviewed.add(const Duration(days: 4));
+      await start(lastReviewed: _lastReviewed);
+
+      final flagged = Completer<void>();
+      final sub = container.listen(systemTrustProvider, (_, trust) {
+        if (trust.needsAttention && !flagged.isCompleted) flagged.complete();
+      }, fireImmediately: true);
+      await flagged.future.timeout(const Duration(seconds: 5));
+
+      expect({
+        for (final signal in sub.read().signals)
+          signal.kind: signal.needsAttention,
+      }, {
+        TrustSignalKind.inbox: false,
+        TrustSignalKind.weeklyReview: false,
+        TrustSignalKind.bypassed: true,
+      });
+      sub.close();
+    });
+  });
+
   group('weekly review due date', () {
     test('a reviewed user is due at exactly last review + 7 days', () async {
       await start(lastReviewed: _lastReviewed);

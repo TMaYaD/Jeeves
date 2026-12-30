@@ -19,6 +19,7 @@ class SystemTrustSection extends ConsumerWidget {
   static const headerGlyphKey = Key('system_trust_header_glyph');
   static const inboxRowKey = Key('system_trust_inbox_row');
   static const weeklyReviewRowKey = Key('system_trust_weekly_review_row');
+  static const bypassedRowKey = Key('system_trust_bypassed_row');
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -64,6 +65,12 @@ class SystemTrustSection extends ConsumerWidget {
                   style:
                       const TextStyle(fontSize: 12, color: _kSubtitleGrey),
                 ),
+                trailing: _Glyph(needsAttention: signal.needsAttention),
+                onTap: () => context.push('/periodic-review'),
+              ),
+            TrustSignalKind.bypassed => ListTile(
+                key: bypassedRowKey,
+                title: const Text('Bypassed Outcomes'),
                 trailing: _Glyph(needsAttention: signal.needsAttention),
                 onTap: () => context.push('/periodic-review'),
               ),
