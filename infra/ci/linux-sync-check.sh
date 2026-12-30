@@ -325,14 +325,19 @@ choose_folder() {
   xdotool windowactivate --sync "$dialog"
   sleep 2
   picture "opened"
+  # The dialog opens on "Recent", which has no current folder: there its button
+  # is disabled. The home folder has one.
+  xdotool key alt+Home
+  sleep 2
+  picture "home"
   xdotool key ctrl+l
   sleep 1
   xdotool type --delay 50 "$1"
   sleep 1
   picture "typed"
-  # The first Return may only go into the folder. Alt+O is the dialog's own
-  # "Open" button, which takes the folder that is shown.
-  for key in Return Return alt+o; do
+  # The first Return may only go into the folder. Alt+S is the dialog's own
+  # "Select" button, which takes the folder that is shown.
+  for key in Return Return alt+s; do
     xdotool key "$key"
     if wait_up_to 3 folder_dialog_is_closed; then
       return 0
