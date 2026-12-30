@@ -275,100 +275,102 @@ class _StatusMenuSheet extends ConsumerWidget {
     }
 
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-              child: Text(
-                'Set Status',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.bold),
-              ),
+      child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                  child: Text(
+                    'Set Status',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const Divider(color: Color(0xFFF3F4F6)),
+                // Next — only shown when currently waiting or in Someday/Maybe
+                if (isWaiting || isMaybe)
+                  ListTile(
+                    leading: Icon(next.icon, color: next.color),
+                    title: Text(next.label),
+                    onTap: () async {
+                      closeForOtherTile();
+                      await reportingRefusal(
+                          () => notifier.routeToNextAction(refuseIfDone: !isDone));
+                    },
+                  ),
+                // Waiting For >
+                ListTile(
+                  leading: Icon(waitingFor.icon, color: waitingFor.color),
+                  title: Text('${waitingFor.label} ›'),
+                  onTap: () {
+                    // The sheet closes first: the row then opens the Person
+                    // picker on its own context and routes the Outcome.
+                    use.taps.count++;
+                    Navigator.pop(context, _StatusChoice.waitingFor);
+                  },
+                ),
+                // Someday — not shown when already someday/done/trashed
+                if (!isMaybe && !isDone && !isTrashed)
+                  ListTile(
+                    leading: Icon(someday.icon, color: someday.color),
+                    title: Text(someday.label),
+                    onTap: () => routeToSomeday(refuseIfDone: true),
+                  ),
+                // Done — not shown when already done
+                if (!isDone)
+                  ListTile(
+                    leading: Icon(done.icon, color: done.color),
+                    title: Text(done.label),
+                    onTap: () async {
+                      closeForOtherTile();
+                      await notifier.routeTo(RoutingKind.done);
+                    },
+                  ),
+                // Trash — not shown when already trashed
+                if (!isTrashed)
+                  ListTile(
+                    leading: Icon(trash.icon, color: trash.color),
+                    title: Text(trash.label),
+                    onTap: () async {
+                      closeForOtherTile();
+                      await notifier.routeTo(RoutingKind.trash);
+                    },
+                  ),
+                // Restore — a trashed Outcome chooses the Intent to return to
+                // (issue #408); a done-only Outcome keeps single-tap restore to
+                // Next. Both paths route through applyRouting, which clears
+                // done_at and stamps last_clarified_at.
+                if (isTrashed) ...[
+                  ListTile(
+                    leading: const Icon(Icons.restore, color: Color(0xFF2563EB)),
+                    title: const Text('Restore to Next'),
+                    onTap: () async {
+                      closeForOtherTile();
+                      await notifier.routeTo(RoutingKind.nextAction);
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.restore, color: Color(0xFF2563EB)),
+                    title: const Text('Restore to Someday/Maybe'),
+                    onTap: () => routeToSomeday(refuseIfDone: false),
+                  ),
+                ] else if (isDone)
+                  ListTile(
+                    leading: const Icon(Icons.restore, color: Color(0xFF2563EB)),
+                    title: const Text('Restore'),
+                    onTap: () async {
+                      closeForOtherTile();
+                      await notifier.routeTo(RoutingKind.nextAction);
+                    },
+                  ),
+              ],
             ),
-            const Divider(color: Color(0xFFF3F4F6)),
-            // Next — only shown when currently waiting or in Someday/Maybe
-            if (isWaiting || isMaybe)
-              ListTile(
-                leading: Icon(next.icon, color: next.color),
-                title: Text(next.label),
-                onTap: () async {
-                  closeForOtherTile();
-                  await reportingRefusal(
-                      () => notifier.routeToNextAction(refuseIfDone: !isDone));
-                },
-              ),
-            // Waiting For >
-            ListTile(
-              leading: Icon(waitingFor.icon, color: waitingFor.color),
-              title: Text('${waitingFor.label} ›'),
-              onTap: () {
-                // The sheet closes first: the row then opens the Person
-                // picker on its own context and routes the Outcome.
-                use.taps.count++;
-                Navigator.pop(context, _StatusChoice.waitingFor);
-              },
-            ),
-            // Someday — not shown when already someday/done/trashed
-            if (!isMaybe && !isDone && !isTrashed)
-              ListTile(
-                leading: Icon(someday.icon, color: someday.color),
-                title: Text(someday.label),
-                onTap: () => routeToSomeday(refuseIfDone: true),
-              ),
-            // Done — not shown when already done
-            if (!isDone)
-              ListTile(
-                leading: Icon(done.icon, color: done.color),
-                title: Text(done.label),
-                onTap: () async {
-                  closeForOtherTile();
-                  await notifier.routeTo(RoutingKind.done);
-                },
-              ),
-            // Trash — not shown when already trashed
-            if (!isTrashed)
-              ListTile(
-                leading: Icon(trash.icon, color: trash.color),
-                title: Text(trash.label),
-                onTap: () async {
-                  closeForOtherTile();
-                  await notifier.routeTo(RoutingKind.trash);
-                },
-              ),
-            // Restore — a trashed Outcome chooses the Intent to return to
-            // (issue #408); a done-only Outcome keeps single-tap restore to
-            // Next. Both paths route through applyRouting, which clears
-            // done_at and stamps last_clarified_at.
-            if (isTrashed) ...[
-              ListTile(
-                leading: const Icon(Icons.restore, color: Color(0xFF2563EB)),
-                title: const Text('Restore to Next'),
-                onTap: () async {
-                  closeForOtherTile();
-                  await notifier.routeTo(RoutingKind.nextAction);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.restore, color: Color(0xFF2563EB)),
-                title: const Text('Restore to Someday/Maybe'),
-                onTap: () => routeToSomeday(refuseIfDone: false),
-              ),
-            ] else if (isDone)
-              ListTile(
-                leading: const Icon(Icons.restore, color: Color(0xFF2563EB)),
-                title: const Text('Restore'),
-                onTap: () async {
-                  closeForOtherTile();
-                  await notifier.routeTo(RoutingKind.nextAction);
-                },
-              ),
-          ],
-        ),
+          ),
       ),
     );
   }
