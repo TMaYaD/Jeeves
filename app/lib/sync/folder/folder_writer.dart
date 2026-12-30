@@ -349,8 +349,16 @@ class FolderWriter {
 
   Future<void> _checkOwnSegmentHoldsRecordedLength() async {
     final binding = await _binding();
-    if (binding.segmentLengthBytes == 0) return;
     final path = '$_ownDirectory/${segmentFileName(binding.segmentNumber)}';
+    if (binding.segmentLengthBytes == 0) {
+      // Nothing was written here, so the file is looked at only for a standing
+      // alarm about foreign bytes, which an empty file ends.
+      if (await alarms.isRaised(IntegrityAlarmKind.authorChainRewrite, memberId) &&
+          (await folder.length(path) ?? 0) == 0) {
+        await alarms.resolve(IntegrityAlarmKind.authorChainRewrite, memberId);
+      }
+      return;
+    }
     final actual = await folder.length(path) ?? 0;
     if (actual < binding.segmentLengthBytes) {
       await alarms.raise(
@@ -364,7 +372,7 @@ class FolderWriter {
       // Longer than recorded with nothing queued is left as it is.
       if (actual == binding.segmentLengthBytes) {
         await _foreignBytesAlarmIsOver(path, binding.segmentNumber, binding.segmentLengthBytes,
-            binding.lastEnvelopeHash);
+            () => binding.lastEnvelopeHash);
       }
     }
   }
@@ -393,7 +401,7 @@ class FolderWriter {
             path,
             segmentNumber,
             recorded,
-            OpHeader.parse(readRecords(record).single.envelope).prevAuthorHash)
+            () => OpHeader.parse(readRecords(record).single.envelope).prevAuthorHash)
         ? tail
         : null;
     if (actual == recorded) return unlessAlarmStands(const _Tail.appendAt(0));
@@ -428,15 +436,16 @@ class FolderWriter {
 
   /// Whether no alarm about foreign bytes holds this segment. A standing one
   /// ends only when the file is proved to hold this device's own records; the
-  /// right length is not enough.
+  /// right length is not enough. [lastWrittenHash] is asked for only while an
+  /// alarm stands: finding it can mean parsing a whole queued record.
   Future<bool> _foreignBytesAlarmIsOver(
     String path,
     int segmentNumber,
     int recorded,
-    Uint8List? lastWrittenHash,
+    Uint8List? Function() lastWrittenHash,
   ) async {
     if (!await alarms.isRaised(IntegrityAlarmKind.authorChainRewrite, memberId)) return true;
-    if (!await _holdsOnlyOwnRecords(path, recorded, lastWrittenHash)) {
+    if (!await _holdsOnlyOwnRecords(path, recorded, lastWrittenHash())) {
       await _raiseForeignBytes(segmentNumber);
       return false;
     }

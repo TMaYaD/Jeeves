@@ -410,6 +410,27 @@ void main() {
       expect(await openKinds(rig), isEmpty);
     });
 
+    test('on a segment nothing was written to, it clears only once the file is empty', () async {
+      final rig = await _rig();
+      final writer = rig.writer();
+      await FolderAlarms(database: rig.database, folderId: _folderId, nowMs: () => rig.wall).raise(
+        IntegrityAlarmKind.authorChainRewrite,
+        authorMemberId: _member,
+        detail: 'raised by the test',
+      );
+      rig.segment()
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([1, 2, 3]);
+
+      await writer.appendPending();
+      expect(await openKinds(rig), [rewrite]);
+      expect(rig.segment().readAsBytesSync(), [1, 2, 3]);
+
+      rig.segment().writeAsBytesSync(const []);
+      await writer.appendPending();
+      expect(await openKinds(rig), isEmpty);
+    });
+
     test('a torn copy of the queued record is completed once and clears it', () async {
       final c = await _crashed();
       c.rig.segment().writeAsBytesSync(Uint8List.fromList([...c.whole, 1, 2, 3]));
