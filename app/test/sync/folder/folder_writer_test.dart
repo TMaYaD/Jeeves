@@ -3,6 +3,7 @@
 @TestOn('!browser')
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -38,8 +39,14 @@ class _Rig {
 
   int wall = 1000000;
 
-  FolderWriter writer({int? rollBytes, Duration? rollAge, Future<bool> Function()? mayProceed}) =>
+  FolderWriter writer({
+    int? rollBytes,
+    Duration? rollAge,
+    Future<bool> Function()? mayProceed,
+    Future<List<Change>> Function(List<Change>)? currentValues,
+  }) =>
       FolderWriter(
+        currentValues: currentValues ?? (changes) async => changes,
         mayProceed: mayProceed ?? () async => true,
         database: database,
         folder: DirectorySegmentFolder(directory),
@@ -105,6 +112,38 @@ SequencedChange _change(_Rig rig, int sequence, {int entity = 0, Object? value})
 
 List<OpHeader> _headers(File file) =>
     [for (final record in readRecords(file.readAsBytesSync())) OpHeader.parse(record.envelope)];
+
+Future<Uint8List> _firstPendingRecord(_Rig rig) async => Uint8List.fromList(
+    (await rig.database.select(rig.database.folderPendingAppends).get()).first.record);
+
+List<Uint8List> _envelopes(_Rig rig) =>
+    [for (final record in readRecords(rig.segment().readAsBytesSync())) record.envelope];
+
+/// The titles in the file, read out of each record's plaintext body.
+List<Object?> _titles(_Rig rig) => [
+      for (final envelope in _envelopes(rig))
+        changeOfEnvelope(OpHeader.parse(envelope), envelope,
+                folderId: _folderId, nowMs: rig.wall)
+            .fields['title']!
+            .value,
+    ];
+
+void _expectUnbrokenChain(_Rig rig) {
+  final written = _envelopes(rig);
+  final headers = [for (final envelope in written) OpHeader.parse(envelope)];
+  expect(headers.map((h) => h.authorSeq), [for (var i = 1; i <= written.length; i++) i]);
+  expect(headers.first.prevAuthorHash, Uint8List(32));
+  for (var i = 1; i < written.length; i++) {
+    expect(headers[i].prevAuthorHash, envelopeHash(written[i - 1]));
+  }
+}
+
+/// Queue a change per title, as a delivery does, and append nothing.
+Future<void> _queue(_Rig rig, FolderWriter writer, List<String> titles, {int after = 0}) =>
+    writer.enqueueDelivered([
+      for (final (index, title) in titles.indexed)
+        _change(rig, after + index + 1, entity: after + index, value: title),
+    ]);
 
 void main() {
   group('enqueue and append', () {
@@ -321,13 +360,6 @@ void main() {
   });
 
   group('the snapshot replaces what was queued before it', () {
-    /// Queue a change per title, as a delivery does, and append nothing.
-    Future<void> queue(_Rig rig, FolderWriter writer, List<String> titles, {int after = 0}) =>
-        writer.enqueueDelivered([
-          for (final (index, title) in titles.indexed)
-            _change(rig, after + index + 1, entity: after + index, value: title),
-        ]);
-
     /// What the person still has when the folder is turned on again.
     Stream<Change> snapshot(_Rig rig) => Stream.value(_change(rig, 9, value: 'Kept').change);
 
@@ -340,63 +372,38 @@ void main() {
       await writer.appendPending();
     }
 
-    Future<Uint8List> firstPendingRecord(_Rig rig) async => Uint8List.fromList(
-        (await rig.database.select(rig.database.folderPendingAppends).get()).first.record);
-
-    List<Uint8List> envelopes(_Rig rig) =>
-        [for (final record in readRecords(rig.segment().readAsBytesSync())) record.envelope];
-
-    /// The titles in the file, read out of each record's plaintext body.
-    List<Object?> titles(_Rig rig) => [
-          for (final envelope in envelopes(rig))
-            changeOfEnvelope(OpHeader.parse(envelope), envelope,
-                    folderId: _folderId, nowMs: rig.wall)
-                .fields['title']!
-                .value,
-        ];
-
-    void expectUnbrokenChain(_Rig rig) {
-      final written = envelopes(rig);
-      final headers = [for (final envelope in written) OpHeader.parse(envelope)];
-      expect(headers.map((h) => h.authorSeq), [for (var i = 1; i <= written.length; i++) i]);
-      expect(headers.first.prevAuthorHash, Uint8List(32));
-      for (var i = 1; i < written.length; i++) {
-        expect(headers[i].prevAuthorHash, envelopeHash(written[i - 1]));
-      }
-    }
-
     test('when nothing was ever written, only the snapshot reaches the file', () async {
       final rig = await _rig();
       final writer = rig.writer();
-      await queue(rig, writer, ['Deleted one', 'Deleted two']);
+      await _queue(rig, writer, ['Deleted one', 'Deleted two']);
 
       await turnOnAgain(rig, writer);
 
-      expect(titles(rig), ['Kept']);
-      expectUnbrokenChain(rig);
+      expect(_titles(rig), ['Kept']);
+      _expectUnbrokenChain(rig);
       expect(await rig.pendingCount(), 0);
     });
 
     test('a record already written stays, and the snapshot chains to it', () async {
       final rig = await _rig();
       final writer = rig.writer();
-      await queue(rig, writer, ['Written']);
+      await _queue(rig, writer, ['Written']);
       await writer.appendPending();
       final written = rig.segment().readAsBytesSync();
-      await queue(rig, writer, ['Deleted one', 'Deleted two'], after: 1);
+      await _queue(rig, writer, ['Deleted one', 'Deleted two'], after: 1);
 
       await turnOnAgain(rig, writer);
 
       expect(rig.segment().readAsBytesSync().sublist(0, written.length), written);
-      expect(titles(rig), ['Written', 'Kept']);
-      expectUnbrokenChain(rig);
+      expect(_titles(rig), ['Written', 'Kept']);
+      _expectUnbrokenChain(rig);
     });
 
     test('a record partly in the file is completed, and the later ones are dropped', () async {
       final rig = await _rig();
       final writer = rig.writer();
-      await queue(rig, writer, ['Partly written', 'Deleted']);
-      final record = await firstPendingRecord(rig);
+      await _queue(rig, writer, ['Partly written', 'Deleted']);
+      final record = await _firstPendingRecord(rig);
       rig.segment()
         ..createSync(recursive: true)
         ..writeAsBytesSync(record.sublist(0, 5));
@@ -404,33 +411,33 @@ void main() {
       await turnOnAgain(rig, writer);
 
       expect(rig.segment().readAsBytesSync().sublist(0, record.length), record);
-      expect(titles(rig), ['Partly written', 'Kept']);
-      expectUnbrokenChain(rig);
+      expect(_titles(rig), ['Partly written', 'Kept']);
+      _expectUnbrokenChain(rig);
       expect(await rig.openAlarms(), isEmpty);
     });
 
     test('a record wholly in the file but not recorded is there once', () async {
       final rig = await _rig();
       final writer = rig.writer();
-      await queue(rig, writer, ['Unrecorded', 'Deleted']);
+      await _queue(rig, writer, ['Unrecorded', 'Deleted']);
       rig.segment()
         ..createSync(recursive: true)
-        ..writeAsBytesSync(await firstPendingRecord(rig));
+        ..writeAsBytesSync(await _firstPendingRecord(rig));
 
       await turnOnAgain(rig, writer);
 
-      expect(titles(rig), ['Unrecorded', 'Kept']);
-      expectUnbrokenChain(rig);
+      expect(_titles(rig), ['Unrecorded', 'Kept']);
+      _expectUnbrokenChain(rig);
       expect(await rig.openAlarms(), isEmpty);
     });
 
     test('nothing is changed while the file is shorter than what was written', () async {
       final rig = await _rig();
       final writer = rig.writer();
-      await queue(rig, writer, ['Written']);
+      await _queue(rig, writer, ['Written']);
       await writer.appendPending();
       final whole = rig.segment().readAsBytesSync();
-      await queue(rig, writer, ['Deleted'], after: 1);
+      await _queue(rig, writer, ['Deleted'], after: 1);
       rig.segment().writeAsBytesSync(Uint8List(0));
 
       await turnOnAgain(rig, writer);
@@ -445,8 +452,8 @@ void main() {
       await writer.enqueueSnapshotOnce(() => snapshot(rig));
       await writer.appendPending();
 
-      expect(titles(rig), ['Written', 'Kept']);
-      expectUnbrokenChain(rig);
+      expect(_titles(rig), ['Written', 'Kept']);
+      _expectUnbrokenChain(rig);
       expect(await rig.openAlarms(), isEmpty);
     });
 
@@ -458,8 +465,198 @@ void main() {
 
       await turnOnAgain(rig, writer);
 
-      expect(titles(rig), ['Kept']);
-      expectUnbrokenChain(rig);
+      expect(_titles(rig), ['Kept']);
+      _expectUnbrokenChain(rig);
+    });
+  });
+
+  group('a waiting record is brought up to date before it is written', () {
+    /// What the device holds now: nothing but the deletion of every entity in
+    /// [deleted], and the title in [retitled] for every entity named there.
+    Future<List<Change>> Function(List<Change>) holds(
+      _Rig rig, {
+      Set<int> deleted = const {},
+      Map<int, Object?> retitled = const {},
+    }) {
+      final deletion = Hlc(rig.wall + 500, 0, memberIdToHex(_member));
+      return (changes) async => [
+            for (final change in changes)
+              if (deleted.contains(_entities.indexOf(change.entityId)))
+                Change(
+                  collection: change.collection,
+                  entityId: change.entityId,
+                  tombstone: deletion,
+                )
+              else if (retitled.containsKey(_entities.indexOf(change.entityId)))
+                Change(
+                  collection: change.collection,
+                  entityId: change.entityId,
+                  fields: {
+                    'title': ClockedValue(retitled[_entities.indexOf(change.entityId)], deletion),
+                  },
+                )
+              else
+                change,
+          ];
+    }
+
+    Future<List<String>> pendingOpIds(_Rig rig) async => [
+          for (final row in await rig.database.select(rig.database.folderPendingAppends).get())
+            row.opId,
+        ];
+
+    Future<List<Uint8List>> pendingRecords(_Rig rig) async => [
+          for (final row in await rig.database.select(rig.database.folderPendingAppends).get())
+            Uint8List.fromList(row.record),
+        ];
+
+    String text(_Rig rig) => latin1.decode(rig.segment().readAsBytesSync());
+
+    test('the first of three deleted: its title is not written, the rest keep their place',
+        () async {
+      final rig = await _rig();
+      final writer = rig.writer(currentValues: holds(rig, deleted: {0}));
+      await _queue(rig, writer, ['Secret', 'Second', 'Third']);
+      final opIds = await pendingOpIds(rig);
+
+      await writer.appendPending();
+
+      expect(text(rig), isNot(contains('Secret')));
+      expect(_headers(rig.segment()).map((h) => h.opId), opIds);
+      _expectUnbrokenChain(rig);
+      expect(await rig.pendingCount(), 0);
+      expect((await rig.binding()).segmentLengthBytes, rig.segment().lengthSync());
+    });
+
+    test('only the second out of date: the first is written as signed', () async {
+      final rig = await _rig();
+      final writer = rig.writer(currentValues: holds(rig, deleted: {1}));
+      await _queue(rig, writer, ['First', 'Secret', 'Third']);
+      final first = (await pendingRecords(rig)).first;
+
+      await writer.appendPending();
+
+      expect(rig.segment().readAsBytesSync().sublist(0, first.length), first);
+      expect(text(rig), isNot(contains('Secret')));
+      expect(text(rig), contains('Third'));
+      _expectUnbrokenChain(rig);
+    });
+
+    test('records already written stay, and the chain continues from them', () async {
+      final rig = await _rig();
+      await _queue(rig, rig.writer(), ['Written']);
+      await rig.writer().appendPending();
+      final written = rig.segment().readAsBytesSync();
+      final writer = rig.writer(currentValues: holds(rig, deleted: {0, 1}));
+      await _queue(rig, writer, ['Secret'], after: 1);
+
+      await writer.appendPending();
+
+      expect(rig.segment().readAsBytesSync().sublist(0, written.length), written);
+      expect(text(rig), isNot(contains('Secret')));
+      expect(_headers(rig.segment()), hasLength(2));
+      _expectUnbrokenChain(rig);
+    });
+
+    test('a record partly in the file is finished as signed, and the next is brought up to date',
+        () async {
+      final rig = await _rig();
+      final writer = rig.writer(currentValues: holds(rig, deleted: {0, 1}));
+      await _queue(rig, writer, ['Partly written', 'Secret']);
+      final record = await _firstPendingRecord(rig);
+      rig.segment()
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(record.sublist(0, 5));
+
+      await writer.appendPending();
+
+      expect(rig.segment().readAsBytesSync().sublist(0, record.length), record);
+      expect(text(rig), isNot(contains('Secret')));
+      expect(_headers(rig.segment()), hasLength(2));
+      _expectUnbrokenChain(rig);
+      expect(await rig.openAlarms(), isEmpty);
+    });
+
+    test('a record wholly in the file but not recorded is there once', () async {
+      final rig = await _rig();
+      final writer = rig.writer(currentValues: holds(rig, deleted: {0, 1}));
+      await _queue(rig, writer, ['Unrecorded', 'Secret']);
+      final record = await _firstPendingRecord(rig);
+      rig.segment()
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(record);
+
+      await writer.appendPending();
+
+      expect(rig.segment().readAsBytesSync().sublist(0, record.length), record);
+      expect(text(rig), isNot(contains('Secret')));
+      expect(_headers(rig.segment()), hasLength(2));
+      _expectUnbrokenChain(rig);
+      expect(await rig.openAlarms(), isEmpty);
+    });
+
+    test('nothing out of date: the file is the queued records', () async {
+      final rig = await _rig();
+      final writer = rig.writer(currentValues: holds(rig));
+      await _queue(rig, writer, ['First', 'Second']);
+      final records = await pendingRecords(rig);
+
+      await writer.appendPending();
+
+      expect(rig.segment().readAsBytesSync(), [for (final record in records) ...record]);
+    });
+
+    test('a list value does not make the writer sign again', () async {
+      final rig = await _rig();
+      var reads = 0;
+      // A fresh decode each time, as the host's read is: the list is equal in
+      // content and is not the same object.
+      final writer = rig.writer(currentValues: (changes) async {
+        if (++reads > 10) throw StateError('the writer is going round');
+        return [for (final change in changes) Change.fromJson(
+            (jsonDecode(jsonEncode(change.toJson())) as Map).cast<String, Object?>())];
+      });
+      await writer.enqueueDelivered([
+        _change(rig, 1, value: ['a', 'b']),
+      ]);
+      final records = await pendingRecords(rig);
+
+      await writer.appendPending();
+
+      expect(reads, 1);
+      expect(rig.segment().readAsBytesSync(), records.single);
+    });
+
+    test('nothing is appended and the queue is unchanged when the read fails', () async {
+      final rig = await _rig();
+      final writer =
+          rig.writer(currentValues: (_) async => throw StateError('the merge failed'));
+      await _queue(rig, writer, ['First', 'Second']);
+      final records = await pendingRecords(rig);
+
+      await expectLater(writer.appendPending(), throwsStateError);
+
+      expect(rig.segment().existsSync(), isFalse);
+      expect(await pendingRecords(rig), records);
+    });
+
+    test('the chain signed again is unbroken across segments', () async {
+      final rig = await _rig();
+      final writer =
+          rig.writer(rollBytes: 1, currentValues: holds(rig, retitled: {1: 'Renamed'}));
+      await _queue(rig, writer, ['First', 'Secret', 'Third']);
+
+      await writer.appendPending();
+
+      final envelopes = [
+        for (final number in [1, 2, 3])
+          readRecords(rig.segment(number).readAsBytesSync()).single.envelope,
+      ];
+      expect(envelopes.map((e) => OpHeader.parse(e).authorSeq), [1, 2, 3]);
+      for (var i = 1; i < envelopes.length; i++) {
+        expect(OpHeader.parse(envelopes[i]).prevAuthorHash, envelopeHash(envelopes[i - 1]));
+      }
+      expect(latin1.decode(envelopes[1]), allOf(contains('Renamed'), isNot(contains('Secret'))));
     });
   });
 

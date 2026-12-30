@@ -85,6 +85,7 @@ class FilesRig {
 
   FolderWriter writer({int? rollBytes, Duration? rollAge, Future<bool> Function()? mayProceed}) =>
       FolderWriter(
+        currentValues: (changes) async => changes,
         mayProceed: mayProceed ?? () async => true,
         database: authorDatabase,
         folder: DirectorySegmentFolder(directory),
