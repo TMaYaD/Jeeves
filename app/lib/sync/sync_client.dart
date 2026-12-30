@@ -3071,7 +3071,7 @@ class SyncClient {
     if (!logged) return const {};
     if (authorizationRefusal != null) {
       // Quarantined **outside** the unit, mirroring the control path (#618): a
-      // storage fault raised by `_refuse`'s own insert must not roll back the
+      // storage fault raised by `_refuse`'s own writes must not roll back the
       // log-and-stamp row this transaction just committed.
       await _refuse(pulled, authorizationRefusal!, header);
       // The chain head advanced, so a quarantined successor may now be valid.
@@ -5288,8 +5288,8 @@ class SyncClient {
   /// it was never filed.
   ///
   /// The re-examination's verdict is stamped on the `op_log` slot inside the
-  /// receive transaction, and the refusal it reached is filed in a second one
-  /// ([_refuse]). A storage fault between the two leaves the slot carrying the
+  /// receive transaction, and the refusal it reached is filed, with its
+  /// accusation, in a second one ([_refuse]). A storage fault between the two leaves the slot carrying the
   /// new verdict, the replacement refusal unfiled and the break row unreleased
   /// — and the scan would then skip the row for ever, because the slot no
   /// longer carries the break it is here to heal.
@@ -5315,7 +5315,7 @@ class SyncClient {
     if (reason == null) return;
     final replacement = await _refusalRowAt(seq, reason, row.envelope);
     if (replacement == null) {
-      // The replacement was never filed: the fault hit `_refuse`'s own insert.
+      // The replacement was never filed: a storage fault hit `_refuse`.
       // File it now, under the verdict the slot carries.
       await _refuse(
         PulledOp(seq: seq, envelope: row.envelope),
@@ -5323,9 +5323,9 @@ class SyncClient {
         header,
       );
     } else {
-      // The refusal is filed. The alarm it raises is a second step of
-      // `_refuse`, and a fault between the two leaves the accusation unraised:
-      // raise it now, with the detail the filed refusal carries.
+      // The refusal is filed. A store written by an earlier build can hold it
+      // without the alarm it raises, because the two were separate writes
+      // there: raise it now, with the detail the filed refusal carries.
       //
       // **The rule is `_refuse`'s own**, so the recovery and the uninterrupted
       // path reach the same state: a refusal the User has answered raises
@@ -5723,27 +5723,35 @@ class SyncClient {
     OpHeader? header, {
     ({IntegrityAlarmKind kind, String detail})? servingAccusation,
   }) async {
-    final quarantineRow = await _quarantine(pulled, rejection, header);
+    // **The row and its accusations are written together or not at all.** A
+    // reader never sees a refused change whose accusation has not been raised
+    // yet. The lock alone would not do that: an answer reads the rows and the
+    // occurrence count without it. The lock is outermost, because a body that
+    // holds it uses the database, and a transaction that waited for it would
+    // wait on that body while that body waits on the transaction.
+    await _runQuarantineExclusive(() => _db.transaction(() async {
+          final quarantineRow = await _quarantine(pulled, rejection, header);
+          final accusations = <IntegrityAlarmKind, String>{};
+          if (servingAccusation != null) {
+            accusations[servingAccusation.kind] = servingAccusation.detail;
+          }
+          final escalated = alarmForRejection(rejection.reason);
+          if (escalated != null && quarantineRow.resolution == null) {
+            accusations.putIfAbsent(escalated, () => rejection.message);
+          }
+          for (final accusation in accusations.entries) {
+            await _raiseAlarm(
+              accusation.key,
+              authorMemberId: header?.authorMemberId,
+              detail: accusation.value,
+              quarantineOpRowId: quarantineRow.id,
+            );
+          }
+        }));
     if (rejection.reason == SyncRejectionReason.missingEpochKey &&
         header != null &&
         _epochsRefusedForMissingKey.add(header.keyEpoch)) {
       _epochKeyRefreshRequired = true;
-    }
-    final accusations = <IntegrityAlarmKind, String>{};
-    if (servingAccusation != null) {
-      accusations[servingAccusation.kind] = servingAccusation.detail;
-    }
-    final escalated = alarmForRejection(rejection.reason);
-    if (escalated != null && quarantineRow.resolution == null) {
-      accusations.putIfAbsent(escalated, () => rejection.message);
-    }
-    for (final accusation in accusations.entries) {
-      await _raiseAlarm(
-        accusation.key,
-        authorMemberId: header?.authorMemberId,
-        detail: accusation.value,
-        quarantineOpRowId: quarantineRow.id,
-      );
     }
   }
 
@@ -5756,9 +5764,9 @@ class SyncClient {
   /// whether the user has already answered it.
   ///
   /// **The dedupe is one unit** (#989). The read and the insert below are a
-  /// single step under the quarantine lock, so two callers that refuse the
-  /// same op at the same time cannot both decide to insert and file one
-  /// refusal twice.
+  /// single step under the quarantine lock, which the caller holds, so two
+  /// callers that refuse the same op at the same time cannot both decide to
+  /// insert and file one refusal twice.
   ///
   /// The lock is the whole of the concurrency here, and deliberately so: the
   /// store is per-device and this process is its only writer, so there is no
@@ -5775,34 +5783,32 @@ class SyncClient {
     PulledOp pulled,
     SyncRejection rejection,
     OpHeader? header,
-  ) =>
-      _runQuarantineExclusive(() async {
-        final existing = await (_db.select(_db.quarantinedOps)
-              ..where((row) =>
-                  row.workspaceId.equals(workspaceId) &
-                  row.seq.equals(pulled.seq) &
-                  row.reason.equals(rejection.reason.code) &
-                  row.releasedAt.isNull()))
-            .get();
-        for (final row in existing) {
-          if (sameBytes(row.envelope, pulled.envelope)) return row;
-        }
-        final rowId = await _db.into(_db.quarantinedOps).insert(
-              QuarantinedOpsCompanion.insert(
-                workspaceId: workspaceId,
-                seq: Value(pulled.seq),
-                reason: rejection.reason.code,
-                detail: rejection.message,
-                envelope: pulled.envelope,
-                detectedAt: _now(),
-                authorMemberId: Value(header?.authorMemberId),
-                authorSeq: Value(header?.authorSeq),
-              ),
-            );
-        return await (_db.select(_db.quarantinedOps)
-              ..where((row) => row.id.equals(rowId)))
-            .getSingle();
-      });
+  ) async {
+    final existing = await (_db.select(_db.quarantinedOps)
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.seq.equals(pulled.seq) &
+              row.reason.equals(rejection.reason.code) &
+              row.releasedAt.isNull()))
+        .get();
+    for (final row in existing) {
+      if (sameBytes(row.envelope, pulled.envelope)) return row;
+    }
+    final rowId = await _db.into(_db.quarantinedOps).insert(
+          QuarantinedOpsCompanion.insert(
+            workspaceId: workspaceId,
+            seq: Value(pulled.seq),
+            reason: rejection.reason.code,
+            detail: rejection.message,
+            envelope: pulled.envelope,
+            detectedAt: _now(),
+            authorMemberId: Value(header?.authorMemberId),
+            authorSeq: Value(header?.authorSeq),
+          ),
+        );
+    return (_db.select(_db.quarantinedOps)..where((row) => row.id.equals(rowId)))
+        .getSingle();
+  }
 
   /// Run [body] under the quarantine lock, **waiting** (FIFO) for any in-flight
   /// quarantine to finish first.
@@ -5814,9 +5820,10 @@ class SyncClient {
   ///
   /// The lock covers the quarantine table, so it is what makes "the rows I read
   /// are the rows there are" true for anything that reads them and then writes
-  /// — the dedupe in [_quarantine], and the decision about a hole in
-  /// [_recordAcceptedHole]. A body that runs under it must not quarantine
-  /// anything itself: it would wait for the lock it already holds.
+  /// — the refusal in [_refuse], with its dedupe in [_quarantine], and the
+  /// decision about a hole in [_recordAcceptedHole]. A body that runs under it
+  /// must not refuse anything itself: it would wait for the lock it already
+  /// holds.
   Future<T> _runQuarantineExclusive<T>(Future<T> Function() body) {
     final next = _quarantineTail.then((_) => body());
     _quarantineTail = next.then<void>((_) {}, onError: (Object _) {});
@@ -6410,10 +6417,7 @@ class SyncClient {
   /// change is not applied, and the User said so.
   ///
   /// The rows are the witness, and not the accusation's occurrence count: the
-  /// count is raised *after* the refused change is written to the quarantine
-  /// table, so a check that read it inside this lock could see the old count
-  /// for a gap that arrived a moment earlier. The rows are durable and they say
-  /// which gaps the User was shown.
+  /// rows are durable and they say which gaps the User was shown.
   Future<_HoleDecision> _recordAcceptedHole(
     String authorMemberId,
     DateTime now, {

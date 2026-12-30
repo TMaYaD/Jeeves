@@ -190,45 +190,6 @@ class _ArrivalDuringResolution extends QueryInterceptor {
   }
 }
 
-/// Holds the next quarantine insert, so a test can decide what reaches the
-/// table while a decision that reads those rows is running.
-///
-/// The hold is **inside the quarantine lock**: the row is not in the table yet
-/// and the lock is taken, so a decision that reads the rows under that lock
-/// cannot see the held row until the hold is released — and cannot write its
-/// own answer until then either. That is the shape of the race a pull and a
-/// decision make for the same author's chain.
-class _QuarantineGate extends QueryInterceptor {
-  /// The hold to wait on, or null when there is none armed.
-  Completer<void>? hold;
-
-  /// Completes when a quarantine insert has reached the hold.
-  final Completer<void> reached = Completer<void>();
-
-  bool _fired = false;
-
-  @override
-  Future<int> runInsert(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) async {
-    final gate = hold;
-    if (gate != null && !_fired && _writesToQuarantine(statement)) {
-      _fired = true;
-      if (!reached.isCompleted) reached.complete();
-      await gate.future;
-    }
-    return super.runInsert(executor, statement, args);
-  }
-
-  /// Whether this statement inserts into the quarantine table.
-  bool _writesToQuarantine(String statement) {
-    final text = statement.toLowerCase();
-    return text.startsWith('insert') && text.contains('quarantined_ops');
-  }
-}
-
 /// Holds the release scan's first question — which quarantined rows claim the
 /// position just past the head — so a decision can be run while a scan for the
 /// same author is in flight.
@@ -279,13 +240,12 @@ class _ChainScanGate extends QueryInterceptor {
 /// The statement-level seams this file uses, in one interceptor.
 ///
 /// The arrival seam runs a callback in the middle of the next write to the
-/// accusation table; the quarantine gate holds the next quarantine insert; the
-/// chain-scan gate holds the release scan's first question; the scope gate
+/// accusation table; the chain-scan gate holds the release scan's first
+/// question; the scope gate
 /// holds the read of the rows an answer is about. Drift calls one
 /// interceptor, so they live together here.
 class _StoreInterceptors extends QueryInterceptor {
   final _ArrivalDuringResolution arrival = _ArrivalDuringResolution();
-  final _QuarantineGate quarantine = _QuarantineGate();
   final _ChainScanGate chainScan = _ChainScanGate();
   final _ScopeGate scope = _ScopeGate();
 
@@ -316,14 +276,6 @@ class _StoreInterceptors extends QueryInterceptor {
     _updateFault = (table: table, column: column);
     _updateFaultCountdown = occurrence;
   }
-
-  @override
-  Future<int> runInsert(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) =>
-      quarantine.runInsert(executor, statement, args);
 
   @override
   Future<int> runUpdate(
@@ -2783,22 +2735,20 @@ void main() {
       final gap =
           (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
 
-      // The rival is held at the gate: its quarantine has taken the lock and
-      // its row is not in the table yet.
+      // The decision is held at its release scan: it has read what it is
+      // about, and has not written its answer.
       final gate = Completer<void>();
-      seams.quarantine.hold = gate;
-      workspace.server.injectUnchecked(workspace.workspaceId, rival);
-      final pull = a.sync();
-      await seams.quarantine.reached.future;
-
-      // The decision runs while the rival waits at the gate. It reads the rows
-      // under the quarantine lock, so it cannot see the rival and cannot write
-      // its answer until the gate opens.
+      seams.chainScan.hold = gate;
       final decision =
           a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
-      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await seams.chainScan.reached.future.timeout(
+        const Duration(seconds: 30),
+      );
+
+      // The rival arrives while the decision waits.
+      workspace.server.injectUnchecked(workspace.workspaceId, rival);
+      await a.sync();
       gate.complete();
-      await pull;
       await decision;
 
       // The rival was in the table before the hole was written, so no hole was
@@ -2879,27 +2829,26 @@ void main() {
       final gap =
           (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
 
-      // One more change of that author's chain is on its way, and it is
-      // refused as a gap like the third one. Its quarantine insert is held at
-      // the gate, so the row is not in the table while the User answers.
       await _op(workspace, peer, 'four'); // minted, never delivered
       final fifth = await _op(workspace, peer, 'five');
+
+      // The decision runs: the accusation it is about is the one the User was
+      // shown, and the gaps it covers are the ones that were held when it was
+      // read. It is held at its release scan, after those reads and before the
+      // hole is written.
       final gate = Completer<void>();
-      seams.quarantine.hold = gate;
-      workspace.server.injectUnchecked(workspace.workspaceId, fifth);
-      final pull = a.sync();
-      await seams.quarantine.reached.future.timeout(
+      seams.chainScan.hold = gate;
+      final decision =
+          a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
+      await seams.chainScan.reached.future.timeout(
         const Duration(seconds: 30),
       );
 
-      // The decision runs now: the accusation it is about is the one the User
-      // was shown, and the gaps it covers are the ones that were held when it
-      // was read.
-      final decision =
-          a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
-      await Future<void>.delayed(const Duration(milliseconds: 250));
+      // One more change of that author's chain arrives while the User's answer
+      // is being recorded, and it is refused as a gap like the third one.
+      workspace.server.injectUnchecked(workspace.workspaceId, fifth);
+      await a.sync();
       gate.complete();
-      await pull;
       try {
         await decision;
       } on StateError {
@@ -3092,22 +3041,20 @@ void main() {
           (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
 
       // The change at the position in front of the held one arrives while the
-      // User is answering. Its quarantine is held at the gate, so the row is
-      // not in the table while the answer is read — and it is in the table
-      // when the decision writes the hole.
+      // User is answering. The decision is held at its release scan, so the
+      // row is not in the table while the answer is read — and it is in the
+      // table when the decision writes the hole.
       final gate = Completer<void>();
-      seams.quarantine.hold = gate;
-      workspace.server.injectUnchecked(workspace.workspaceId, three);
-      final pull = a.sync();
-      await seams.quarantine.reached.future.timeout(
+      seams.chainScan.hold = gate;
+      final decision =
+          a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
+      await seams.chainScan.reached.future.timeout(
         const Duration(seconds: 30),
       );
 
-      final decision =
-          a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
-      await Future<void>.delayed(const Duration(milliseconds: 250));
+      workspace.server.injectUnchecked(workspace.workspaceId, three);
+      await a.sync();
       gate.complete();
-      await pull;
       try {
         await decision;
       } on StateError {
@@ -3412,6 +3359,36 @@ void main() {
         isNotNull,
         reason: 'a scan that did not examine the row does not clear its '
             'marker',
+      );
+    });
+
+    test('a refused change and its accusation commit together', () async {
+      await withholdTheMiddleChange();
+      final before =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      final rowsBefore = (await a.client.quarantined()).length;
+
+      final fourth = await _op(workspace, peer, 'four');
+      workspace.server.injectUnchecked(workspace.workspaceId, fourth);
+      seams.failNextUpdateOf('integrity_alarms', 'occurrence_count');
+
+      await expectLater(a.sync(), throwsA(isA<SqliteException>()));
+
+      // Neither half is written without the other.
+      expect(await a.client.quarantined(), hasLength(rowsBefore));
+      expect(
+        (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!
+            .occurrenceCount,
+        before.occurrenceCount,
+      );
+
+      await a.sync();
+
+      expect(await a.client.quarantined(), hasLength(rowsBefore + 1));
+      expect(
+        (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!
+            .occurrenceCount,
+        before.occurrenceCount + 1,
       );
     });
 
