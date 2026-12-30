@@ -294,6 +294,23 @@ them with a certificate yet.**
 The first signed build may ask for the login password once for each saved item;
 choose "Always Allow".
 
+## Linux app
+
+`make linux-bundle` packages the Linux release build as
+`app/build/linux/jeeves-linux-<arch>.tar.gz`, with the launcher entry, its icon
+and the script that installs it. Nothing publishes it: no GitHub Release, no CI
+artifact, no download page. CI builds it only to check it.
+
+Build it on the oldest distribution release to be supported. The program needs
+a C library at least as new as the one it was linked against, so a build made
+on a newer distribution may not start on an older one.
+
+To give a packaged build its version, pass the Flutter build flags:
+
+```sh
+make linux-bundle FLUTTER_BUILD_FLAGS="--build-name=1.2.3 --build-number=42"
+```
+
 ## Not yet wired
 
 - **Play Store track upload.** GA and rc builds will eventually upload to the Play Store production / internal tracks. Not in place yet.
