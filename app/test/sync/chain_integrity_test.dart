@@ -1947,6 +1947,97 @@ void main() {
       expect((await a.client.health()).actionableAlarmCount, 1);
     });
 
+    /// Two signed changes of the peer at one position, both chaining to the
+    /// predecessor that then lands: one is released into the log and the other
+    /// is held and accused. The held one carries the later clock, so merging it
+    /// would show in the document. Returns it.
+    Future<Uint8List> contestedAfterRelease() async {
+      final first = await _op(workspace, peer, 'one');
+      await peerSession.postOps(workspace.workspaceId, [first]);
+      await a.sync();
+
+      final withheld = await _op(workspace, peer, 'two');
+      final accepted = await _op(workspace, peer, 'three', advance: false);
+      final contesting =
+          await _op(workspace, peer, 'three as well', advance: false);
+      for (final op in [accepted, contesting, withheld]) {
+        workspace.server.injectUnchecked(workspace.workspaceId, op);
+        await a.sync();
+      }
+      return contesting;
+    }
+
+    Future<void> answerTheGap() async {
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      await a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
+    }
+
+    test('taking upstream does not merge a change that contests a logged one',
+        () async {
+      final contesting = await contestedAfterRelease();
+
+      await answerTheGap();
+
+      expect(await _doc(a, workspace), {'step': 'three'});
+      expect(
+        (await a.loggedOps())
+            .where((row) => sameBytes(row.envelope, contesting)),
+        isEmpty,
+      );
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, contesting));
+      expect(row.releasedAt, isNull);
+      expect(row.resolution, isNull);
+      final fork =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!;
+      expect(fork.resolvedAt, isNull);
+      expect(fork.quarantineOpRowId, row.id);
+    });
+
+    test('taking upstream merges neither of two changes the scan refused',
+        () async {
+      await forkAtTheHead(alsoHeld: true, samePosition: true);
+
+      await answerTheGap();
+
+      final rows = (await a.client.quarantined())
+          .where((row) => row.authorSeq == firstPeerContentAuthorSeq + 2)
+          .toList();
+      expect(rows, hasLength(2));
+      for (final row in rows) {
+        expect(row.releasedAt, isNull);
+        expect(row.resolution, isNull);
+      }
+      expect(
+        (await a.loggedOps())
+            .where((row) => row.authorSeq == firstPeerContentAuthorSeq + 2),
+        isEmpty,
+      );
+      expect(
+        (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!
+            .resolvedAt,
+        isNull,
+      );
+    });
+
+    test('rejecting the fork after taking upstream closes both alarms',
+        () async {
+      await contestedAfterRelease();
+      await answerTheGap();
+
+      final fork =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!;
+      await a.client.resolveAlarm(fork.id, AlarmResolution.rejectedPermanently);
+
+      final alarms = await a.alarmsByKind();
+      expect(alarms[IntegrityAlarmKind.authorChainFork.code]!.resolvedAt,
+          isNotNull);
+      expect(alarms[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt,
+          isNotNull);
+      expect(await _doc(a, workspace), {'step': 'three'});
+    });
+
     test('keeping ours on a divergence settles the other copy', () async {
       await a.authorLocal(workspace, 'mine');
       await a.sync();

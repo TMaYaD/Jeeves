@@ -5927,6 +5927,95 @@ class SyncClient {
         receipt.refusalCode != SyncRejectionReason.noLiveGrant.code;
   }
 
+  /// Whether [envelope] is a change [authorMemberId] signed for [authorSeq] in
+  /// this Workspace.
+  ///
+  /// Held bytes that fail this are nobody's change, so they never contest a
+  /// genuine one.
+  Future<bool> _isSignedChangeAt(
+    Uint8List envelope, {
+    required String authorMemberId,
+    required int authorSeq,
+  }) async {
+    try {
+      final header = OpHeader.parse(splitEnvelope(envelope).header);
+      if (header.workspaceId != workspaceId) return false;
+      if (header.authorMemberId != authorMemberId) return false;
+      if (header.authorSeq != authorSeq) return false;
+      await verifyEnvelope(
+        envelope,
+        directory.publicKeyFor(header.authorMemberId, header.authorKeyId),
+      );
+      return true;
+    } on SyncRejection {
+      return false;
+    }
+  }
+
+  /// Whether [envelope] is a second, different signed change for a position
+  /// where this device already accepted one.
+  ///
+  /// The accepted change is the one the log holds there. Before the log holds
+  /// it, it is the still held change an accepted hole was recorded from.
+  Future<bool> _contestsAcceptedChange({
+    required String authorMemberId,
+    required int authorSeq,
+    required Uint8List envelope,
+  }) async {
+    var accepted =
+        (await _storedAtAuthorSeq(authorMemberId, authorSeq))?.envelope;
+    if (accepted == null) {
+      final holes = await acceptedChainHoles(authorMemberId: authorMemberId);
+      final hole = holes
+          .where((h) => h.lastMissingAuthorSeq == authorSeq - 1)
+          .firstOrNull;
+      if (hole == null) return false;
+      final defining = await (_db.select(_db.quarantinedOps)
+            ..where((row) => row.id.equals(hole.definingQuarantineOpRowId)))
+          .getSingleOrNull();
+      if (defining == null || defining.releasedAt != null) return false;
+      accepted = defining.envelope;
+    }
+    if (sameBytes(accepted, envelope)) return false;
+    return _isSignedChangeAt(
+      envelope,
+      authorMemberId: authorMemberId,
+      authorSeq: authorSeq,
+    );
+  }
+
+  /// Whether taking [row] upstream would settle a fork: it contests the change
+  /// accepted at its position, or another of the [held] rows that nobody has
+  /// accepted or answered.
+  Future<bool> _contestsHeldChange(
+    QuarantineRow row,
+    List<QuarantineRow> held,
+  ) async {
+    final authorMemberId = row.authorMemberId;
+    final authorSeq = row.authorSeq;
+    if (authorMemberId == null || authorSeq == null) return false;
+    if (await _contestsAcceptedChange(
+      authorMemberId: authorMemberId,
+      authorSeq: authorSeq,
+      envelope: row.envelope,
+    )) {
+      return true;
+    }
+    for (final other in held) {
+      if (other.releasedAt != null || other.resolution != null) continue;
+      if (other.authorSeq != authorSeq) continue;
+      if (sameBytes(other.envelope, row.envelope)) continue;
+      if (await _isSignedChangeAt(
+        other.envelope,
+        authorMemberId: authorMemberId,
+        authorSeq: authorSeq,
+      )) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// Apply one held change, without checking where it sits in its author's
   /// chain.
   ///
@@ -5952,6 +6041,9 @@ class SyncClient {
   /// second chance at a decision that was already made — the clock is not
   /// re-consulted for anything already judged — and it would leave a device
   /// that recovered in a state a rebuilt device could not reach.
+  ///
+  /// A change that contests another signed change at its position is not this
+  /// method's to judge: the caller must not hand it over (see [_takeUpstream]).
   ///
   /// Returns the entities the change touched. An **empty set means the change
   /// did not apply**: a refusal — corrupt bytes, a missing key, a revoked Grant
@@ -6104,6 +6196,11 @@ class SyncClient {
   /// Those rows stay undecided, and the decision falls back to the held-change
   /// path for them.
   ///
+  /// **A contested change is never merged.** A held change that contests the
+  /// one accepted at its position, or another still held one there, stays held
+  /// and undecided, and `author_chain_fork` stands. When those are the only
+  /// changes left, the answer returns normally.
+  ///
   /// The alarm is settled only when nothing is left undecided. A change that
   /// cannot be applied — corrupt bytes, a revoked Grant — leaves its row
   /// undecided, and an undecided row keeps the alarm standing.
@@ -6203,8 +6300,10 @@ class SyncClient {
     }
     var complete = false;
     var stale = false;
+    var onlyContestedLeft = false;
     String? author;
     final decidedRowIds = <int>[];
+    final contestedRows = <QuarantineRow>[];
     await _db.transaction(() async {
       // The accusation must still be the one the User answered: a refusal that
       // arrived while they were answering is a new question, not this one.
@@ -6238,6 +6337,12 @@ class SyncClient {
       for (final row in held) {
         final stillHeld = row.releasedAt == null;
         if (stillHeld) heldCount++;
+        if (stillHeld &&
+            row.resolution == null &&
+            await _contestsHeldChange(row, held)) {
+          contestedRows.add(row);
+          continue;
+        }
         final touched = await _applyHeldChange(row);
         if (touched.isEmpty) continue;
         affected.addAll(touched);
@@ -6255,6 +6360,23 @@ class SyncClient {
       }
       complete = appliedHeldCount == heldCount;
       decidedRowIds.addAll(decided);
+      onlyContestedLeft =
+          heldCount - appliedHeldCount == contestedRows.length;
+      final forkAuthor = author;
+      if (contestedRows.isNotEmpty &&
+          await _standingAlarm(
+                IntegrityAlarmKind.authorChainFork,
+                forkAuthor,
+              ) ==
+              null) {
+        await _raiseAlarm(
+          IntegrityAlarmKind.authorChainFork,
+          authorMemberId: forkAuthor,
+          detail: 'author_seq ${contestedRows.last.authorSeq} is held with a '
+              'second, different signed change, so it was not merged',
+          quarantineOpRowId: contestedRows.last.id,
+        );
+      }
     });
     // The projection is the tail of the receive order, as it is at the end of a
     // pull: what the applied changes touched is projected once, and the
@@ -6290,7 +6412,8 @@ class SyncClient {
     }
     // What was applied stays applied and projected. The ones that could not be
     // applied are said out loud, and their rows stay undecided.
-    if (!complete) {
+    // A contested change is not a failed one: the fork says why it is held.
+    if (!complete && !onlyContestedLeft) {
       throw StateError(
         'some of the changes that arrived could not be applied, so the '
         'accusation stands',
