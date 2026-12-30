@@ -226,6 +226,32 @@ void main() {
       expect(capture.forCollection(todoTagsCollection), hasLength(1));
     });
 
+    for (final (closed, update) in [
+      ('completed', "done_at = '2026-07-29T08:00:00.000Z'"),
+      ('trashed', "intent = 'trash'"),
+    ]) {
+      test('a $closed Outcome keeps its Label in a bulk remove', () async {
+        await seed(['a', 'b']);
+        final tag = await db.tagDao.findOrCreateTag('home', 'context', _userId);
+        await db.tagDao.assignTagToOutcomes({'a', 'b'}, tag, _userId);
+
+        await db.uncapturedTransaction(() =>
+            db.customStatement("UPDATE todos SET $update WHERE id = 'a'"));
+        capture.clear();
+
+        final removed =
+            await db.tagDao.removeTagFromOutcomes({'a', 'b'}, tag);
+
+        expect(removed, {'b'});
+        expect(await tagIdsOf('a'), {tag});
+        expect(await tagIdsOf('b'), isEmpty);
+        final ops = capture.forCollection(todoTagsCollection);
+        expect(ops, hasLength(1));
+        expect(ops.single.entityId, todoTagIdFor('b', tag));
+        expect(ops.single.tombstone, isTrue);
+      });
+    }
+
     test('a completed Outcome keeps its Folder and authors no op', () async {
       await seed(['a', 'b']);
       final first = await db.tagDao.findOrCreateTag('P1', 'project', _userId);
