@@ -450,8 +450,17 @@ void main() {
       // The day is worked out once the times read lands: until then the
       // timeline is not drawn, and the day's height is still to come. A
       // scroll taken before that lands would measure a day that is not the
-      // one on screen.
-      await _pumpUntil(tester, () => _hasTimeline(tester));
+      // one on screen. The calendar line under the capacity bar lands last:
+      // it grows once the source says whether there is a calendar.
+      await _pumpUntil(
+        tester,
+        () =>
+            _hasTimeline(tester) &&
+            find
+                .text('No calendar connected. You can show it in Settings.')
+                .evaluate()
+                .isNotEmpty,
+      );
     }
 
     /// The button's own box, not the label's: the label sits inside it.
