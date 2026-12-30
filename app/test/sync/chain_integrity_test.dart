@@ -3511,33 +3511,38 @@ void main() {
         [await _op(workspace, peer, 'one')],
       );
       await a.sync();
-      final cursorBefore = await a.cursor();
 
-      // The peer signed this change for a different Workspace, far enough ahead
-      // of its chain here to be held as a gap. It is served at a position the
-      // cursor has already passed.
-      final otherWorkspaceId = _uuid.v4();
+      // The same peer signs one change for this Workspace and one for another,
+      // both far enough ahead of its chain here to be a gap.
+      final gapAuthorSeq = peer.nextAuthorSeq + 2;
       workspace.clock.advance(10);
-      final foreign = await peer.nextEnvelope(
-        otherWorkspaceId,
-        authorSeq: peer.nextAuthorSeq + 2,
-        advance: false,
-        payloadJson: jsonEncode({
-          'collection': _harnessCollection,
-          'id': _docId(workspace),
-          'fields': {
-            'step': {'v': 'foreign'},
-          },
-          'hlc': [workspace.clock.nowMs, 0, memberIdToHex(peer.memberId)],
-        }),
-      );
+      Future<Uint8List> signedFor(String workspaceId, String value) =>
+          peer.nextEnvelope(
+            workspaceId,
+            authorSeq: gapAuthorSeq,
+            advance: false,
+            payloadJson: jsonEncode({
+              'collection': _harnessCollection,
+              'id': _docId(workspace),
+              'fields': {
+                'step': {'v': value},
+              },
+              'hlc': [workspace.clock.nowMs, 0, memberIdToHex(peer.memberId)],
+            }),
+          );
       workspace.server.injectUnchecked(
         workspace.workspaceId,
-        foreign,
-        atSeq: cursorBefore,
+        await signedFor(workspace.workspaceId, 'ahead'),
       );
-      workspace.server.ignoreSinceParameter = true;
       await a.sync();
+
+      // An earlier version could hold the other Workspace's bytes as this gap,
+      // so the held row is given them directly.
+      final foreign = await signedFor(_uuid.v4(), 'foreign');
+      await (a.database.update(a.database.quarantinedOps)
+            ..where((row) => row.reason
+                .equals(SyncRejectionReason.authorChainGap.code)))
+          .write(QuarantinedOpsCompanion(envelope: Value(foreign)));
 
       final held = (await a.client.quarantined())
           .where((row) => row.reason == SyncRejectionReason.authorChainGap.code)
