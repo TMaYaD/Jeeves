@@ -18,6 +18,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/screens/habits/habit_copy.dart';
 import 'package:jeeves/screens/habits/habit_detail_pane.dart';
+import 'package:jeeves/widgets/tag_text.dart';
 
 import '../helpers/fake_location_source.dart';
 import '../test_helpers.dart';
@@ -92,11 +93,12 @@ void main() {
         matching: find.text(name),
       );
 
-  /// Opens the saved Habit's detail and runs [body] against it.
+  /// Opens the saved Habit's detail, or a [draft]'s, and runs [body].
   Future<void> withDetail(
     WidgetTester tester,
-    Future<void> Function() body,
-  ) async {
+    Future<void> Function() body, {
+    bool draft = false,
+  }) async {
     // Tall, so every row is on screen: a tap below the fold does nothing.
     tester.view.physicalSize = const Size(420, 1600);
     tester.view.devicePixelRatio = 1;
@@ -109,7 +111,9 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(home: HabitDetailScreen(habitId: habitId)),
+        child: MaterialApp(
+          home: HabitDetailScreen(habitId: draft ? null : habitId),
+        ),
       ),
     );
     try {
@@ -297,6 +301,90 @@ void main() {
       expect(await inactivePeriods(tester), hasLength(1));
       expect(find.byKey(const Key('habit_restore')), findsOneWidget);
       expect(find.textContaining("Couldn't"), findsNothing);
+    });
+  });
+
+  Future<void> seedLabel() => db.into(db.tags).insert(
+        const TagsCompanion(
+          id: Value('ctx-errands'),
+          name: Value('Errands'),
+          type: Value('context'),
+          userId: Value('local'),
+        ),
+      );
+
+  Finder cloudTag(String name) =>
+      find.byWidgetPredicate((w) => w is TagText && w.tag.name == name);
+
+  /// The Labels message is on screen with nothing drawn over it, because the
+  /// sheet that would hide it has closed.
+  void expectFailedLabelsReported() {
+    expect(_failedSave('Labels').hitTestable(), findsOneWidget);
+    expect(find.text('Edit Labels'), findsNothing);
+  }
+
+  Future<void> createLabel(WidgetTester tester, String name) async {
+    await _tapKey(tester, 'habit_row_labels');
+    await tester.enterText(
+      find.byKey(const Key('tag_cloud_find_field')),
+      name,
+    );
+    await _settle(tester);
+    await _tapKey(tester, 'tag_cloud_add_tag');
+  }
+
+  testWidgets('a Label that cannot be added is reported', (tester) async {
+    await seedLabel();
+    await withDetail(tester, () async {
+      await refuse(tester, 'INSERT ON habit_tags');
+
+      await _tapKey(tester, 'habit_row_labels');
+      await _tap(tester, cloudTag('Errands'));
+
+      expectFailedLabelsReported();
+      expect(_rowValue(tester, 'habit_row_labels'), 'None');
+    });
+  });
+
+  testWidgets('a Label that cannot be removed is reported', (tester) async {
+    await seedLabel();
+    await db.habitDao.assignLabel(
+      habitId: habitId,
+      userId: 'local',
+      tagId: 'ctx-errands',
+    );
+    await withDetail(tester, () async {
+      await refuse(tester, 'DELETE ON habit_tags');
+
+      await _tapKey(tester, 'habit_row_labels');
+      await _tap(tester, cloudTag('Errands'));
+
+      expectFailedLabelsReported();
+      expect(_rowValue(tester, 'habit_row_labels'), 'Errands');
+    });
+  });
+
+  testWidgets('a new Label that cannot be created is reported', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'INSERT ON tags');
+
+      await createLabel(tester, 'Garden');
+
+      expectFailedLabelsReported();
+      expect(_rowValue(tester, 'habit_row_labels'), 'None');
+    });
+  });
+
+  testWidgets('a new Label that cannot be created for a draft is reported', (
+    tester,
+  ) async {
+    await withDetail(tester, draft: true, () async {
+      await refuse(tester, 'INSERT ON tags');
+
+      await createLabel(tester, 'Garden');
+
+      expectFailedLabelsReported();
+      expect(_rowValue(tester, 'habit_row_labels'), 'None');
     });
   });
 

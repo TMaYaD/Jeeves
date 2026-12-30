@@ -767,6 +767,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
             ref.read(draftHabitLabelsProvider.notifier).add(tag),
         onRemove: (ref, tag) =>
             ref.read(draftHabitLabelsProvider.notifier).remove(tag),
+        onCreateFailed: (ref) => _reportFailedLabels(ref.context),
       );
       return;
     }
@@ -778,9 +779,42 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
             in ref.watch(habitTagsProvider(habit.id)).value ?? const <Tag>[])
           if (habitLabelTagTypes.contains(t.type)) t,
       ],
-      onAssign: (ref, tag) => _habitActions.assignLabel(habit.id, tag.id),
-      onRemove: (ref, tag) => _habitActions.unassignLabel(habit.id, tag.id),
+      onAssign: (ref, tag) => _saveLabelOrReport(
+        ref.context,
+        () => _habitActions.assignLabel(habit.id, tag.id),
+      ),
+      onRemove: (ref, tag) => _saveLabelOrReport(
+        ref.context,
+        () => _habitActions.unassignLabel(habit.id, tag.id),
+      ),
+      onCreateFailed: (ref) => _reportFailedLabels(ref.context),
     );
+  }
+
+  /// Runs one Label write of a saved Habit, chosen in the sheet at
+  /// [sheetContext].
+  Future<void> _saveLabelOrReport(
+    BuildContext sheetContext,
+    Future<void> Function() write,
+  ) async {
+    try {
+      await write();
+    } catch (e) {
+      debugPrint('HabitDetailPane: saving the Labels failed: $e');
+      _reportFailedLabels(sheetContext.mounted ? sheetContext : null);
+    }
+  }
+
+  /// Closes the Label sheet, which would hide the message, then reports. The
+  /// sheet is popped only while it is on top, so a second failure cannot pop
+  /// the pane itself. [sheetContext] is null once the sheet is gone.
+  void _reportFailedLabels(BuildContext? sheetContext) {
+    if (sheetContext != null &&
+        sheetContext.mounted &&
+        ModalRoute.of(sheetContext)?.isCurrent == true) {
+      Navigator.of(sheetContext).pop();
+    }
+    _reportFailedSave('Labels');
   }
 
   /// Opens the picker for the Habit's Place (issue #1075).
