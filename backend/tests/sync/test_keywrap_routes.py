@@ -15,15 +15,21 @@ The byte-level construction of a wrap is pinned by
 from __future__ import annotations
 
 import base64
+from datetime import UTC, datetime
 
 import pytest
 import pytest_asyncio
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sync.control_payload import CONTROL_TYPE_ROTATE, ControlPayload, RotateStatement
-from app.sync.envelope import OP_CLASS_CONTENT, OP_CLASS_CONTROL, WORKSPACE_KEY_BYTES
+from app.sync.envelope import (
+    OP_CLASS_COMPACTION,
+    OP_CLASS_CONTENT,
+    OP_CLASS_CONTROL,
+    SUITE_AEAD_V1,
+)
 from app.sync.key_wraps import (
     EPOCH_KEY_ESCROW_WRAP_BYTES,
     KEYWRAP_BYTES,
@@ -31,28 +37,24 @@ from app.sync.key_wraps import (
     unwrap_epoch_key_for_member,
     unwrap_epoch_key_from_escrow,
     wrap_epoch_key_for_escrow,
-    wrap_epoch_key_for_member,
 )
 from app.sync.models import KeyWrap, WorkspaceEpoch
 from app.sync.op_payload import Hlc
 from tests.conftest import auth_header
 from tests.sync.builders import (
+    EPOCH_KEY,
+    MASTER_WRAP_KEY,
     Session,
     SpecDevice,
     encode_all,
+    escrow_wrap_for,
     member_token,
     open_session,
+    put_body,
+    wrap_for,
 )
 from tests.sync.helpers import detail_of
 from tests.sync.test_ops_routes import _join_sibling
-
-#: A Workspace content key, and the master wrap key the escrow carries.  Fixed
-#: rather than random so a failure message names the same bytes twice.
-EPOCH_KEY = bytes(range(1, WORKSPACE_KEY_BYTES + 1))
-MASTER_WRAP_KEY = bytes(range(100, 100 + WORKSPACE_KEY_BYTES))
-EPHEMERAL_SEED = bytes(range(200, 200 + 32))
-WRAP_NONCE = bytes(range(50, 50 + 24))
-ESCROW_NONCE = bytes(range(80, 80 + 24))
 
 
 @pytest_asyncio.fixture
@@ -60,70 +62,16 @@ async def session(client: AsyncClient) -> Session:
     return await open_session(client, "keywrap-owner@example.com")
 
 
-def _wrap_for(session: Session, device: SpecDevice, *, epoch: int = 1) -> bytes:
-    return wrap_epoch_key_for_member(
-        workspace_key=EPOCH_KEY,
-        kex_pk=device.kex_pk,
-        workspace_id=session.workspace_id,
-        epoch=epoch,
-        member_id=device.member_id,
-        kex_key_id=device.kex_key_id_for_wraps,
-        ephemeral_secret_key=EPHEMERAL_SEED,
-        nonce=WRAP_NONCE,
-    )
-
-
-def _escrow_wrap_for(session: Session, *, epoch: int = 1) -> bytes:
-    return wrap_epoch_key_for_escrow(
-        workspace_key=EPOCH_KEY,
-        master_wrap_key=MASTER_WRAP_KEY,
-        workspace_id=session.workspace_id,
-        epoch=epoch,
-        nonce=ESCROW_NONCE,
-    )
-
-
-def _put_body(
-    session: Session,
-    devices: list[SpecDevice],
-    *,
-    epoch: int = 1,
-    include_digest: bool = False,
-) -> dict[str, object]:
-    escrow_wrap = _escrow_wrap_for(session, epoch=epoch)
-    entries = [(device, _wrap_for(session, device, epoch=epoch)) for device in devices]
-    body: dict[str, object] = {
-        "epoch": epoch,
-        "escrow_wrap_b64": base64.b64encode(escrow_wrap).decode("ascii"),
-        "wraps": [
-            {
-                "member_id": str(device.member_id),
-                "kex_key_id_b64": base64.b64encode(device.kex_key_id_for_wraps).decode("ascii"),
-                "wrap_b64": base64.b64encode(wrap).decode("ascii"),
-            }
-            for device, wrap in entries
-        ],
-    }
-    if include_digest:
-        body["keywrap_digest_b64"] = base64.b64encode(
-            keywrap_digest(
-                epoch=epoch,
-                member_wraps=[
-                    (device.member_id, device.kex_key_id_for_wraps, wrap)
-                    for device, wrap in entries
-                ],
-                escrow_wrap=escrow_wrap,
-            )
-        ).decode("ascii")
-    return body
-
-
 def _digest_for(session: Session, devices: list[SpecDevice], *, epoch: int = 1) -> bytes:
-    escrow_wrap = _escrow_wrap_for(session, epoch=epoch)
+    escrow_wrap = escrow_wrap_for(session.workspace_id, epoch=epoch)
     return keywrap_digest(
         epoch=epoch,
         member_wraps=[
-            (device.member_id, device.kex_key_id_for_wraps, _wrap_for(session, device, epoch=epoch))
+            (
+                device.member_id,
+                device.kex_key_id_for_wraps,
+                wrap_for(session.workspace_id, device, epoch=epoch),
+            )
             for device in devices
         ],
         escrow_wrap=escrow_wrap,
@@ -284,7 +232,7 @@ async def test_wraps_land_when_they_hash_to_the_rotates_digest(
     await _rotate(client, session, [session.device])
     response = await client.put(
         f"/w/{session.workspace_id}/keywraps",
-        json=_put_body(session, [session.device]),
+        json=put_body(session.workspace_id, [session.device]),
         headers=session.headers,
     )
     assert response.status_code == 200, response.text
@@ -335,7 +283,7 @@ async def test_an_omitted_wrap_is_refused_by_the_digest(
 
     response = await client.put(
         f"/w/{session.workspace_id}/keywraps",
-        json=_put_body(session, [session.device]),
+        json=put_body(session.workspace_id, [session.device]),
         headers=session.headers,
     )
     assert response.status_code == 422, response.text
@@ -355,7 +303,7 @@ async def test_an_added_wrap_is_refused_by_the_digest(
 
     response = await client.put(
         f"/w/{session.workspace_id}/keywraps",
-        json=_put_body(session, [session.device, second]),
+        json=put_body(session.workspace_id, [session.device, second]),
         headers=session.headers,
     )
     assert response.status_code == 422, response.text
@@ -372,7 +320,7 @@ async def test_a_substituted_escrow_wrap_is_refused_by_the_digest(
     device to notice.
     """
     await _rotate(client, session, [session.device])
-    body = _put_body(session, [session.device])
+    body = put_body(session.workspace_id, [session.device])
     body["escrow_wrap_b64"] = base64.b64encode(
         wrap_epoch_key_for_escrow(
             workspace_key=EPOCH_KEY,
@@ -398,7 +346,7 @@ async def test_wraps_without_a_materialised_rotate_are_refused(
     """A digest the log has not committed to is just a number the uploader chose."""
     response = await client.put(
         f"/w/{session.workspace_id}/keywraps",
-        json=_put_body(session, [session.device], include_digest=True),
+        json=put_body(session.workspace_id, [session.device], include_digest=True),
         headers=session.headers,
     )
     assert response.status_code == 409, response.text
@@ -416,7 +364,7 @@ async def test_epoch_zero_carries_its_own_digest(
     """
     response = await client.put(
         f"/w/{session.workspace_id}/keywraps",
-        json=_put_body(session, [session.device], epoch=0, include_digest=True),
+        json=put_body(session.workspace_id, [session.device], epoch=0, include_digest=True),
         headers=session.headers,
     )
     assert response.status_code == 200, response.text
@@ -434,7 +382,7 @@ async def test_an_epoch_zero_digest_that_does_not_describe_its_own_set_is_refuse
     A client that miscomputes the digest here would miscompute it in the ``rotate``
     op it signs next, where nothing can correct it.
     """
-    body = _put_body(session, [session.device], epoch=0, include_digest=True)
+    body = put_body(session.workspace_id, [session.device], epoch=0, include_digest=True)
     body["keywrap_digest_b64"] = base64.b64encode(bytes(32)).decode("ascii")
     response = await client.put(
         f"/w/{session.workspace_id}/keywraps",
@@ -450,7 +398,7 @@ async def test_a_byte_identical_replay_is_idempotent(
 ) -> None:
     """Both ceremonies retry, so a re-PUT of the same bytes is an acknowledgement."""
     await _rotate(client, session, [session.device])
-    body = _put_body(session, [session.device])
+    body = put_body(session.workspace_id, [session.device])
     first = await client.put(
         f"/w/{session.workspace_id}/keywraps", json=body, headers=session.headers
     )
@@ -479,7 +427,7 @@ async def test_wraps_require_a_live_owner_grant(client: AsyncClient, session: Se
 
     response = await client.put(
         f"/w/{session.workspace_id}/keywraps",
-        json=_put_body(session, [session.device]),
+        json=put_body(session.workspace_id, [session.device]),
         headers=stranger_headers,
     )
     assert response.status_code == 403, response.text
@@ -495,7 +443,7 @@ async def test_a_wrap_naming_an_unregistered_kex_key_is_refused(
     orphaned for a reason nothing in the log explained.
     """
     await _rotate(client, session, [session.device])
-    body = _put_body(session, [session.device])
+    body = put_body(session.workspace_id, [session.device])
     wraps = body["wraps"]
     assert isinstance(wraps, list)
     wraps[0]["kex_key_id_b64"] = base64.b64encode(bytes(8)).decode("ascii")
@@ -519,7 +467,7 @@ async def test_a_malformed_escrow_wrap_is_refused_before_any_crypto(
     client: AsyncClient, session: Session, field_name: str, value: str, code: str
 ) -> None:
     await _rotate(client, session, [session.device])
-    body = _put_body(session, [session.device])
+    body = put_body(session.workspace_id, [session.device])
     body[field_name] = value
     response = await client.put(
         f"/w/{session.workspace_id}/keywraps",
@@ -534,7 +482,7 @@ async def test_a_wrap_of_the_wrong_width_is_refused_before_any_crypto(
     client: AsyncClient, session: Session
 ) -> None:
     await _rotate(client, session, [session.device])
-    body = _put_body(session, [session.device])
+    body = put_body(session.workspace_id, [session.device])
     wraps = body["wraps"]
     assert isinstance(wraps, list)
     wraps[0]["wrap_b64"] = base64.b64encode(bytes(KEYWRAP_BYTES - 1)).decode("ascii")
@@ -562,13 +510,13 @@ async def test_a_member_fetches_its_own_wraps_across_every_epoch(
     """
     await client.put(
         f"/w/{session.workspace_id}/keywraps",
-        json=_put_body(session, [session.device], epoch=0, include_digest=True),
+        json=put_body(session.workspace_id, [session.device], epoch=0, include_digest=True),
         headers=session.headers,
     )
     await _rotate(client, session, [session.device])
     await client.put(
         f"/w/{session.workspace_id}/keywraps",
-        json=_put_body(session, [session.device]),
+        json=put_body(session.workspace_id, [session.device]),
         headers=session.headers,
     )
 
@@ -595,7 +543,7 @@ async def test_the_route_has_nowhere_to_ask_for_another_members_wraps(
     await _rotate(client, session, [session.device])
     await client.put(
         f"/w/{session.workspace_id}/keywraps",
-        json=_put_body(session, [session.device]),
+        json=put_body(session.workspace_id, [session.device]),
         headers=session.headers,
     )
 
@@ -617,7 +565,7 @@ async def test_epoch_keys_serves_the_escrow_wraps_to_a_granted_member(
     await _rotate(client, session, [session.device])
     await client.put(
         f"/w/{session.workspace_id}/keywraps",
-        json=_put_body(session, [session.device]),
+        json=put_body(session.workspace_id, [session.device]),
         headers=session.headers,
     )
 
@@ -657,6 +605,130 @@ async def test_epoch_keys_refuses_an_ungranted_member(client: AsyncClient) -> No
     )
     assert response.status_code == 403, response.text
     assert detail_of(response)["code"] == "no_live_grant"
+
+
+# ── Epoch 0 and content in the clear ─────────────────────────────────────────
+
+
+async def _post(client: AsyncClient, session: Session, *envelopes: bytes) -> Response:
+    return await client.post(
+        f"/w/{session.workspace_id}/ops",
+        json=encode_all(*envelopes),
+        headers=session.headers,
+    )
+
+
+async def _key_epoch_zero(client: AsyncClient, session: Session) -> Response:
+    return await client.put(
+        f"/w/{session.workspace_id}/keywraps",
+        json=put_body(session.workspace_id, [session.device], epoch=0, include_digest=True),
+        headers=session.headers,
+    )
+
+
+@pytest.mark.parametrize("op_class", [OP_CLASS_CONTENT, OP_CLASS_COMPACTION])
+async def test_keying_epoch_zero_over_content_is_refused(
+    client: AsyncClient, session: Session, db: AsyncSession, op_class: int
+) -> None:
+    """A key holder refuses a plaintext body at a keyed epoch, so what is already
+    there in the clear would become unreadable."""
+    posted = await _post(
+        client,
+        session,
+        session.device.next_envelope(session.workspace_id, op_class=op_class),
+    )
+    assert posted.status_code == 200, posted.text
+
+    response = await _key_epoch_zero(client, session)
+
+    assert response.status_code == 409, response.text
+    assert detail_of(response) == {"code": "epoch_zero_holds_content", "epoch": 0}
+    assert (await db.execute(select(WorkspaceEpoch))).scalars().all() == []
+    assert (await db.execute(select(KeyWrap))).scalars().all() == []
+
+
+async def test_keying_epoch_zero_over_control_ops_alone_succeeds(
+    client: AsyncClient, session: Session, db: AsyncSession
+) -> None:
+    response = await _key_epoch_zero(client, session)
+    assert response.status_code == 200, response.text
+    assert await db.get(WorkspaceEpoch, (session.workspace_id, 0)) is not None
+
+
+async def test_replaying_the_epoch_zero_wrap_set_over_content_succeeds(
+    client: AsyncClient, session: Session
+) -> None:
+    first = await _key_epoch_zero(client, session)
+    assert first.status_code == 200, first.text
+    posted = await _post(
+        client,
+        session,
+        session.device.next_envelope(session.workspace_id, suite=SUITE_AEAD_V1),
+    )
+    assert posted.status_code == 200, posted.text
+
+    replayed = await _key_epoch_zero(client, session)
+
+    assert replayed.status_code == 200, replayed.text
+    assert replayed.json() == first.json()
+
+
+@pytest.mark.parametrize("op_class", [OP_CLASS_CONTENT, OP_CLASS_COMPACTION])
+async def test_plaintext_content_after_keying_epoch_zero_is_refused(
+    client: AsyncClient, session: Session, db: AsyncSession, op_class: int
+) -> None:
+    keyed = await _key_epoch_zero(client, session)
+    assert keyed.status_code == 200, keyed.text
+    sealed = session.device.next_envelope(session.workspace_id, suite=SUITE_AEAD_V1)
+    in_the_clear = session.device.next_envelope(session.workspace_id, op_class=op_class)
+
+    refused = await _post(client, session, sealed, in_the_clear)
+
+    assert refused.status_code == 409, refused.text
+    assert detail_of(refused) == {
+        "code": "plaintext_at_encrypted_epoch",
+        "index": 1,
+        "key_epoch": 0,
+    }
+    # The batch is refused whole, and the sealed op lands on its own.
+    accepted = await _post(client, session, sealed)
+    assert accepted.status_code == 200, accepted.text
+    assert [result["duplicate"] for result in accepted.json()["results"]] == [False]
+
+
+async def test_replaying_a_stored_plaintext_op_under_a_keyed_epoch_zero_is_a_duplicate(
+    client: AsyncClient, session: Session, db: AsyncSession
+) -> None:
+    """A Workspace keyed before the refusal may hold plaintext under its epoch 0."""
+    envelope = session.device.next_envelope(session.workspace_id)
+    first = await _post(client, session, envelope)
+    assert first.status_code == 200, first.text
+    db.add(
+        WorkspaceEpoch(
+            workspace_id=session.workspace_id,
+            epoch=0,
+            keywrap_digest=bytes(32),
+            escrow_wrap=escrow_wrap_for(session.workspace_id, epoch=0),
+            rotate_seq=None,
+            created_at=datetime.now(UTC),
+        )
+    )
+    await db.commit()
+
+    replayed = await _post(client, session, envelope)
+
+    assert replayed.status_code == 200, replayed.text
+    assert [result["duplicate"] for result in replayed.json()["results"]] == [True]
+
+
+async def test_plaintext_at_epoch_zero_after_a_turn_on_is_accepted(
+    client: AsyncClient, session: Session
+) -> None:
+    """Turn-on mints epoch 1 and no epoch-0 row, so a device that has not seen
+    the rotate yet still drains."""
+    await _rotate(client, session, [session.device])
+    response = await _post(client, session, session.device.next_envelope(session.workspace_id))
+    assert response.status_code == 200, response.text
 
 
 # ── key_epoch_stale on content POSTs ──────────────────────────────────────────
@@ -775,5 +847,5 @@ async def test_the_escrow_wrap_width_is_what_the_codec_says(
     client: AsyncClient, session: Session
 ) -> None:
     """A guard against the route and the codec disagreeing about a width."""
-    assert len(_escrow_wrap_for(session)) == EPOCH_KEY_ESCROW_WRAP_BYTES
-    assert len(_wrap_for(session, session.device)) == KEYWRAP_BYTES
+    assert len(escrow_wrap_for(session.workspace_id)) == EPOCH_KEY_ESCROW_WRAP_BYTES
+    assert len(wrap_for(session.workspace_id, session.device)) == KEYWRAP_BYTES

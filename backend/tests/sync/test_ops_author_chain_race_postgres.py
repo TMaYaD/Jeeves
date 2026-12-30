@@ -1,7 +1,9 @@
 """The constraint races, staged against a real Postgres.
 
-Two of them, and both are the same shape: the handler reads, decides, and *then*
-writes, so a concurrent request can invalidate the read before the write lands.
+All one shape: the handler reads, decides, and *then* writes, so a concurrent
+request can invalidate the read before the write lands.  Two are caught by a
+constraint; the third, keying epoch 0 against a plaintext content post, has none
+and is ordered by a lock on the Workspace row.
 
 ``uq_ops_workspace_author_seq`` exists because ``POST /w/{w}/ops`` reads
 ``MAX(author_seq)`` and *then* inserts: two requests from one author can both
@@ -31,15 +33,18 @@ duplicates, so no news) is exercised at all.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Coroutine
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException
 from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -49,13 +54,14 @@ from sqlalchemy.ext.asyncio import (
 
 from app.auth.models import User
 from app.database import Base
+from app.sync import routes
 from app.sync.control_payload import GRANTER_ROOT, MEMBER_KIND_DEVICE, ROLE_OWNER
 from app.sync.ids import default_workspace_id
-from app.sync.models import Grant, Member, Op, RecoveryEscrow, Workspace
-from app.sync.routes import post_ops
-from app.sync.schemas import PostOpsRequest
+from app.sync.models import Grant, Member, Op, RecoveryEscrow, Workspace, WorkspaceEpoch
+from app.sync.routes import post_ops, put_keywraps
+from app.sync.schemas import PostOpsRequest, PutKeyWrapsRequest
 from app.sync.signal_hub import SignalHub
-from tests.sync.builders import SpecDevice, SpecRoot, encode, escrow_blob
+from tests.sync.builders import SpecDevice, SpecRoot, encode, escrow_blob, put_body
 
 asyncpg = pytest.importorskip("asyncpg")
 
@@ -462,3 +468,165 @@ async def test_a_truly_concurrent_second_genesis_is_a_409_not_a_500(
         workspaces = (await reader.execute(select(Workspace))).scalars().all()
     assert [op.envelope for op in stored] == [winner]
     assert [row.workspace_id for row in workspaces] == [workspace_id]
+
+
+# ── Keying epoch 0 against a plaintext content post ──────────────────────────
+
+
+def _hold_commit(session: AsyncSession) -> tuple[asyncio.Event, asyncio.Event]:
+    """Stop [session] just before it commits, with every lock it took still held.
+
+    Returns ``(reached, release)``.
+    """
+    reached, release = asyncio.Event(), asyncio.Event()
+    commit = session.commit
+
+    async def held() -> None:
+        reached.set()
+        await release.wait()
+        await commit()
+
+    session.commit = held  # type: ignore[method-assign]
+    return reached, release
+
+
+async def _wait_until_blocked(engine: AsyncEngine, task: asyncio.Task[Any]) -> None:
+    """Return once some backend of the scratch database is waiting on a lock."""
+    async with asyncio.timeout(10):
+        while True:
+            # A fresh transaction each time: the statistics view is a snapshot.
+            async with engine.connect() as observer:
+                waiting = await observer.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity "
+                        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                    )
+                )
+            if waiting:
+                return
+            assert not task.done(), "the second request did not wait for the first"
+            await asyncio.sleep(0.01)
+
+
+async def _first_holds_while_second_waits(
+    engine: AsyncEngine,
+    first_session: AsyncSession,
+    first: Coroutine[Any, Any, Any],
+    second: Coroutine[Any, Any, Any],
+) -> tuple[Any, Any]:
+    """Run [second] into [first]'s locks, then let [first] commit."""
+    reached, release = _hold_commit(first_session)
+    first_task = asyncio.create_task(first)
+    async with asyncio.timeout(10):
+        await reached.wait()
+    second_task = asyncio.create_task(second)
+    await _wait_until_blocked(engine, second_task)
+    release.set()
+    first_result, second_result = await asyncio.gather(
+        first_task, second_task, return_exceptions=True
+    )
+    return first_result, second_result
+
+
+def _epoch_zero_upload(workspace_id: uuid.UUID, device: SpecDevice) -> PutKeyWrapsRequest:
+    return PutKeyWrapsRequest.model_validate(
+        put_body(workspace_id, [device], epoch=0, include_digest=True)
+    )
+
+
+def _refusal_code(outcome: object) -> str:
+    assert isinstance(outcome, HTTPException), outcome
+    assert outcome.status_code == 409
+    detail: Any = outcome.detail
+    return str(detail["code"])
+
+
+async def _stored(sessions: async_sessionmaker[AsyncSession]) -> tuple[int, int]:
+    """``(ops, epoch rows)`` as committed."""
+    async with sessions() as reader:
+        ops = (await reader.execute(select(Op))).scalars().all()
+        epochs = (await reader.execute(select(WorkspaceEpoch))).scalars().all()
+    return len(ops), len(epochs)
+
+
+async def test_a_post_that_commits_first_keeps_epoch_zero_unkeyed(
+    race_engine: AsyncEngine, enrolled: tuple[User, Member, SpecDevice]
+) -> None:
+    user, member, device = enrolled
+    workspace_id = default_workspace_id(user.id)
+    body = PostOpsRequest(ops=[encode(device.next_envelope(workspace_id))])
+    sessions = async_sessionmaker(race_engine, expire_on_commit=False)
+
+    async with sessions() as posting, sessions() as keying:
+        posted, keyed = await _first_holds_while_second_waits(
+            race_engine,
+            posting,
+            post_ops(workspace_id, body, posting, member, SignalHub()),
+            put_keywraps(workspace_id, _epoch_zero_upload(workspace_id, device), keying, member),
+        )
+
+    assert [result.duplicate for result in posted.results] == [False]
+    assert _refusal_code(keyed) == "epoch_zero_holds_content"
+    assert await _stored(sessions) == (1, 0)
+
+
+async def test_an_upload_that_commits_first_refuses_the_plaintext_post(
+    race_engine: AsyncEngine, enrolled: tuple[User, Member, SpecDevice]
+) -> None:
+    user, member, device = enrolled
+    workspace_id = default_workspace_id(user.id)
+    body = PostOpsRequest(ops=[encode(device.next_envelope(workspace_id))])
+    sessions = async_sessionmaker(race_engine, expire_on_commit=False)
+
+    async with sessions() as posting, sessions() as keying:
+        keyed, posted = await _first_holds_while_second_waits(
+            race_engine,
+            keying,
+            put_keywraps(workspace_id, _epoch_zero_upload(workspace_id, device), keying, member),
+            post_ops(workspace_id, body, posting, member, SignalHub()),
+        )
+
+    assert [wrap.epoch for wrap in keyed.wraps] == [0]
+    assert _refusal_code(posted) == "plaintext_at_encrypted_epoch"
+    assert await _stored(sessions) == (0, 1)
+
+
+async def test_the_raced_retry_checks_the_key_again(
+    race_engine: AsyncEngine,
+    enrolled: tuple[User, Member, SpecDevice],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rollback before the retry drops the lock, so an upload can land there."""
+    user, member, device = enrolled
+    workspace_id = default_workspace_id(user.id)
+    body = PostOpsRequest(ops=[encode(device.next_envelope(workspace_id))])
+    sessions = async_sessionmaker(race_engine, expire_on_commit=False)
+
+    append_batch = routes._append_batch
+    appends = 0
+
+    async def lose_the_first_append(*args: Any) -> Any:
+        nonlocal appends
+        appends += 1
+        if appends == 1:
+            raise IntegrityError("INSERT INTO ops", None, Exception("raced"))
+        return await append_batch(*args)
+
+    monkeypatch.setattr(routes, "_append_batch", lose_the_first_append)
+
+    async with sessions() as posting, sessions() as keying:
+        rollback = posting.rollback
+
+        async def roll_back_then_key() -> None:
+            await rollback()
+            async with asyncio.timeout(10):
+                await put_keywraps(
+                    workspace_id, _epoch_zero_upload(workspace_id, device), keying, member
+                )
+
+        monkeypatch.setattr(posting, "rollback", roll_back_then_key)
+        with pytest.raises(HTTPException) as refusal:
+            await post_ops(workspace_id, body, posting, member, SignalHub())
+
+    assert _refusal_code(refusal.value) == "plaintext_at_encrypted_epoch"
+    assert await _stored(sessions) == (0, 1)

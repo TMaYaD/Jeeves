@@ -130,7 +130,9 @@ from app.sync.envelope import (
     OP_CLASS_COMPACTION,
     OP_CLASS_CONTROL,
     OP_CLASS_PRUNE,
+    PLAINTEXT_REFUSED_AT_KEYED_EPOCH_OP_CLASSES,
     SIGN_PUBLIC_KEY_BYTES,
+    SUITE_PLAINTEXT_V1,
     EnvelopeError,
     EnvelopeTooShortError,
     OpHeader,
@@ -859,6 +861,7 @@ async def post_ops(
     admissions = await _verify_and_authorize(db, workspace_id, current_member, parsed)
 
     try:
+        await _refuse_plaintext_at_encrypted_epoch(db, workspace_id, parsed)
         results = await _append_batch(db, workspace_id, parsed)
     except IntegrityError:
         # The author-chain constraint fired: another request for the same author
@@ -869,6 +872,8 @@ async def post_ops(
         # gap gets.  Never a 500: the client's move is to re-pull either way.
         await db.rollback()
         try:
+            # Again: the rollback dropped the row lock the first check took.
+            await _refuse_plaintext_at_encrypted_epoch(db, workspace_id, parsed)
             results = await _append_batch(db, workspace_id, parsed)
         except IntegrityError as exc:
             await db.rollback()
@@ -1359,6 +1364,77 @@ async def _materialise_prunes(
             raise _unprocessable("prune_target_already_compacted", index=admission.index)
 
 
+async def _lock_workspace(db: AsyncSession, workspace_id: uuid.UUID, *, shared: bool) -> None:
+    """Lock the Workspace's row until this transaction ends.
+
+    What orders the first keying against a plaintext content post: each reads what
+    the other writes, so without a lock both could pass their check and commit.
+    Posts share the lock and do not block each other; only the first keying takes it
+    alone.  Under READ COMMITTED every statement after the wait sees what the holder
+    committed.  SQLite ignores the clause and serialises writers itself.
+    """
+    await db.execute(
+        select(Workspace.workspace_id)
+        .where(Workspace.workspace_id == workspace_id)
+        .with_for_update(read=shared)
+    )
+
+
+async def _refuse_plaintext_at_encrypted_epoch(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    parsed: list[tuple[bytes, OpHeader]],
+) -> None:
+    """Refuse content in the clear once epoch 0 is keyed: no key holder would take it.
+
+    An op the log already holds passes, because it asserts nothing new: a Workspace
+    keyed before this rule may hold plaintext under its epoch 0, and replaying it
+    must still be acknowledged.
+    """
+    in_the_clear = [
+        (index, header)
+        for index, (_, header) in enumerate(parsed)
+        if header.suite == SUITE_PLAINTEXT_V1
+        and header.key_epoch == 0
+        and header.op_class in PLAINTEXT_REFUSED_AT_KEYED_EPOCH_OP_CLASSES
+    ]
+    if not in_the_clear:
+        return
+    await _lock_workspace(db, workspace_id, shared=True)
+    if await db.get(WorkspaceEpoch, (workspace_id, 0)) is None:
+        return
+    stored = set(
+        (
+            await db.execute(
+                select(Op.author_member_id, Op.op_id).where(
+                    Op.workspace_id == workspace_id,
+                    Op.op_id.in_({header.op_id for _, header in in_the_clear}),
+                )
+            )
+        )
+        .tuples()
+        .all()
+    )
+    for index, header in in_the_clear:
+        if (header.author_member_id, header.op_id) not in stored:
+            raise _conflict("plaintext_at_encrypted_epoch", index=index, key_epoch=header.key_epoch)
+
+
+async def _holds_content_at_epoch_zero(db: AsyncSession, workspace_id: uuid.UUID) -> bool:
+    """Compacted rows count too: the history view still serves them."""
+    return (
+        await db.execute(
+            select(Op.seq)
+            .where(
+                Op.workspace_id == workspace_id,
+                Op.key_epoch == 0,
+                Op.op_class.in_(PLAINTEXT_REFUSED_AT_KEYED_EPOCH_OP_CLASSES),
+            )
+            .limit(1)
+        )
+    ).first() is not None
+
+
 async def _current_key_epoch(db: AsyncSession, workspace_id: uuid.UUID) -> int | None:
     """``MAX(workspace_epochs.epoch)``, or None while the Workspace is unkeyed.
 
@@ -1393,6 +1469,8 @@ def _require_fresh_key_epoch(header: OpHeader, current_epoch: int | None, index:
 
     An unkeyed Workspace refuses nothing here.  There is no epoch to be stale
     against, and content at epoch 0 is exactly what a pre-turn-on Workspace writes.
+    The *suite* a keyed epoch 0 admits is a separate rule, read under the lock by
+    :func:`_refuse_plaintext_at_encrypted_epoch`.
     """
     if current_epoch is None:
         return
@@ -1995,6 +2073,12 @@ async def put_keywraps(
     Workspace keyed at genesis; a Workspace that predates encryption never mints an
     epoch 0 row, and turn-on gives it ``K_{w,1}`` instead.
 
+    **Epoch 0 is keyed only while the Workspace holds no content there.**  Once it
+    is, a key holder refuses a plaintext body at that epoch, so content already in
+    the log would become unreadable: the upload is refused with
+    ``epoch_zero_holds_content``.  The Workspace row is locked before the epoch is
+    read, so this upload and a plaintext content post cannot both succeed.
+
     **Replay is idempotent, and only byte-identical replay.**  The enrolment and
     rotation ceremonies both retry, and a re-PUT of the same bytes must be an
     acknowledgement rather than a conflict.  A *different* set for an epoch already
@@ -2048,6 +2132,8 @@ async def put_keywraps(
 
     computed = keywrap_digest(epoch=body.epoch, member_wraps=entries, escrow_wrap=escrow_wrap)
 
+    if body.epoch == 0:
+        await _lock_workspace(db, workspace_id, shared=False)
     stored_epoch = await db.get(WorkspaceEpoch, (workspace_id, body.epoch))
     if body.epoch == 0:
         if stored_epoch is None:
@@ -2064,6 +2150,8 @@ async def put_keywraps(
                 # because a client that miscomputes the digest here would also
                 # miscompute it in the ``rotate`` op it signs next.
                 raise _unprocessable("keywrap_digest_mismatch", epoch=body.epoch)
+            if await _holds_content_at_epoch_zero(db, workspace_id):
+                raise _conflict("epoch_zero_holds_content", epoch=body.epoch)
             db.add(
                 WorkspaceEpoch(
                     workspace_id=workspace_id,
