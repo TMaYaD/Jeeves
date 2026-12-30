@@ -11,20 +11,35 @@ Where this file and the canvas source differ, this file wins. Where this file an
 
 ## Who builds what
 
+In build order; what each one waits for is in the issue.
+
 | Sections | Slice | Issue |
 |---|---|---|
-| T1–T3 | A single Projects tab | [#1333](https://github.com/TMaYaD/Jeeves/issues/1333) |
-| P1–P5, C1–C7 | The Project, its page, and putting Outcomes in it | [#1761](https://github.com/TMaYaD/Jeeves/issues/1761) |
-| P2, N1–N7, O2 | What starts after what | [#1334](https://github.com/TMaYaD/Jeeves/issues/1334) |
-| M1–M5 | Blocked Outcomes off Next; the whole Project in Someday/Maybe | [#1335](https://github.com/TMaYaD/Jeeves/issues/1335) |
-| E1–E5 | Done, Trash and Restore | [#1341](https://github.com/TMaYaD/Jeeves/issues/1341) |
-| O1–O6 | The Outcome's screen, and "Add next step" | [#1339](https://github.com/TMaYaD/Jeeves/issues/1339) |
-| F1–F4 | "What is next?" in Focus Mode | [#1338](https://github.com/TMaYaD/Jeeves/issues/1338) |
-| D1–D5 | The day | [#1336](https://github.com/TMaYaD/Jeeves/issues/1336) |
-| L1–L3 | Lists grouped by Project | [#1342](https://github.com/TMaYaD/Jeeves/issues/1342) |
-| L4 | An icon on every Outcome row | none yet |
-| S1–S3 | Projects in Search | none yet |
-| W1–W4 | The wide layout and its drawing | none yet |
+| Rules that apply everywhere | Say what a Project is in the docs, and which words we no longer use | [#1332](https://github.com/TMaYaD/Jeeves/issues/1332) |
+| P1, P4, P5 (Rename), C1–C4, O1 (the Project line) | Put an Outcome in a Project, and see the Project on its own page | [#1761](https://github.com/TMaYaD/Jeeves/issues/1761) |
+| T1–T3 | See all my Projects on one Projects tab | [#1333](https://github.com/TMaYaD/Jeeves/issues/1333) |
+| C6, C7, P5 (Add Outcomes) | Put several Outcomes in a Project at once | [#1775](https://github.com/TMaYaD/Jeeves/issues/1775) |
+| M1–M5, C5, L3 (Someday/Maybe), T2 (its heading), P5 (Move to Someday/Maybe) | Put a whole Project in Someday/Maybe | [#1776](https://github.com/TMaYaD/Jeeves/issues/1776) |
+| E3–E5, L3 (Done and Trash), P5 (Mark as done, Trash) | Mark a Project as done, trash it, or bring it back | [#1341](https://github.com/TMaYaD/Jeeves/issues/1341) |
+| M1–M4, L3 (its Sublist, which no screen here shows) | Choose the Sublist for a Project in Someday/Maybe | [#1777](https://github.com/TMaYaD/Jeeves/issues/1777) |
+| N1–N7, O2, P1 (Later), P5 (What needs what), P2 (what a screen reader hears) | Say what starts after what in a Project | [#1334](https://github.com/TMaYaD/Jeeves/issues/1334) |
+| Rules that apply everywhere, P1 (Later), L1 (a blocked row) | Keep an Outcome off Next until what it starts after is done | [#1335](https://github.com/TMaYaD/Jeeves/issues/1335) |
+| O3, P5 (Add next step), T3 | Add a next step to an Outcome | [#1339](https://github.com/TMaYaD/Jeeves/issues/1339) |
+| E1, E2, T2 (Is it done?) | Be asked whether a Project is done when its last Outcome is | [#1778](https://github.com/TMaYaD/Jeeves/issues/1778) |
+| P2, P3, P4 | See what starts after what as lines on the Project page | [#1779](https://github.com/TMaYaD/Jeeves/issues/1779) |
+| L1, L2 | Keep the Outcomes of a Project together in lists | [#1342](https://github.com/TMaYaD/Jeeves/issues/1342) |
+| L4, Marks | See at a glance which Outcomes can start, on every list | [#1780](https://github.com/TMaYaD/Jeeves/issues/1780) |
+| S1–S3 | Find a Project in Search | [#1781](https://github.com/TMaYaD/Jeeves/issues/1781) |
+| D1–D3 | Plan an Outcome together with the one it starts after | [#1336](https://github.com/TMaYaD/Jeeves/issues/1336) |
+| D4 | See on Now and in Focus Mode what has to finish first | [#1782](https://github.com/TMaYaD/Jeeves/issues/1782) |
+| D5 | Answer once at Evening Shutdown for Outcomes that follow each other | [#1783](https://github.com/TMaYaD/Jeeves/issues/1783) |
+| O1 (the Plan goes) | Turn an Outcome with several Actions into a Project | [#1337](https://github.com/TMaYaD/Jeeves/issues/1337) |
+| O4–O6 | Keep one next action on an Outcome, and see how each one ended | [#1784](https://github.com/TMaYaD/Jeeves/issues/1784) |
+| F1–F4 | Say what is next after working on an Outcome | [#1338](https://github.com/TMaYaD/Jeeves/issues/1338) |
+| W1 (list and Project), W4 | See my Projects and the open one side by side | [#1786](https://github.com/TMaYaD/Jeeves/issues/1786) |
+| W1 (the drawing), W2, W3 | Draw what starts after what, and change it by dragging | [#1787](https://github.com/TMaYaD/Jeeves/issues/1787) |
+
+Part of the same work, with no section here: [#1189](https://github.com/TMaYaD/Jeeves/issues/1189) (Folder names in the code), [#1785](https://github.com/TMaYaD/Jeeves/issues/1785) (removing what is left of Actions) and [#1788](https://github.com/TMaYaD/Jeeves/issues/1788) (the stored Folder type). In no issue: an Outcome beside its list (`Wide-Outcome`), which concerns every list and not only Projects.
 
 ## Rules that apply everywhere
 
