@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -354,5 +355,51 @@ void main() {
     await Future.wait([reset, started]);
 
     expect(alerts.heldSprintEndTime, closeToTime(expected));
+  });
+
+  /// Runs [end] with the cancel held back while a peer's newer Sprint arrives,
+  /// and checks that only the Sprint the user ended gets the end.
+  Future<void> expectOnlyTheEndedSprintClosed(
+      Future<void> Function(SprintTimerNotifier) end) async {
+    await record(startedMinutesAgo: 5);
+    final mine = (await db.sprintDao.getAllRecords()).single;
+    final gate = alerts.cancelGate = Completer<void>();
+    final sprintTimer = timer();
+    // Lets the timer read the record, so there is a Sprint to end.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    final ended = end(sprintTimer);
+    await alerts.cancelEntered.future;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    // A row as sync projects it: it leaves the earlier Sprint open.
+    await db.into(db.sprints).insert(SprintsCompanion.insert(
+          id: 'peer',
+          userId: _userId,
+          actionId: Value(mine.actionId),
+          startedAt: DateTime.now().toUtc().toIso8601String(),
+          plannedDurationMinutes: 20,
+        ));
+    gate.complete();
+    await ended;
+
+    final sprints = await db.sprintDao.getAllRecords();
+    final closed = sprints.singleWhere((sprint) => sprint.id == mine.id);
+    final peer = sprints.singleWhere((sprint) => sprint.id == 'peer');
+    expect(closed.storedEndedAtUtc, isNotNull);
+    expect(closed.storedEndedAtUtc!.isBefore(peer.startedAtUtc), isTrue);
+    expect(peer.storedEndedAtUtc, isNull);
+    // The peer's Sprint is what runs now, so there is no Break to remind of.
+    expect(alerts.breakEndTimes, isEmpty);
+  }
+
+  test('a Complete leaves a peer Sprint that arrives during it running',
+      () async {
+    await expectOnlyTheEndedSprintClosed(
+        (sprintTimer) => sprintTimer.completeSprint());
+  });
+
+  test('a Stop leaves a peer Sprint that arrives during it running', () async {
+    await expectOnlyTheEndedSprintClosed(
+        (sprintTimer) => sprintTimer.stopSprint());
   });
 }

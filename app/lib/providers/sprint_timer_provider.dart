@@ -473,15 +473,8 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
     try {
       _stopTicker();
       HapticFeedback.mediumImpact();
-      final endedAt = DateTime.now();
-      await _cancelSprintNotifications();
-      // Remember which Sprint we stop before reloading: a peer's Sprint may be
-      // projected in between and must not be the one suppressed.
-      final stoppedSprintId = _runningSprintId();
-      await db.sprintDao.endRunningSprint(
-        userId: ref.read(currentUserIdProvider),
-        now: endedAt,
-      );
+      final stoppedSprintId =
+          await _cancelAndEndRunningSprint(db, endedAt: DateTime.now());
       await _reload();
       // The TimeLog stays open until the caller closes it; until then the
       // Sprint just stopped must not read as a Break.
@@ -571,11 +564,19 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
   // Private helpers
   // ---------------------------------------------------------------------------
 
-  /// Id of the user's running Sprint (latest, no stored end), or null.
-  String? _runningSprintId() {
-    if (_sprints.isEmpty) return null;
-    final latest = _sprints.last;
-    return latest.storedEndedAtUtc == null ? latest.id : null;
+  /// Cancels the reminders and records the running Sprint's end. Returns the
+  /// id of that Sprint, or null when none runs.
+  ///
+  /// The Sprint and its end are both settled before the cancel: a peer's newer
+  /// Sprint projected in while it runs would otherwise be the one ended, at an
+  /// instant before it started.
+  Future<String?> _cancelAndEndRunningSprint(GtdDatabase db,
+      {required DateTime endedAt}) async {
+    final sprintId = await db.sprintDao
+        .runningSprintId(userId: ref.read(currentUserIdProvider));
+    await _cancelSprintNotifications();
+    if (sprintId != null) await db.sprintDao.endSprint(sprintId, now: endedAt);
+    return sprintId;
   }
 
   Future<void> _startRecordedSprint(GtdDatabase db, Todo task) async {
@@ -619,11 +620,7 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
       _stopTicker();
       haptic();
       final endedAt = DateTime.now();
-      await _cancelSprintNotifications();
-      await db.sprintDao.endRunningSprint(
-        userId: ref.read(currentUserIdProvider),
-        now: endedAt,
-      );
+      await _cancelAndEndRunningSprint(db, endedAt: endedAt);
       await _reload();
       // The Break that follows may be the long one, and its length is the
       // one the countdown runs on — the reload has already derived it.
@@ -632,10 +629,13 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
       // buttons locked. A Break skipped or stopped in that window cancels
       // the generation, so the schedule either never starts or takes itself
       // back.
-      unawaited(_scheduleBreakEnd(
-        endedAt.add(Duration(minutes: state.currentBreakDurationMinutes)),
-        state.currentBreakDurationMinutes,
-      ));
+      // A peer's Sprint that arrived meanwhile runs on: there is no Break.
+      if (!state.isFocus) {
+        unawaited(_scheduleBreakEnd(
+          endedAt.add(Duration(minutes: state.currentBreakDurationMinutes)),
+          state.currentBreakDurationMinutes,
+        ));
+      }
     } finally {
       if (state.isProcessing) state = state.copyWith(isProcessing: false);
     }

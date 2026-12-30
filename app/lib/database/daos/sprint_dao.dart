@@ -188,6 +188,27 @@ class SprintDao extends DatabaseAccessor<GtdDatabase> with _$SprintDaoMixin {
         .capturing(() => closeRunningSprintOn(attachedDatabase, ts, userId: userId));
   }
 
+  /// Id of the user's running Sprint — the latest, when it has no stored end —
+  /// or null.
+  Future<String?> runningSprintId({required String userId}) =>
+      _runningSprintIdOn(attachedDatabase, userId);
+
+  /// Ends the Sprint [sprintId] at [now], when it has no stored end; otherwise
+  /// writes and captures nothing.
+  ///
+  /// For a caller that chose the Sprint before it could end it: a later Sprint
+  /// that has arrived since is left running.
+  Future<void> endSprint(String sprintId, {required DateTime now}) {
+    return attachedDatabase.capturing(() async {
+      final open = await (select(sprints)
+            ..where((s) => s.id.equals(sprintId) & s.endedAt.isNull()))
+          .getSingleOrNull();
+      if (open != null) {
+        await _endSprintById(attachedDatabase, now, sprintId);
+      }
+    });
+  }
+
   /// Ends the running Sprint — the user's latest, when it has no stored end — at
   /// [ts], inside the caller's capturing transaction.
   ///
@@ -201,6 +222,12 @@ class SprintDao extends DatabaseAccessor<GtdDatabase> with _$SprintDaoMixin {
     DateTime ts, {
     required String userId,
   }) async {
+    final sprintId = await _runningSprintIdOn(db, userId);
+    if (sprintId != null) await _endSprintById(db, ts, sprintId);
+  }
+
+  static Future<String?> _runningSprintIdOn(
+      GtdDatabase db, String userId) async {
     final latest = await (db.select(db.sprints)
           ..where((s) => s.userId.equals(userId))
           ..orderBy([
@@ -209,8 +236,7 @@ class SprintDao extends DatabaseAccessor<GtdDatabase> with _$SprintDaoMixin {
           ])
           ..limit(1))
         .getSingleOrNull();
-    if (latest == null || latest.endedAt != null) return;
-    await _endSprintById(db, ts, latest.id);
+    return latest == null || latest.endedAt != null ? null : latest.id;
   }
 
   static Future<void> _endSprintById(
