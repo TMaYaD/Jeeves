@@ -1069,7 +1069,7 @@ jobs:
         run: sudo apt-get install -y xdg-desktop-portal xdg-desktop-portal-gtk xdotool imagemagick
 
       - name: Keep a vault folder from the app
-        run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh vault app/build/linux/x64/release/bundle/jeeves
+        run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh vault "$JOURNEY_APP"
 
       - name: Keep the pictures of the folder dialog
         if: failure()
