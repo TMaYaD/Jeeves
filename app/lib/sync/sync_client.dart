@@ -5030,11 +5030,11 @@ class SyncClient {
   /// under the true reason; this row is then stamped released, so the scan does
   /// not examine it again.
   ///
-  /// The row is released only when the op is **in**, or when a refusal for
-  /// these bytes stands behind it ([_opIsAppliedOrRefused]). A row released
-  /// while its op is unapplied and unrefused is a refusal that disappeared: the
-  /// op would be applied to nothing and refused by no record, and the User
-  /// would have nothing to answer.
+  /// A row leaves this scan when the op is **in**, when another refusal for
+  /// these bytes stands for it, or when the op can **never** be applied
+  /// ([_reReceiveIsFinal]). A row released while its op could still apply,
+  /// with nothing refusing it, is a refusal that disappeared: the User would
+  /// have nothing to answer.
   ///
   /// A **control** op re-admitted here carries two follow-ons the content path
   /// gets for free and the control path does not: its authority can change the
@@ -5065,12 +5065,7 @@ class SyncClient {
         continue;
       }
       affected.addAll(await _receive(PulledOp(seq: seq, envelope: row.envelope)));
-      // The row is released only when the op is in, or when a refusal for these
-      // bytes stands behind it. A row that leaves this scan with the op
-      // unapplied and nothing refusing it is an op nobody can see: the refusal
-      // the User would answer is gone, and no other row says the op was
-      // refused.
-      if (!await _opIsAppliedOrRefused(seq, row)) continue;
+      if (!await _reReceiveIsFinal(seq, row)) continue;
       // A control op admitted late does two things the content path gets for
       // free and the control path does not. Both run **before** the row is
       // stamped released: the unreleased row is the durable record that they
@@ -5095,15 +5090,20 @@ class SyncClient {
     return affected;
   }
 
-  /// Whether [row]'s op is applied, or a refusal for the same bytes at the same
-  /// position stands behind it.
+  /// Whether nothing is left for [row] to wait for: its op is applied, another
+  /// refusal for the same bytes stands behind it, or it can never be applied.
   ///
-  /// The registration scan releases a row when the op is in, or when the refusal
-  /// that replaced it stands. The one case where neither holds is an op that was
-  /// logged, refused, and had the refusal row lost to a storage fault: the slot
-  /// carries the verdict, no row says so, and releasing the row would leave the
-  /// op applied to nothing and refused by no record.
-  Future<bool> _opIsAppliedOrRefused(int seq, QuarantineRow row) async {
+  /// It can never be applied when the log holds other bytes at its transport
+  /// `seq` or at its author's chain position, or a verified prune has attested
+  /// these bytes at that position. The log is never overwritten and an
+  /// attestation is never edited, so all three are permanent. Nothing more is
+  /// filed: the slot-collision alarm is the record of a taken slot, and a
+  /// pruned op's content arrives with the compaction.
+  ///
+  /// Otherwise the row stays. The case this guards is an op that was logged,
+  /// refused, and had the replacement refusal row lost to a storage fault: its
+  /// own bytes are in the log, unapplied, and this row is the only record.
+  Future<bool> _reReceiveIsFinal(int seq, QuarantineRow row) async {
     final slot = await _opLogRowAt(seq);
     if (slot != null &&
         sameBytes(slot.envelope, row.envelope) &&
@@ -5118,7 +5118,32 @@ class SyncClient {
       if (other.id == row.id) continue;
       if (sameBytes(other.envelope, row.envelope)) return true;
     }
-    return false;
+
+    final authorMemberId = row.authorMemberId;
+    final authorSeq = row.authorSeq;
+    if (authorMemberId != null && authorSeq != null) {
+      final position = await (_db.select(_db.opLog)
+            ..where((r) =>
+                r.workspaceId.equals(workspaceId) &
+                r.authorMemberId.equals(authorMemberId) &
+                r.authorSeq.equals(authorSeq)))
+          .getSingleOrNull();
+      // The op's own bytes in the log decide it, whatever holds `seq`: the
+      // same change served twice is logged once.
+      if (position != null) {
+        return !sameBytes(position.envelope, row.envelope) ||
+            position.appliedAt != null;
+      }
+    }
+    if (slot != null && !sameBytes(slot.envelope, row.envelope)) return true;
+    if (authorMemberId == null || authorSeq == null) return false;
+
+    final attestations =
+        await prunedAttestations(authorMemberId: authorMemberId);
+    final hash = envelopeHash(row.envelope);
+    return attestations.any((attestation) =>
+        attestation.authorSeq == authorSeq &&
+        sameBytes(attestation.envelopeHash, hash));
   }
 
   /// Re-receive the control ops refused because their predecessor was not applied.
