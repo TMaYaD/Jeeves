@@ -1,7 +1,8 @@
 /// Where a computer shows the running Sprint (issue #1487): the Mac's menu
 /// bar and the Windows taskbar and tray, through each runner's own channel
 /// (`macos/Runner/SprintStatusItem.swift`,
-/// `windows/runner/sprint_indicator.cpp`).
+/// `windows/runner/sprint_indicator.cpp`), and a Linux desktop's tray
+/// (`linux_sprint_indicator_io.dart`).
 library;
 
 import 'package:flutter/foundation.dart'

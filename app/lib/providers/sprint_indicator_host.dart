@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../router.dart';
+import '../services/linux_sprint_indicator.dart';
 import '../services/platform_features.dart';
 import '../services/sprint_indicator.dart';
 import '../services/sprint_indicator_icon.dart';
@@ -19,8 +20,10 @@ const _focusModeRoute = '/focus/active';
 
 /// Where the indicator is shown, or null where there is none.
 final sprintIndicatorSurfaceProvider = Provider<SprintIndicatorSurface?>((ref) {
-  if (!sprintIndicatorSupported || linuxDesktopNotifications) return null;
-  return RunnerSprintIndicatorSurface();
+  if (!sprintIndicatorSupported) return null;
+  return linuxDesktopNotifications
+      ? LinuxSprintIndicatorSurface()
+      : RunnerSprintIndicatorSurface();
 });
 
 /// The record is the source, not the Focus screen: after a restart, or for a
