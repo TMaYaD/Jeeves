@@ -3567,6 +3567,41 @@ void main() {
       expect((await a.client.health()).clean, isFalse);
     });
 
+    test(
+        'a contesting change is refused when the accepted one could not be logged',
+        () async {
+      await withholdTheMiddleChange();
+      final contesting = await contestingTheHeldChange();
+      final held = (await a.client.quarantined()).single;
+
+      // The accepted change's transport slot is already spent, so its release
+      // cannot write it to the log.
+      final occupying = (await a.loggedOps())
+          .singleWhere((row) => row.authorSeq == firstPeerContentAuthorSeq);
+      await (a.database.update(a.database.opLog)
+            ..where((row) => row.seq.equals(occupying.seq)))
+          .write(OpLogCompanion(seq: Value(held.seq!)));
+      await answerTheGap();
+
+      workspace.server.injectUnchecked(workspace.workspaceId, contesting);
+      await a.sync();
+
+      expect(
+        (await a.loggedOps())
+            .where((row) => row.authorSeq == firstPeerContentAuthorSeq + 2),
+        isEmpty,
+      );
+      expect(await _doc(a, workspace), {'step': 'one'});
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, contesting));
+      expect(row.releasedAt, isNull);
+      expect(row.resolution, isNull);
+      final fork =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!;
+      expect(fork.resolvedAt, isNull);
+      expect(fork.quarantineOpRowId, row.id);
+    });
+
     test('a fork the User refused for good does not choose the next gap',
         () async {
       final first = await _op(workspace, peer, 'one');

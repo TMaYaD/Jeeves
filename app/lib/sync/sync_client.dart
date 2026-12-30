@@ -6117,8 +6117,8 @@ class SyncClient {
   /// Whether [envelope] is a second, different signed change for a position
   /// where this device already accepted one.
   ///
-  /// The accepted change is the one the log holds there. Before the log holds
-  /// it, it is the still held change an accepted hole was recorded from.
+  /// The accepted change is the one the log holds there. When the log holds
+  /// none, it is the change the accepted hole just below was recorded from.
   Future<bool> _contestsAcceptedChange({
     required String authorMemberId,
     required int authorSeq,
@@ -6135,17 +6135,10 @@ class SyncClient {
       final defining = await (_db.select(_db.quarantinedOps)
             ..where((row) => row.id.equals(hole.definingQuarantineOpRowId)))
           .getSingleOrNull();
-      if (defining == null) return false;
-      if (defining.releasedAt == null) {
-        accepted = defining.envelope;
-      } else {
-        // Released since the log was read, which outside a transaction is
-        // possible. The release logs the change no later than it marks the
-        // row, so asking the log again finds it.
-        accepted =
-            (await _storedAtAuthorSeq(authorMemberId, authorSeq))?.envelope;
-        if (accepted == null) return false;
-      }
+      // Released or not: a release leaves the change out of the log when its
+      // transport slot was already taken, and it is still the accepted one.
+      accepted = defining?.envelope;
+      if (accepted == null) return false;
     }
     if (sameBytes(accepted, envelope)) return false;
     return _isSignedChangeAt(
