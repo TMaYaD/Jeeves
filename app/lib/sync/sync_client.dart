@@ -3755,15 +3755,17 @@ class SyncClient {
   /// User can still answer for it.
   ///
   /// Where the log holds other bytes at the row's position, the author signed
-  /// two changes for it, and `author_chain_fork` names the one left out.
+  /// two changes for it, and `author_chain_fork` names the one left out. Where
+  /// it holds none and a prune attested other bytes there,
+  /// `prune_attestation_divergence` names it.
   ///
   /// Not part of [_releaseChainSuccessors]: a scan can run while a prune is
   /// still being judged ([_provisionalPrune]), which raises the effective head
   /// and can yet be refused. The pull tail judges none.
   Future<void> _closeUnreleasableReplays(String authorMemberId) async {
     // One transaction over the head, the rows and the writes: a decision
-    // commits its hole and its marker together, so its row is above the head
-    // read here.
+    // commits its hole and its marker together, so the head read here counts
+    // that hole. Attested positions can carry it over the row at once.
     await _db.transaction(() async {
       final head = await effectiveChainHeadSeq(authorMemberId);
       final rows = await (_db.select(_db.quarantinedOps)
@@ -3786,10 +3788,27 @@ class SyncClient {
         ));
       }
       if (releasedAny) await _settleAuthorAlarms(authorMemberId, _now());
-      // After the settlement, which would otherwise close this alarm at once.
+      // After the settlement, which would otherwise close a fork at once.
       for (final row in rows) {
         final stored = await _storedAtAuthorSeq(authorMemberId, row.authorSeq!);
-        if (stored == null || sameBytes(stored.envelope, row.envelope)) continue;
+        if (stored == null) {
+          final attested = (await _attestedPositions(
+            authorMemberId,
+            head: await _chainHead(authorMemberId),
+          )).attested[row.authorSeq];
+          if (attested != null &&
+              !sameBytes(attested, envelopeHash(row.envelope))) {
+            await _raiseAlarm(
+              IntegrityAlarmKind.pruneAttestationDivergence,
+              authorMemberId: authorMemberId,
+              detail: 'the held change at author_seq ${row.authorSeq} is not '
+                  'the one a verified prune attested there',
+              quarantineOpRowId: row.id,
+            );
+          }
+          continue;
+        }
+        if (sameBytes(stored.envelope, row.envelope)) continue;
         await _raiseAlarm(
           IntegrityAlarmKind.authorChainFork,
           authorMemberId: authorMemberId,

@@ -3576,6 +3576,68 @@ void main() {
       );
     });
 
+    test('a held change a prune attested other bytes for is finished with, and '
+        'the divergence is accused', () async {
+      final first = await _op(workspace, peer, 'one');
+      final withheld = await _op(workspace, peer, 'two');
+      final held =
+          await _op(workspace, peer, 'held', field: 'held_only');
+      final appended = await peerSession.postOps(
+        workspace.workspaceId,
+        [first, withheld],
+      );
+      workspace.server.omitSeqs.add(appended[1].seq);
+      // A prune attests the position of the change to be held, with other bytes.
+      await workspace.b.client.capturePrune(PrunePayload(
+        compactionOpId: const Uuid().v4(),
+        targets: [
+          PruneTarget(
+            seq: appended[1].seq + 1,
+            authorMemberId: peer.memberId,
+            authorSeq: firstPeerContentAuthorSeq + 2,
+            envelopeHash: Uint8List(32),
+          ),
+        ],
+      ));
+      final authored = await workspace.b.client.authoredEnvelopes();
+      workspace.server
+          .injectUnchecked(workspace.workspaceId, authored.last);
+      await a.sync();
+      workspace.server.injectUnchecked(workspace.workspaceId, held);
+      await a.sync();
+
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      // The answer cannot apply the change, so the accusation stands until the
+      // next pull.
+      await expectLater(
+        a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream),
+        throwsA(anything),
+      );
+      await a.sync();
+
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, held));
+      expect(row.releaseStartedAt, isNull);
+      expect(row.releasedAt, isNotNull);
+      expect(
+        (await a.loggedOps()).where((op) => sameBytes(op.envelope, held)),
+        isEmpty,
+      );
+      expect(await _doc(a, workspace), isNot(containsPair('held_only', 'held')));
+      final alarms = await a.alarmsByKind();
+      final settled = alarms[IntegrityAlarmKind.authorChainGap.code]!;
+      expect(settled.resolvedAt, isNotNull);
+      expect(settled.resolution, AlarmResolution.tookUpstream.code);
+      final divergence =
+          alarms[IntegrityAlarmKind.pruneAttestationDivergence.code]!;
+      expect(divergence.resolvedAt, isNull);
+      expect(divergence.occurrenceCount, 1);
+      expect(divergence.quarantineOpRowId, row.id);
+      expect(alarms[IntegrityAlarmKind.authorChainFork.code], isNull);
+      expect((await a.client.health()).clean, isFalse);
+    });
+
     test('the hole and the decision on the row commit together', () async {
       await withholdTheMiddleChange();
       final gap =
