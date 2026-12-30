@@ -22,14 +22,17 @@ Where this file and the canvas source differ, this file wins. The navigation dra
 | O5 | Go back to the Place's hours from the time sheet | [#1715](https://github.com/TMaYaD/Jeeves/issues/1715) |
 | O3 | Be told when an Outcome is due before its time opens | [#1716](https://github.com/TMaYaD/Jeeves/issues/1716) |
 | P3, P4, P5 | Choose errand stops by Place, in the order I want them | [#1717](https://github.com/TMaYaD/Jeeves/issues/1717) |
-| P5 | Hand over every errand stop when there are two routes, or no map app | [#1718](https://github.com/TMaYaD/Jeeves/issues/1718) |
+| P5 (two routes) | See which errand route I have opened when there are two | [#1718](https://github.com/TMaYaD/Jeeves/issues/1718) |
+| P5 (no map app) | Copy the addresses of my errand stops, or get the map app, when it is missing | [#1745](https://github.com/TMaYaD/Jeeves/issues/1745) |
 | P2, T2 | See every reason an Outcome is waiting on the Places and Time pages | [#1719](https://github.com/TMaYaD/Jeeves/issues/1719) |
 | T1 | See when my windows are open over the coming week | [#1720](https://github.com/TMaYaD/Jeeves/issues/1720) |
 | N2, N3 | See what opens next, and what is nearest, when Next is quiet | [#1721](https://github.com/TMaYaD/Jeeves/issues/1721) |
 | N1 | See which Outcomes have just come back to Next | [#1722](https://github.com/TMaYaD/Jeeves/issues/1722) |
 | P7 | See what is due here when I open an arrival notification | [#1723](https://github.com/TMaYaD/Jeeves/issues/1723) |
 | O7 | See how far each Place is, and its hours, when choosing one | [#1724](https://github.com/TMaYaD/Jeeves/issues/1724) |
-| A1, A2, W1–W3, S | See what uses a Place or a time window, and what it does, before I change it | [#1725](https://github.com/TMaYaD/Jeeves/issues/1725) |
+| E8, W3, S | See what uses a Place or a time window before I change or delete it | [#1725](https://github.com/TMaYaD/Jeeves/issues/1725) |
+| W1, W2 | Read in words what a time window covers while I edit it | [#1746](https://github.com/TMaYaD/Jeeves/issues/1746) |
+| A1, A2 | Know what "Tell me when I arrive" does before the phone asks | [#1747](https://github.com/TMaYaD/Jeeves/issues/1747) |
 | R3 | See when a Place opens next before rolling an Outcome over | [#1726](https://github.com/TMaYaD/Jeeves/issues/1726) |
 | R1, R2 | Read why an Outcome does not fit its time on the day's timeline | [#1727](https://github.com/TMaYaD/Jeeves/issues/1727) |
 | R4 | See a Place's opening times for the week in the Weekly Review | [#1728](https://github.com/TMaYaD/Jeeves/issues/1728) |
