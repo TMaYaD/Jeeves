@@ -10,6 +10,8 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/database/daos/habit_dao.dart'
+    show defaultNewHabitCommitment;
 import 'package:jeeves/sync/collection_codecs.dart'
     show vaultOutcomePageNamesCollection;
 import 'package:jeeves/sync/envelope.dart'
@@ -634,6 +636,45 @@ void main() {
         [
       {'todo_id': _editedId, 'tag_id': tagId}
     ]);
+  });
+
+  test('a merge made while signed out moves another device\'s links', () async {
+    final phone = await phoneNamed('A');
+    await phone.enrolAsFirstDevice(passphrase: _passphrase);
+    expect(await phone.activate(), SyncActivation.active);
+    final garden = await phone.domain.tagDao
+        .findOrCreateTag('Garden', 'context', _userId);
+    final yard =
+        await phone.domain.tagDao.findOrCreateTag('Yard', 'context', _userId);
+    await flush(phone);
+
+    // The Habit link is never sent, so only the merge record can move it.
+    final witness = await phoneNamed('B');
+    await witness.enrolWithPassphrase(_passphrase);
+    expect(await witness.activate(), SyncActivation.active);
+    await witness.stack.defaultClient.pull();
+    final habitId = await witness.domain.habitDao.createHabit(
+      userId: _userId,
+      title: 'Water the plants',
+      today: '2026-12-30',
+      now: clock.asDateTime,
+      firstCommitment: defaultNewHabitCommitment,
+    );
+    await witness.domain.habitDao
+        .assignLabel(habitId: habitId, userId: _userId, tagId: garden);
+
+    await phone.lifecycle!.deactivate();
+    phone.lifecycle = null;
+    clock.advance(1000);
+    await phone.domain.tagDao.merge(garden, yard);
+
+    expect(await phone.activate(), SyncActivation.active);
+    await flush(phone);
+    await witness.stack.defaultClient.pull();
+
+    final links =
+        await witness.domain.customSelect('SELECT tag_id FROM habit_tags').get();
+    expect([for (final row in links) row.data['tag_id']], [yard]);
   });
 
   test('a write made while the pass reads stays newer than what was read',

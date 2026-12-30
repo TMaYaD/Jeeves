@@ -10,7 +10,12 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/collection_codecs.dart'
-    show todosCollection, userPreferencesCollection, vaultOutcomePageNamesCollection;
+    show
+        tagMergedIntoField,
+        tagsCollection,
+        todosCollection,
+        userPreferencesCollection,
+        vaultOutcomePageNamesCollection;
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/host/sync_host.dart';
@@ -235,6 +240,49 @@ void main() {
     final merged = await host.mergedEntity(_probeCollection, 'edited-after');
     expect(merged.tombstone, isNull, reason: 'the merged entity is unchanged');
     expect(merged.fields.keys.toSet(), {'title', 'notes', 'at-the-deletion'});
+  });
+
+  test('the upload read of a merged Tag names its survivor and nothing else it '
+      'held', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final written = host.mintClock();
+    final merged = host.mintClock();
+    final deletedAgain = host.mintClock();
+    Change tag(String id) => Change(
+          collection: tagsCollection,
+          entityId: id,
+          fields: {'name': ClockedValue('Garden', written)},
+        );
+    Change merge(String id) => Change(
+          collection: tagsCollection,
+          entityId: id,
+          fields: {tagMergedIntoField: ClockedValue('yard', merged)},
+          tombstone: merged,
+        );
+
+    await host.applyRemote('peer', [
+      tag('merged'),
+      merge('merged'),
+      tag('merged-then-deleted'),
+      merge('merged-then-deleted'),
+      Change(
+        collection: tagsCollection,
+        entityId: 'merged-then-deleted',
+        tombstone: deletedAgain,
+      ),
+    ]);
+
+    final upload = {
+      for (final change in await host.uploadSnapshot().toList())
+        change.entityId: change,
+    };
+
+    expect(upload['merged']!.fields.keys, [tagMergedIntoField]);
+    expect(upload['merged']!.tombstone, merged);
+    expect(upload['merged-then-deleted']!.fields, isEmpty,
+        reason: 'a later deletion is not the merge the record belongs to');
   });
 
   group('what the device holds now for a set of changes', () {
