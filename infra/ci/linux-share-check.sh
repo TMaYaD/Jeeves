@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Check sending items to the packaged Linux app as a desktop does it (#1500):
-# "Open With" Jeeves while it is closed and while it is open, each item in the
+# "Open With" Jeeves while it is closed and while it is open, then dragging
+# onto its window from another GTK app (linux-drag-source.py), each item in the
 # Inbox once.
 #
 # It starts the app through its launcher entry with `gtk-launch`, which is what
 # a file manager does, and reads what arrived from the app's own database. It
 # runs the real app, on a data folder of its own, so it runs in CI only. It
-# needs openbox, wmctrl, sqlite3, gtk-launch and desktop-file-utils, a virtual
-# display and a D-Bus session:
+# needs openbox, wmctrl, xdotool, sqlite3, gtk-launch, desktop-file-utils, the
+# system Python with python3-gi and gir1.2-gtk-3.0, a virtual display and a
+# D-Bus session:
 #
 # Usage: dbus-run-session -- infra/ci/linux-with-keyring.sh \
 #          xvfb-run -a -s "-screen 0 1280x1024x24" \
@@ -27,9 +29,11 @@ if [ "${CI:-}" != "true" ]; then
 fi
 
 folder="$(cd -- "$1" && pwd -P)"
+drag_source="$(cd -- "$(dirname -- "$0")" && pwd -P)/linux-drag-source.py"
 work="$(mktemp -d)"
 output="$work/app.log"
 window_manager_pid=""
+drag_source_pid=""
 
 # The launcher entry, the default apps and the app's data all stay in here, so
 # no other check's data is touched.
@@ -117,10 +121,52 @@ clean_up() {
   fi
   pids="$(app_pids)"
   if [ -n "$pids" ]; then printf '%s\n' "$pids" | xargs -r kill 2>/dev/null || true; fi
+  if [ -n "$drag_source_pid" ]; then kill "$drag_source_pid" 2>/dev/null || true; fi
   if [ -n "$window_manager_pid" ]; then kill "$window_manager_pid" 2>/dev/null || true; fi
   rm -rf "$work"
 }
 trap clean_up EXIT
+
+drag_source_is_open() { wmctrl -l 2>/dev/null | grep -q ' Drag source$'; }
+
+# Drags from a window offering "$@" (target and file pairs) onto Jeeves, the two
+# side by side, in small steps as a hand does.
+drag_onto_jeeves() {
+  local x
+  /usr/bin/python3 -I "$drag_source" "$work/deleted" "$@" >>"$work/drag-source.log" 2>&1 &
+  drag_source_pid=$!
+  wait_up_to 30 drag_source_is_open ||
+    fail "The drag source did not open: $(cat "$work/drag-source.log")"
+  wmctrl -i -r "$(window_ids)" -e 0,0,0,600,600
+  wmctrl -r 'Drag source' -e 0,700,100,300,300
+  sleep 2
+  xdotool mousemove 850 250
+  sleep 1
+  xdotool mousedown 1
+  sleep 1
+  for x in 820 780 720 640 560 480 400 340 300; do
+    xdotool mousemove "$x" 300
+    sleep 0.3
+  done
+  sleep 1
+  xdotool mouseup 1
+}
+
+close_drag_source() {
+  kill "$drag_source_pid"
+  wait "$drag_source_pid" 2>/dev/null || true
+  drag_source_pid=""
+}
+
+# Drags and waits, with no restart, for the Captures to number $1.
+drag_and_expect() {
+  local count="$1"
+  shift
+  drag_onto_jeeves "$@"
+  wait_up_to 30 has_captures "$count" ||
+    fail "Expected ${count} Captures after dragging $1, found $(capture_count)."
+  close_drag_source
+}
 
 link='https://example.com/a?b=1&c=2#d'
 picture="$work/a picture.png"
@@ -132,6 +178,12 @@ printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwA
 printf 'Buy stamps é' >"$note"
 printf 'Water the plants' >"$second_note"
 printf 'not\0text' >"$binary_file"
+printf 'Ring the dentist' >"$work/dragged-text"
+titled_link='https://example.org/titled'
+printf '%s\nA page with a title' "$titled_link" |
+  iconv -f utf-8 -t utf-16le >"$work/dragged-moz-url"
+cp "$picture" "$work/dragged.png"
+printf 'file://%s\r\n' "$work/dragged.png" >"$work/dragged-uri-list"
 
 openbox >"$work/openbox.log" 2>&1 &
 window_manager_pid=$!
@@ -164,19 +216,33 @@ refusal_logged() { grep -q 'linux share: refused an item' "$output"; }
 wait_up_to 30 refusal_logged || fail "The app did not log the file it refused."
 [ "$(window_count)" -eq 1 ] || fail "Expected one window titled Jeeves, found $(window_count)."
 
+echo "CHECK: text, a titled link, an image and a file dragged onto the window"
+drag_and_expect 5 'text/plain;charset=utf-8' "$work/dragged-text" \
+  UTF8_STRING "$work/dragged-text"
+drag_and_expect 6 text/x-moz-url "$work/dragged-moz-url"
+drag_and_expect 7 image/png "$picture"
+drag_and_expect 8 text/uri-list "$work/dragged-uri-list"
+[ ! -e "$work/deleted" ] || fail "Jeeves asked the app it was dragged from to delete its data."
+
 echo "CHECK: opened again, Jeeves holds each item once"
 quit_app
 open_with_jeeves
 wait_up_to 90 window_is_open || fail "No window titled Jeeves appeared."
 sleep 15
 quit_app
-[ "$(capture_count)" -eq 4 ] || fail "Expected 4 Captures, found $(capture_count)."
+[ "$(capture_count)" -eq 8 ] || fail "Expected 8 Captures, found $(capture_count)."
 expect_one "the link" "notes = '$link'"
 expect_one "the text file" "title = 'Buy stamps é'"
 expect_one "the second text file" "title = 'Water the plants'"
-expect_one "the image" "id in (select capture_id from capture_attachments where mime_type = 'image/png')"
-stored="$(query 'select relative_path from capture_attachments')"
-cmp "$data_directory/$stored" "$picture" || fail "The stored image differs from the one sent."
+expect_one "the dragged text" "title = 'Ring the dentist'"
+expect_one "the dragged link" "title = 'A page with a title' and notes = '$titled_link'"
+# Opened, dragged as bytes and dragged as a file.
+images=0
+while IFS= read -r stored; do
+  cmp "$data_directory/$stored" "$picture" || fail "A stored image differs from the one sent."
+  images=$((images + 1))
+done < <(query "select relative_path from capture_attachments where mime_type = 'image/png'")
+[ "$images" -eq 3 ] || fail "Expected 3 stored images, found ${images}."
 left="$(find "$data_directory/share_inbox" -type f)"
 [ -z "$left" ] || fail "The share queue still holds ${left}."
 

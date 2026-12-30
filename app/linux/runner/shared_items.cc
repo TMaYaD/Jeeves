@@ -2,10 +2,25 @@
 
 #include <cstring>
 
+// What a drop is asked for, in this order: the addresses come first, because
+// an image is not asked for when they name a file.
+typedef enum { DROP_URIS, DROP_MOZ_URL, DROP_IMAGE, DROP_TEXT } DropKind;
+
+// The drop being read: one format after another, as each one arrives.
+typedef struct {
+  GdkDragContext* context;
+  GdkAtom targets[4];
+  DropKind kinds[4];
+  int count;
+  int next;
+  FlValue* item;
+} Drop;
+
 struct _SharedItems {
   FlMethodChannel* channel;
   // The items Dart has not taken yet.
   FlValue* waiting;
+  Drop drop;
 };
 
 // Keeps [item], taking ownership of it, and tells Dart. A message nobody hears
@@ -57,6 +72,168 @@ static FlValue* uri_list(const gchar* const* uris) {
   return list;
 }
 
+// The image formats taken, the first offered one of these.
+static const gchar* const image_types[] = {"image/png", "image/jpeg",
+                                           "image/webp", "image/gif"};
+
+// How Chrome offers an image under Wayland: this, then the file name.
+static const gchar chrome_image_prefix[] = "application/octet-stream;name=";
+
+static void clear_drop(SharedItems* self) {
+  g_clear_object(&self->drop.context);
+  g_clear_pointer(&self->drop.item, fl_value_unref);
+  self->drop.count = 0;
+  self->drop.next = 0;
+}
+
+static void want(SharedItems* self, GdkAtom target, DropKind kind) {
+  if (target == GDK_NONE) return;
+  self->drop.targets[self->drop.count] = target;
+  self->drop.kinds[self->drop.count] = kind;
+  self->drop.count++;
+}
+
+static GtkTargetList* uri_targets() {
+  GtkTargetList* targets = gtk_target_list_new(nullptr, 0);
+  gtk_target_list_add_uri_targets(targets, 0);
+  return targets;
+}
+
+static GtkTargetList* text_targets() {
+  GtkTargetList* targets = gtk_target_list_new(nullptr, 0);
+  gtk_target_list_add_text_targets(targets, 0);
+  return targets;
+}
+
+// The one image format to ask for among those offered, or GDK_NONE.
+static GdkAtom offered_image(GdkDragContext* context) {
+  GList* offered = gdk_drag_context_list_targets(context);
+  for (const gchar* type : image_types) {
+    GdkAtom atom = gdk_atom_intern_static_string(type);
+    if (g_list_find(offered, GDK_ATOM_TO_POINTER(atom)) != nullptr) {
+      return atom;
+    }
+  }
+  for (GList* entry = offered; entry != nullptr; entry = entry->next) {
+    GdkAtom atom = GDK_POINTER_TO_ATOM(entry->data);
+    g_autofree gchar* name = gdk_atom_name(atom);
+    if (g_str_has_prefix(name, chrome_image_prefix)) return atom;
+  }
+  return GDK_NONE;
+}
+
+static gboolean names_a_file(FlValue* item) {
+  FlValue* uris = fl_value_lookup_string(item, "uris");
+  if (uris == nullptr) return FALSE;
+  for (size_t i = 0; i < fl_value_get_length(uris); i++) {
+    const gchar* uri = fl_value_get_string(fl_value_get_list_value(uris, i));
+    if (g_ascii_strncasecmp(uri, "file:", 5) == 0) return TRUE;
+  }
+  return FALSE;
+}
+
+// Asks for the next format, or ends the drop when there is none left.
+static void request_next(SharedItems* self, GtkWidget* widget, guint time) {
+  Drop* drop = &self->drop;
+  if (drop->next < drop->count && drop->kinds[drop->next] == DROP_IMAGE &&
+      names_a_file(drop->item)) {
+    drop->next++;
+  }
+  if (drop->next < drop->count) {
+    gtk_drag_get_data(widget, drop->context, drop->targets[drop->next], time);
+    return;
+  }
+  gboolean received = fl_value_get_length(drop->item) > 0;
+  // Never asks the source to delete what it gave.
+  gtk_drag_finish(drop->context, received, FALSE, time);
+  if (received) add_item(self, fl_value_ref(drop->item));
+  clear_drop(self);
+}
+
+static gboolean drag_drop_cb(GtkWidget* widget, GdkDragContext* context, gint x,
+                             gint y, guint time, gpointer user_data) {
+  SharedItems* self = static_cast<SharedItems*>(user_data);
+  clear_drop(self);
+  self->drop.context = GDK_DRAG_CONTEXT(g_object_ref(context));
+  self->drop.item = fl_value_new_map();
+
+  GtkTargetList* uris = uri_targets();
+  want(self, gtk_drag_dest_find_target(widget, context, uris), DROP_URIS);
+  gtk_target_list_unref(uris);
+  GdkAtom moz_url = gdk_atom_intern_static_string("text/x-moz-url");
+  if (g_list_find(gdk_drag_context_list_targets(context),
+                  GDK_ATOM_TO_POINTER(moz_url)) != nullptr) {
+    want(self, moz_url, DROP_MOZ_URL);
+  }
+  want(self, offered_image(context), DROP_IMAGE);
+  GtkTargetList* text = text_targets();
+  want(self, gtk_drag_dest_find_target(widget, context, text), DROP_TEXT);
+  gtk_target_list_unref(text);
+
+  request_next(self, widget, time);
+  return TRUE;
+}
+
+static void drag_data_received_cb(GtkWidget* widget, GdkDragContext* context,
+                                  gint x, gint y, GtkSelectionData* data,
+                                  guint info, guint time, gpointer user_data) {
+  SharedItems* self = static_cast<SharedItems*>(user_data);
+  Drop* drop = &self->drop;
+  if (context != drop->context || drop->next >= drop->count) return;
+
+  // Negative when the source gave nothing.
+  gint length = gtk_selection_data_get_length(data);
+  switch (drop->kinds[drop->next]) {
+    case DROP_URIS: {
+      g_auto(GStrv) uris = gtk_selection_data_get_uris(data);
+      if (uris != nullptr && uris[0] != nullptr) {
+        fl_value_set_string_take(drop->item, "uris", uri_list(uris));
+      }
+      break;
+    }
+    case DROP_TEXT: {
+      g_autofree guchar* text = gtk_selection_data_get_text(data);
+      const gchar* value = reinterpret_cast<const gchar*>(text);
+      if (value != nullptr && g_utf8_validate(value, -1, nullptr)) {
+        fl_value_set_string_take(drop->item, "text",
+                                 fl_value_new_string(value));
+      }
+      break;
+    }
+    case DROP_MOZ_URL:
+    case DROP_IMAGE:
+      if (length > 0) {
+        fl_value_set_string_take(
+            drop->item, drop->kinds[drop->next] == DROP_IMAGE ? "image" : "mozUrl",
+            fl_value_new_uint8_list(gtk_selection_data_get_data(data), length));
+      }
+      break;
+  }
+  drop->next++;
+  request_next(self, widget, time);
+}
+
+void shared_items_accept_drops(SharedItems* self, GtkWidget* widget) {
+  // Motion only: what is dropped is asked for in drag_drop_cb. Never MOVE, or
+  // the other app would delete its original.
+  gtk_drag_dest_set(
+      widget, GTK_DEST_DEFAULT_MOTION, nullptr, 0,
+      static_cast<GdkDragAction>(GDK_ACTION_COPY | GDK_ACTION_LINK));
+  GtkTargetList* targets = uri_targets();
+  gtk_target_list_add(targets, gdk_atom_intern_static_string("text/x-moz-url"),
+                      0, 0);
+  for (const gchar* type : image_types) {
+    gtk_target_list_add(targets, gdk_atom_intern_static_string(type), 0, 0);
+  }
+  gtk_target_list_add_text_targets(targets, 0);
+  gtk_drag_dest_set_target_list(widget, targets);
+  gtk_target_list_unref(targets);
+
+  g_signal_connect(widget, "drag-drop", G_CALLBACK(drag_drop_cb), self);
+  g_signal_connect(widget, "drag-data-received",
+                   G_CALLBACK(drag_data_received_cb), self);
+}
+
 void shared_items_add_uris(SharedItems* self, const gchar* const* uris) {
   FlValue* item = fl_value_new_map();
   fl_value_set_string_take(item, "uris", uri_list(uris));
@@ -65,6 +242,7 @@ void shared_items_add_uris(SharedItems* self, const gchar* const* uris) {
 
 void shared_items_free(SharedItems* self) {
   if (self == nullptr) return;
+  clear_drop(self);
   g_clear_object(&self->channel);
   g_clear_pointer(&self->waiting, fl_value_unref);
   g_free(self);

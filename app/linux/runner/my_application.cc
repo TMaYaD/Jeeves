@@ -151,6 +151,7 @@ static void my_application_activate(GApplication* application) {
 
   self->shared_items = shared_items_new(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)));
+  shared_items_accept_drops(self->shared_items, GTK_WIDGET(view));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

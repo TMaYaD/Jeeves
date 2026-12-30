@@ -17,6 +17,7 @@ on:
       - "infra/ci/linux-with-keyring.sh"
       - "infra/ci/linux-notifications-check.sh"
       - "infra/ci/linux-bundle-check.sh"
+      - "infra/ci/linux-drag-source.py"
       - "infra/ci/linux-share-check.sh"
       - "infra/linux/**"
       - "infra/ci/macos-app-check.sh"
@@ -62,6 +63,7 @@ on:
       - "infra/ci/linux-with-keyring.sh"
       - "infra/ci/linux-notifications-check.sh"
       - "infra/ci/linux-bundle-check.sh"
+      - "infra/ci/linux-drag-source.py"
       - "infra/ci/linux-share-check.sh"
       - "infra/linux/**"
       - "infra/ci/macos-app-check.sh"
@@ -293,6 +295,7 @@ jobs:
               - 'app/lib/services/platform_device_name_io.dart'
               - 'infra/ci/linux-notifications-check.sh'
               - 'infra/ci/linux-bundle-check.sh'
+              - 'infra/ci/linux-drag-source.py'
               - 'infra/ci/linux-share-check.sh'
               - 'infra/linux/**'
               - 'app/integration_test/**'
@@ -1184,7 +1187,9 @@ jobs:
       # Last, on the tarball a user downloads (make linux-bundle above), with a
       # data folder of its own.
       - name: Install what sending items to the app needs
-        run: sudo apt-get install -y sqlite3 libgtk-3-bin desktop-file-utils
+        run: >-
+          sudo apt-get install -y sqlite3 libgtk-3-bin desktop-file-utils
+          xdotool python3-gi gir1.2-gtk-3.0
 
       - name: Send items to the packaged app
         run: |

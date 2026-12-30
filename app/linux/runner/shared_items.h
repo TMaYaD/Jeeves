@@ -2,6 +2,7 @@
 #define FLUTTER_SHARED_ITEMS_H_
 
 #include <flutter_linux/flutter_linux.h>
+#include <gtk/gtk.h>
 
 // What other apps sent to Jeeves, held until Dart takes it (#1500).
 //
@@ -15,6 +16,10 @@
 typedef struct _SharedItems SharedItems;
 
 SharedItems* shared_items_new(FlBinaryMessenger* messenger);
+
+// Makes [widget] a place to drop text, links, images and files. A drop is
+// only ever a copy: the app it came from keeps its own.
+void shared_items_accept_drops(SharedItems* self, GtkWidget* widget);
 
 // Adds one item holding these addresses.
 void shared_items_add_uris(SharedItems* self, const gchar* const* uris);
