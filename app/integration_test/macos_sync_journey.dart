@@ -13,13 +13,9 @@
 ///       --dart-define=JEEVES_DISPOSABLE_STORE=true \
 ///       --dart-define=JEEVES_API_URL=http://localhost:8000
 ///
-/// The runs that sync (`found`, `offline`, `online`, `join`) are in
-/// `sync_journey.dart`. The others are the Mac's own:
+/// The runs that sync (`found`, `offline`, `online`, `join`), `notify` and
+/// `import` are in `sync_journey.dart`. The others are the Mac's own:
 ///
-/// - `notify`: without starting the app, macOS delivers a Daily Planning
-///   notification.
-/// - `import`: on an empty device, import a Nirvana export through the real
-///   open dialog, which the script answers.
 /// - `folder`: on an empty device, turn on folder sync in a folder picked
 ///   through the real dialog, then pair a device the script brings in and trade
 ///   a Capture with it.
@@ -34,39 +30,13 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/sync_status_provider.dart';
-import 'package:jeeves/services/notification_service.dart';
 
 import '../test/live_server/app_journey.dart';
 import 'desktop_app.dart';
 import 'sync_journey.dart';
 import 'vault_journey.dart';
-
-Future<void> _import(WidgetTester tester) async {
-  await tapWhenReady(tester, find.text('Start fresh'));
-  await openFromDrawer(tester, 'Settings');
-  await openImport(tester);
-  await tapWhenReady(tester, find.text('Choose file'));
-  // The script now chooses the file in the macOS dialog.
-  await say('SYNC-RUN-CHOOSE');
-  await waitFor(
-    tester,
-    find.textContaining('nirvana_small.json', skipOffstage: false),
-    timeout: const Duration(minutes: 2),
-  );
-  await tapWhenReady(tester, find.text('Import', skipOffstage: false));
-  await waitFor(tester, find.text('Import complete', skipOffstage: false));
-  await goBack(tester);
-  // What the JSON export holds.
-  await expectImportedOnce(
-    tester,
-    inbox: ['Call the plumber'],
-    next: ['Buy a tap washer'],
-  );
-}
 
 /// From anywhere with a drawer, to the folder sync screen. [expectOnTile] looks
 /// at Settings' row on the way. [shows] is what the screen is waited for: with a
@@ -188,40 +158,9 @@ Future<void> _folderMoved(WidgetTester tester) async {
   await _exchangeThroughFolder(tester, 'folder-moved');
 }
 
-/// Schedules a Daily Planning notification and waits for macOS to deliver it.
-/// The app is not started: this is about what macOS takes from a release build.
-Future<void> _notify(WidgetTester tester) async {
-  requireDisposableStore();
-  await NotificationService.initialize();
-  final service = NotificationService.instance;
-  await allowProvisionalNotifications();
-
-  const id = 900;
-  final fireAt = DateTime.now().add(const Duration(seconds: 10));
-  await service.scheduleRitualNotification(
-    id: id,
-    ritual: RitualId.dailyPlanning,
-    fireAt: fireAt,
-    payload: ritualNotificationPayload(
-      RitualId.dailyPlanning,
-      edge: fireAt,
-      snoozeMinutes: 10,
-      fireAt: fireAt,
-    ),
-  );
-  await waitUntil(
-    () async => (await FlutterLocalNotificationsPlugin()
-            .getActiveNotifications())
-        .any((shown) => shown.id == id),
-    reason: 'the Daily Planning notification was never delivered',
-    timeout: const Duration(seconds: 60),
-  );
-  await service.cancelReminder(id);
-}
-
-/// The runs beyond syncing, each over the started app.
+/// The runs that are the Mac's own, each over the started app.
 const _macRuns = {
-  'import': _import,
+  'import': importThroughDialog,
   'folder': _folder,
   'folder-reopened': _folderReopened,
   'folder-moved': _folderMoved,
@@ -237,13 +176,7 @@ const _macRunsOnANewDevice = {
 
 void main() {
   final run = syncEnvironment['JEEVES_SYNC_RUN'];
-  if (run == 'notify') {
-    testOnDesktop(
-      'is notified by a release build',
-      (tester) => reported(tester, run, () => _notify(tester)),
-    );
-    return;
-  }
+  if (declaredNotifyRun(run)) return;
   testDesktopApp(
     'syncs with other devices: $run',
     (tester) => reported(tester, run, () {
