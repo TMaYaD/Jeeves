@@ -816,14 +816,18 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     }
   }
 
-  /// Closes the Label sheet, which would hide the message, then reports. The
-  /// sheet is popped only while it is on top, so a second failure cannot pop
-  /// the pane itself. [sheetContext] is null once the sheet is gone.
+  /// Closes the Label sheet, and a colour picker opened over it, since either
+  /// would hide the message, then reports. Nothing is popped once the sheet is
+  /// closing, so a second failure cannot pop the pane itself. [sheetContext]
+  /// is null once the sheet is gone.
   void _reportFailedLabels(BuildContext? sheetContext) {
-    if (sheetContext != null &&
-        sheetContext.mounted &&
-        ModalRoute.of(sheetContext)?.isCurrent == true) {
-      Navigator.of(sheetContext).pop();
+    if (sheetContext != null && sheetContext.mounted) {
+      final sheet = ModalRoute.of(sheetContext);
+      if (sheet != null && sheet.isActive) {
+        Navigator.of(sheetContext)
+          ..popUntil((route) => route == sheet)
+          ..pop();
+      }
     }
     _reportFailedSave('Labels');
   }
@@ -972,6 +976,9 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
               OutlinedButton(
                 key: const Key('habit_pause'),
                 onPressed: () async {
+                  // Before the sheet: a choice made in it would otherwise be
+                  // written after the write now running.
+                  if (_stateWriteRunning) return;
                   final choice = await showPauseSheet(
                     context,
                     today: habitDateFromDayKey(_today)!,

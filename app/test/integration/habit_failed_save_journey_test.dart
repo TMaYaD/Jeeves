@@ -4,6 +4,8 @@
 /// is the store's own and the rows keep reading what is stored.
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -304,6 +306,19 @@ void main() {
     });
   });
 
+  testWidgets('Pause is ignored while an Archive is being saved', (
+    tester,
+  ) async {
+    await withDetail(tester, () async {
+      await tester.tap(find.byKey(const Key('habit_archive')));
+      await tester.tap(find.byKey(const Key('habit_pause')));
+      await _settle(tester);
+
+      expect(find.byKey(const Key('habit_sheet_done')), findsNothing);
+      expect(find.byKey(const Key('habit_restore')), findsOneWidget);
+    });
+  });
+
   Future<void> seedLabel() => db.into(db.tags).insert(
         const TagsCompanion(
           id: Value('ctx-errands'),
@@ -385,6 +400,37 @@ void main() {
 
       expectFailedLabelsReported();
       expect(_rowValue(tester, 'habit_row_labels'), 'None');
+    });
+  });
+
+  testWidgets('a Label that cannot be added under the colour picker is reported',
+      (tester) async {
+    await seedLabel();
+    await withDetail(tester, () async {
+      await refuse(tester, 'INSERT ON habit_tags');
+      await _tapKey(tester, 'habit_row_labels');
+
+      // An open transaction keeps the Label write waiting.
+      final release = Completer<void>();
+      late Future<void> held;
+      await tester.runAsync(() async {
+        held = db.uncapturedTransaction(() => release.future);
+      });
+      await tester.tap(cloudTag('Errands'));
+      await tester.pump();
+      await tester.longPress(cloudTag('Errands'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Color for @Errands'), findsOneWidget);
+
+      await tester.runAsync(() async {
+        release.complete();
+        await held;
+      });
+      await _settle(tester);
+
+      expect(find.text('Color for @Errands'), findsNothing);
+      expectFailedLabelsReported();
+      expect(find.byKey(const Key('habit_row_labels')), findsOneWidget);
     });
   });
 
