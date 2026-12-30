@@ -7,6 +7,9 @@
 ///
 /// The acts run through the **real DAOs** on two simulated devices: A deletes,
 /// and B, offline and not yet knowing, edits afterwards.
+///
+/// It also covers a fully deleted ID that shares its pair with a live one
+/// (#1689): the live row stays.
 @TestOn('!browser')
 library;
 
@@ -222,6 +225,67 @@ void main() {
     expect(await domainRows(device.domain, 'focus_session_tasks'), before);
   });
 
+  for (final (collection, pair) in [
+    (
+      'focus_session_tasks',
+      {
+        'focus_session_id': _id('session'),
+        'task_id': _id('planned'),
+        'position': 0,
+        'user_id': _userId,
+      },
+    ),
+    (
+      'todo_tags',
+      {
+        'todo_id': _id('tagged'),
+        'tag_id': _id('tag'),
+        'user_id': _userId,
+      },
+    ),
+  ]) {
+    test('a fully deleted ID keeps the live row on its pair ($collection)',
+        () async {
+      final device = HostDevice.open('a');
+      addTearDown(device.close);
+      final host = await device.startHost();
+      final retired = _id('retired-$collection');
+      final live = _id('live-$collection');
+      Future<void> write(String entityId) {
+        final clock = host.mintClock();
+        return host.applyRemote('peer', [
+          Change(
+            collection: collection,
+            entityId: entityId,
+            fields: {
+              for (final MapEntry(:key, :value) in pair.entries)
+                key: ClockedValue(value, clock),
+            },
+          ),
+        ]);
+      }
+
+      Future<void> delete(String entityId) => host.applyRemote('peer', [
+            Change(
+              collection: collection,
+              entityId: entityId,
+              tombstone: host.mintClock(),
+            ),
+          ]);
+
+      await write(retired);
+      await write(live);
+      final before = await domainRows(device.domain, collection);
+      expect(before.single['id'], live);
+
+      await delete(retired);
+      expect(await domainRows(device.domain, collection), before);
+
+      await delete(live);
+      expect(await domainRows(device.domain, collection), isEmpty);
+    });
+  }
+
   test('a cleared snooze keeps its row when a later write cannot rebuild it',
       () async {
     final device = HostDevice.open('a');
@@ -310,28 +374,54 @@ void main() {
     expect(await domainRows(device.domain, 'user_preferences'), before);
   });
 
-  test('a rebuild keeps a live row on the pair that has not merged yet',
-      () async {
+  test('a fully deleted snooze ID keeps the live snooze on its pair', () async {
     final device = HostDevice.open('a');
     addTearDown(device.close);
     final host = await device.startHost();
-    final retired = _id('retired-setting');
-    const key = 'theme';
+    final retired = _id('retired-snooze');
+    const key = 'planning_snoozed_until';
     Future<void> apply(Change change) => host.applyRemote('peer', [change]);
 
-    await apply(preference(host, retired, preferenceFields(key, '"light"')));
-    await apply(preference(host, retired, const {}, deletes: true));
-    await apply(preference(host, retired, {'key': key}));
-    // With no host attached the successor stays in the outbox.
-    device.capture.detach();
-    await device.domain.userPreferencesDao.set(_userId, key, '"dark"');
+    await apply(preference(
+        host, retired, preferenceFields(key, '"2026-01-02T00:00:00Z"')));
+    await apply(preference(host, _id('live-snooze'),
+        preferenceFields(key, '"2026-01-03T00:00:00Z"')));
     final before = await domainRows(device.domain, 'user_preferences');
-    expect(before, hasLength(1));
+    expect(before.single['id'], _id('live-snooze'));
 
-    await rebuildDomainFromOpLog(sync: device.sync, domain: device.domain);
+    await apply(preference(host, retired, {'user_id': _userId, 'key': key},
+        deletes: true));
 
     expect(await domainRows(device.domain, 'user_preferences'), before);
   });
+
+  for (final lateEdit in [true, false]) {
+    final edited = lateEdit ? 'edited late' : 'fully deleted';
+
+    test(
+        'a rebuild keeps a live row on the pair that has not merged yet '
+        '(retired ID $edited)', () async {
+      final device = HostDevice.open('a');
+      addTearDown(device.close);
+      final host = await device.startHost();
+      final retired = _id('retired-setting');
+      const key = 'theme';
+      Future<void> apply(Change change) => host.applyRemote('peer', [change]);
+
+      await apply(preference(host, retired, preferenceFields(key, '"light"')));
+      await apply(preference(host, retired, const {}, deletes: true));
+      if (lateEdit) await apply(preference(host, retired, {'key': key}));
+      // With no host attached the successor stays in the outbox.
+      device.capture.detach();
+      await device.domain.userPreferencesDao.set(_userId, key, '"dark"');
+      final before = await domainRows(device.domain, 'user_preferences');
+      expect(before, hasLength(1));
+
+      await rebuildDomainFromOpLog(sync: device.sync, domain: device.domain);
+
+      expect(await domainRows(device.domain, 'user_preferences'), before);
+    });
+  }
 
   test('a row is left alone when fields are missing and nothing was deleted',
       () async {
