@@ -91,6 +91,13 @@ import 'workspace_key_store.dart';
 /// pull to a handful of round-trips without an unbounded response body.
 const int defaultPullPageLimit = 500;
 
+/// How long a pull waits to fetch key wraps again after a fetch that left an
+/// epoch key missing. The wait doubles with each further such fetch, up to
+/// [keyWrapFetchMaxWait], which is short because a device without its current
+/// epoch's key also cannot save changes to that Workspace's log.
+const Duration keyWrapFetchInitialWait = Duration(seconds: 5);
+const Duration keyWrapFetchMaxWait = Duration(minutes: 5);
+
 /// The extended result codes that mean *the slot this row claims is taken*.
 ///
 /// The only append failure the receive pipeline is allowed to swallow. Every
@@ -2124,18 +2131,25 @@ class SyncClient {
       }
       if (!scanned) break;
     }
-    // A rotation landed, or something is still waiting on a wrap. Either way the
-    // fetch is bounded — one round-trip per pull, never one per op — and the
-    // freshness race F14b names (the wraps PUT landing moments after the rotate op)
-    // resolves on the next pull rather than as a mystery decryption failure.
+    // A rotation landed, or something is still waiting on a wrap. The fetch is
+    // at most one round-trip per pull, never one per op. When there is a reason
+    // to expect the wrap (the flag) it is made at once. Otherwise the stored
+    // state alone asks for it, and it is made only once the wait since the last
+    // fetch that brought too little is over — so the freshness race F14b names
+    // (the wraps PUT landing moments after the rotate op) resolves on a later
+    // pull rather than as a mystery decryption failure.
     //
-    // The third trigger is the state-based one: this device is at a keyed epoch
-    // it does not hold the key for. The flag is memory, so a device that exited
-    // between a rotate applying and its fetch comes back without it, and with
-    // nothing quarantined to fetch on either — see [_lacksCurrentEpochKey].
-    if (_epochKeyRefreshRequired ||
-        await _hasOpsAwaitingEpochKeys() ||
-        await _lacksCurrentEpochKey()) {
+    // The state is both halves: something quarantined for a key, and this device
+    // being at a keyed epoch it does not hold the key for. The flag is memory, so
+    // a device that exited between a rotate applying and its fetch comes back
+    // without it, and with nothing quarantined to fetch on either — see
+    // [_lacksCurrentEpochKey].
+    final awaitsEpochKey =
+        await _hasOpsAwaitingEpochKeys() || await _lacksCurrentEpochKey();
+    final fetchRequired = _epochKeyRefreshRequired;
+    final fetchesKeyWraps =
+        fetchRequired || (awaitsEpochKey && _keyWrapFetchWaitIsOver());
+    if (fetchesKeyWraps) {
       await refreshEpochKeys();
       // Cleared only once the fetch has actually happened. A rotate can raise this
       // flag while nothing is quarantined yet — no content at the new epoch has
@@ -2144,12 +2158,15 @@ class SyncClient {
       // and this device would sit keyless at a keyed epoch until unrelated traffic
       // happened to quarantine something.
       _epochKeyRefreshRequired = false;
-      // Unconditional on what the fetch learned: a key can also have arrived through
-      // the escrow path (an enrolling device adopting the history), and gating the
-      // release on *this* fetch having learned something would leave those ops
-      // quarantined for ever.
+    }
+    // Unconditional on what the fetch learned, or on there being one: a key can
+    // also have arrived through the escrow path (an enrolling device adopting the
+    // history), and gating the release on *this* fetch having learned something
+    // would leave those ops quarantined for ever.
+    if (fetchesKeyWraps || awaitsEpochKey) {
       affected.addAll(await _releaseOpsAwaitingEpochKeys());
     }
+    if (fetchesKeyWraps) await _setKeyWrapFetchWait(restart: fetchRequired);
     // A rotate raised the floor this pull, so ops quarantined at an epoch that is
     // now established can be released. Placed **after** the key-refresh block above
     // so that when a rotate and its wrap both landed this pull, the key is already
@@ -4762,12 +4779,29 @@ class SyncClient {
     return OpPayload.decode(parseBody(body));
   }
 
-  /// Set when this pull learned that an epoch key it does not hold now exists.
+  /// Set when this pull learned that an epoch key it does not hold now exists:
+  /// an applied `rotate`, the first change refused at an epoch for want of its
+  /// key, or a rebuild that skipped a row for one.
   ///
   /// Acted on at the end of the pull rather than mid-page, for the stored rebuild marker's
   /// reason: a rotate and the first op at the new epoch usually arrive in one page,
-  /// and re-fetching per op would spend a round-trip per op.
+  /// and re-fetching per op would spend a round-trip per op. It fetches during a
+  /// wait too, and starts the wait over.
   bool _epochKeyRefreshRequired = false;
+
+  /// When the last key wrap fetch that left a key missing returned. Null means
+  /// no wait is running. Memory only, so the first pull after a launch fetches.
+  DateTime? _lastFruitlessKeyWrapFetchAt;
+
+  /// How long after [_lastFruitlessKeyWrapFetchAt] the next fetch waits.
+  Duration _keyWrapFetchWait = keyWrapFetchInitialWait;
+
+  /// The epochs at which a change has been refused for want of the key.
+  ///
+  /// The first such change shows that the epoch's wraps are on the server —
+  /// nobody can seal at an epoch before they are uploaded — so it is worth one
+  /// fetch at once. Later ones at the same epoch prove nothing more.
+  final Set<int> _epochsRefusedForMissingKey = {};
 
   /// Bumped every time the outbox is re-queued for a re-send ("keep ours").
   ///
@@ -5459,8 +5493,9 @@ class SyncClient {
   ///
   /// So the obligation is read from the state rather than remembered: a floor
   /// above zero means this device's own control log established a keyed epoch,
-  /// and the key for it is a wrap the server holds for this Member. The fetch is
-  /// one round-trip per pull, the same bound the flag-triggered fetch has.
+  /// and the key for it is a wrap the server holds for this Member. While the
+  /// wrap stays missing, the fetch is made after growing waits rather than on
+  /// every pull — see [_keyWrapFetchWaitIsOver].
   Future<bool> _lacksCurrentEpochKey() async {
     final floor = await epochFloor();
     if (floor <= 0) return false;
@@ -5471,8 +5506,8 @@ class SyncClient {
   /// refresh trigger.
   ///
   /// Read from the quarantine rather than from a flag, so a device that was offline
-  /// when the wrap was published retries on its next pull instead of only on the
-  /// pull that first saw the gap.
+  /// when the wrap was published retries after a restart or a wait instead of only
+  /// on the pull that first saw the gap.
   Future<bool> _hasOpsAwaitingEpochKeys() async {
     final rows = await (_db.select(_db.quarantinedOps)
           ..where((row) =>
@@ -5482,6 +5517,32 @@ class SyncClient {
           ..limit(1))
         .get();
     return rows.isNotEmpty;
+  }
+
+  /// Whether a fetch asked for by stored state alone may be made now.
+  bool _keyWrapFetchWaitIsOver() {
+    final lastFetchAt = _lastFruitlessKeyWrapFetchAt;
+    if (lastFetchAt == null) return true;
+    final elapsed = _now().difference(lastFetchAt);
+    // Negative when the device clock was set back, which must not block fetching.
+    return elapsed.isNegative || elapsed >= _keyWrapFetchWait;
+  }
+
+  /// Start, lengthen or end the wait after a key wrap fetch that returned.
+  Future<void> _setKeyWrapFetchWait({required bool restart}) async {
+    if (!await _hasOpsAwaitingEpochKeys() && !await _lacksCurrentEpochKey()) {
+      _lastFruitlessKeyWrapFetchAt = null;
+      _keyWrapFetchWait = keyWrapFetchInitialWait;
+      return;
+    }
+    if (restart || _lastFruitlessKeyWrapFetchAt == null) {
+      _keyWrapFetchWait = keyWrapFetchInitialWait;
+    } else {
+      final doubled = _keyWrapFetchWait * 2;
+      _keyWrapFetchWait =
+          doubled < keyWrapFetchMaxWait ? doubled : keyWrapFetchMaxWait;
+    }
+    _lastFruitlessKeyWrapFetchAt = _now();
   }
 
   /// Whether anything is still waiting on the floor rising — the state-based half
@@ -5663,6 +5724,11 @@ class SyncClient {
     ({IntegrityAlarmKind kind, String detail})? servingAccusation,
   }) async {
     final quarantineRow = await _quarantine(pulled, rejection, header);
+    if (rejection.reason == SyncRejectionReason.missingEpochKey &&
+        header != null &&
+        _epochsRefusedForMissingKey.add(header.keyEpoch)) {
+      _epochKeyRefreshRequired = true;
+    }
     final accusations = <IntegrityAlarmKind, String>{};
     if (servingAccusation != null) {
       accusations[servingAccusation.kind] = servingAccusation.detail;
