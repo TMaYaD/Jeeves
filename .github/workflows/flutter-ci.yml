@@ -17,6 +17,7 @@ on:
       - "infra/ci/linux-with-keyring.sh"
       - "infra/ci/linux-notifications-check.sh"
       - "infra/ci/linux-bundle-check.sh"
+      - "infra/ci/linux-share-check.sh"
       - "infra/linux/**"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
@@ -61,6 +62,7 @@ on:
       - "infra/ci/linux-with-keyring.sh"
       - "infra/ci/linux-notifications-check.sh"
       - "infra/ci/linux-bundle-check.sh"
+      - "infra/ci/linux-share-check.sh"
       - "infra/linux/**"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
@@ -291,6 +293,7 @@ jobs:
               - 'app/lib/services/platform_device_name_io.dart'
               - 'infra/ci/linux-notifications-check.sh'
               - 'infra/ci/linux-bundle-check.sh'
+              - 'infra/ci/linux-share-check.sh'
               - 'infra/linux/**'
               - 'app/integration_test/**'
               - 'app/pubspec.yaml'
@@ -1177,3 +1180,16 @@ jobs:
 
       - name: Start without a session bus, then show, click and withdraw notifications
         run: ./infra/ci/linux-notifications-check.sh
+
+      # Last, on the tarball a user downloads (make linux-bundle above), with a
+      # data folder of its own.
+      - name: Install what sending items to the app needs
+        run: sudo apt-get install -y sqlite3 libgtk-3-bin desktop-file-utils
+
+      - name: Send items to the packaged app
+        run: |
+          unpacked="$(mktemp -d)"
+          tar -xzf app/build/linux/jeeves-linux-x64.tar.gz -C "$unpacked"
+          dbus-run-session -- ./infra/ci/linux-with-keyring.sh \
+            xvfb-run -a -s "-screen 0 1280x1024x24" \
+            ./infra/ci/linux-share-check.sh "$unpacked/jeeves"
