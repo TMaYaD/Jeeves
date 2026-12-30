@@ -204,6 +204,27 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('check that its key fingerprint reads'), findsOneWidget);
       expect(find.textContaining('Pair with Kitchen tablet?'), findsOneWidget);
+      // A device lost to a reinstall can show no fingerprint: the dialog says
+      // what to do then, after asking for the comparison.
+      final body = tester
+          .widget<Text>(find.textContaining('check that its key fingerprint reads'))
+          .data!;
+      expect(body, contains('If Kitchen tablet can no longer show its fingerprint'));
+      expect(body, contains('compare with a fingerprint you noted from its folder sync screen earlier'));
+      expect(body, contains('pair without comparing, but that trusts everyone who can write to this folder'));
+      expect(body.indexOf('check that its key fingerprint reads'),
+          lessThan(body.indexOf('can no longer show its fingerprint')),
+          reason: 'comparing comes first');
+      expect(
+          find.descendant(
+              of: find.byKey(const Key('folder_sync_confirm_pair')), matching: find.text('Pair')),
+          findsOneWidget);
+      expect(find.text('It matches, pair'), findsNothing);
+      expect(
+          find.descendant(
+              of: find.byType(AlertDialog), matching: find.byType(SingleChildScrollView)),
+          findsOneWidget,
+          reason: 'the warning at the end is not cut off on a small screen');
       await tester.tap(find.byKey(const Key('folder_sync_confirm_pair')));
       await _eventually(tester, find.text('Paired'));
 
