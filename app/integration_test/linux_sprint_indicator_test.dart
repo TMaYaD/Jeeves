@@ -3,7 +3,8 @@
 ///
 /// It does not start the app or touch the store. It stands in for the desktop's
 /// tray on the session bus and minimises the window with `wmctrl`, which needs
-/// a window manager, as `infra/ci/linux-notifications-check.sh` starts it.
+/// a window manager, as `infra/ci/linux-notifications-check.sh` starts it, and
+/// `xprop` to read the window's state.
 library;
 
 import 'dart:io';
@@ -44,10 +45,7 @@ void main() {
     await waitUntil(tray.hasItem, reason: 'no item registered');
     final before = await tray.pixmaps();
 
-    final minimised = await Process.run(
-        'wmctrl', ['-r', 'Jeeves', '-b', 'add,hidden']);
-    expect(minimised.exitCode, 0, reason: 'wmctrl: ${minimised.stderr}');
-    await Future<void>.delayed(const Duration(seconds: 1));
+    await _minimiseWindow();
     await show(11);
 
     final after = await tray.pixmaps();
@@ -63,4 +61,22 @@ void main() {
     await waitUntil(() async => !await tray.hasItem(),
         reason: 'the item is still there');
   });
+}
+
+/// Minimises Jeeves' window and returns once the window itself says so: the
+/// request's exit code does not tell whether the window manager acted on it.
+Future<void> _minimiseWindow() async {
+  // `wmctrl -l` prints id, desktop, host and title.
+  final windows = await Process.run('wmctrl', ['-l']);
+  final id = RegExp(r'^(0x[0-9a-f]+)\s+\S+\s+\S+\s+Jeeves$', multiLine: true)
+      .firstMatch('${windows.stdout}')
+      ?.group(1);
+  if (id == null) fail('no window titled Jeeves: ${windows.stdout}');
+  final request =
+      await Process.run('wmctrl', ['-i', '-r', id, '-b', 'add,hidden']);
+  expect(request.exitCode, 0, reason: 'wmctrl: ${request.stderr}');
+  await waitUntil(() async {
+    final state = await Process.run('xprop', ['-id', id, 'WM_STATE']);
+    return '${state.stdout}'.contains('window state: Iconic');
+  }, reason: 'the window never reported that it is minimised');
 }

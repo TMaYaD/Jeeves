@@ -5,8 +5,8 @@
 # and read over D-Bus while the window is minimised (#1487).
 #
 # It runs the app over the real Jeeves store, so it runs in CI only. It needs
-# xvfb, dbus, dunst, openbox and wmctrl, and starts its own display and session
-# bus.
+# xvfb, dbus, dunst, openbox, wmctrl and xprop, and starts its own display and
+# session bus.
 #
 # Usage: infra/ci/linux-notifications-check.sh
 #

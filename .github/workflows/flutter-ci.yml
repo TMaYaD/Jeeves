@@ -976,7 +976,7 @@ jobs:
         run: ./infra/ci/linux-bundle-check.sh app/build/linux/jeeves-linux-x64.tar.gz
 
       - name: Install a display, a window manager and a session bus
-        run: sudo apt-get install -y xvfb openbox wmctrl dbus
+        run: sudo apt-get install -y xvfb openbox wmctrl x11-utils dbus
 
       - name: Build the sync journey as a release app
         working-directory: app
