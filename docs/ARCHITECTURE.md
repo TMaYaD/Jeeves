@@ -47,6 +47,14 @@ not an App Group: these builds carry no Team ID, so macOS would refuse the
 extension a group folder. A development build has its own folder. The app does
 not trust what it finds there.
 
+Linux has no share sheet
+([the request for a portal](https://github.com/flatpak/xdg-desktop-portal/issues/12)
+is open), so Jeeves takes what is dragged onto its window or opened with it. The
+runner ([`shared_items.cc`](../app/linux/runner/shared_items.cc)) only keeps a
+list, which Dart pulls. What becomes of an item is decided in
+[`linux_shared_items.dart`](../app/lib/capture/linux_shared_items.dart), which
+writes to the same queue for the same drain.
+
 ```text
 jeeves/
 ├── app/          # Flutter client — the whole domain lives here

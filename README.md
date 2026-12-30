@@ -230,12 +230,26 @@ The tarball runs on the distribution release it was built on, or a newer one.
 3. Run `jeeves/add-to-launcher.sh` once. Jeeves is then in your application
    launcher, with its icon.
 
+There are two ways to send something to your Inbox from another app:
+
+- **Drag it onto the Jeeves window:** selected text, a link, an image, or a file.
+- **Open With → Jeeves** on an image or a text file in your file manager. This
+  also works while Jeeves is closed. A link can be dragged only, so the window
+  has to be open.
+
+"Open With" needs `add-to-launcher.sh` to have run, and the
+`desktop-file-utils` package. If you installed an earlier build, run the script
+again. Jeeves does not ask to be your default app. If your desktop sets no
+default and images start opening in Jeeves, right-click one, choose Properties
+and pick the viewer you want.
+
 To update, quit Jeeves, delete the `jeeves` folder and unpack the new tarball
 in the same place; your data is not in that folder. Run `add-to-launcher.sh`
 again if you unpacked it somewhere else.
 
 To remove Jeeves, delete the `jeeves` folder and
-`~/.local/share/applications/loonyb.in.jeeves.desktop`. Your data stays in
+`~/.local/share/applications/loonyb.in.jeeves.desktop`, then run
+`update-desktop-database ~/.local/share/applications`. Your data stays in
 `~/.local/share/loonyb.in.jeeves` until you delete it.
 
 ## Testing Builds on Android
