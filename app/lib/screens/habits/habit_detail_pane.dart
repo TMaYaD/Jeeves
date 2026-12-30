@@ -109,6 +109,9 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
   // cannot land after the snapshot and be lost.
   bool _creating = false;
   bool _disposing = false;
+  // True while a Pause, Resume, Archive or Restore is being written. A second
+  // tap would be refused by the store and reported as a failure.
+  bool _stateWriteRunning = false;
   // The last title and notes known to be stored; teardown flushes a field only
   // when it differs, so an untouched field cannot overwrite a newer stored one.
   // Updated when a write is issued (not when it lands), so a later edit back to
@@ -890,11 +893,22 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
 
   List<Widget> _actions(BuildContext context, Habit habit, HabitState state) {
     Future<void> run(
+      String action,
       Future<void> Function() write,
       HabitFlash? flash,
       String facts,
     ) async {
-      await write();
+      if (_stateWriteRunning) return;
+      _stateWriteRunning = true;
+      try {
+        await write();
+      } catch (e) {
+        debugPrint('HabitDetailPane: could not $action: $e');
+        _reportFailure(failedActionMessage(action));
+        return;
+      } finally {
+        _stateWriteRunning = false;
+      }
       if (!mounted) return;
       setState(() {
         _flash = flash;
@@ -919,6 +933,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
                   );
                   if (choice == null) return;
                   await run(
+                    'pause the Habit',
                     () => _habitActions.pause(habit.id, resumesOn: choice.resumesOn),
                     HabitFlash.paused,
                     choice.resumesOn == null
@@ -932,6 +947,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
               OutlinedButton(
                 key: const Key('habit_resume'),
                 onPressed: () => run(
+                  'resume the Habit',
                   () => _habitActions.resume(habit.id),
                   null,
                   '',
@@ -942,6 +958,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
               OutlinedButton(
                 key: const Key('habit_archive'),
                 onPressed: () => run(
+                  'archive the Habit',
                   () => _habitActions.archive(habit.id),
                   HabitFlash.archived,
                   'Its Check-ins are kept. Restore it any time.',
@@ -952,6 +969,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
               OutlinedButton(
                 key: const Key('habit_restore'),
                 onPressed: () => run(
+                  'restore the Habit',
                   () => _habitActions.restore(habit.id),
                   null,
                   '',

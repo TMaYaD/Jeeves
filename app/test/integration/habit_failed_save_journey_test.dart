@@ -211,6 +211,95 @@ void main() {
     });
   });
 
+  Finder failedAction(String action) =>
+      find.text("Couldn't $action. Try again.");
+
+  Finder banner() => find.byKey(const Key('habit_flash_banner'));
+
+  Future<List<HabitInactivePeriod>> inactivePeriods(WidgetTester tester) async =>
+      (await tester.runAsync(
+        () => db.select(db.habitInactivePeriods).get(),
+      ))!;
+
+  testWidgets('a pause that does not save is reported', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'INSERT ON habit_inactive_periods');
+
+      await _tapKey(tester, 'habit_pause');
+      await _tapKey(tester, 'habit_sheet_done');
+
+      expect(failedAction('pause the Habit'), findsOneWidget);
+      expect(banner(), findsNothing);
+      expect(find.byKey(const Key('habit_pause')), findsOneWidget);
+      expect(await inactivePeriods(tester), isEmpty);
+    });
+  });
+
+  testWidgets('a resume that does not save is reported', (tester) async {
+    final now = DateTime.now();
+    await db.habitDao.pause(
+      habitId: habitId,
+      userId: 'local',
+      today: habitDayKey(now),
+      now: now,
+    );
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habit_inactive_periods');
+
+      await _tapKey(tester, 'habit_resume');
+
+      expect(failedAction('resume the Habit'), findsOneWidget);
+      expect(banner(), findsNothing);
+      expect(find.byKey(const Key('habit_resume')), findsOneWidget);
+    });
+  });
+
+  testWidgets('an archive that does not save is reported', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'INSERT ON habit_inactive_periods');
+
+      await _tapKey(tester, 'habit_archive');
+
+      expect(failedAction('archive the Habit'), findsOneWidget);
+      expect(banner(), findsNothing);
+      expect(find.byKey(const Key('habit_archive')), findsOneWidget);
+      expect(await inactivePeriods(tester), isEmpty);
+    });
+  });
+
+  testWidgets('a restore that does not save is reported', (tester) async {
+    final now = DateTime.now();
+    await db.habitDao.archive(
+      habitId: habitId,
+      userId: 'local',
+      today: habitDayKey(now),
+      now: now,
+    );
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habit_inactive_periods');
+
+      await _tapKey(tester, 'habit_restore');
+
+      expect(failedAction('restore the Habit'), findsOneWidget);
+      expect(banner(), findsNothing);
+      expect(find.byKey(const Key('habit_restore')), findsOneWidget);
+    });
+  });
+
+  testWidgets('a second tap on Archive is ignored, not reported', (
+    tester,
+  ) async {
+    await withDetail(tester, () async {
+      await tester.tap(find.byKey(const Key('habit_archive')));
+      await tester.tap(find.byKey(const Key('habit_archive')));
+      await _settle(tester);
+
+      expect(await inactivePeriods(tester), hasLength(1));
+      expect(find.byKey(const Key('habit_restore')), findsOneWidget);
+      expect(find.textContaining("Couldn't"), findsNothing);
+    });
+  });
+
   testWidgets('a repeat rule that does not save is reported', (tester) async {
     await withDetail(tester, () async {
       final before = _rowValue(tester, 'habit_row_repeat');
