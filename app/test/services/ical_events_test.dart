@@ -446,4 +446,61 @@ void main() {
       ]);
     });
   });
+
+  test('only daily, weekly, monthly and yearly rules that move forward are '
+      'expanded', () {
+    for (final rule in [
+      'FREQ=DAILY',
+      'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO',
+      'freq=monthly;interval=1',
+      'FREQ=YEARLY;COUNT=3',
+    ]) {
+      expect(isExpandableRule(rule), isTrue, reason: rule);
+    }
+    for (final rule in [
+      'FREQ=SECONDLY',
+      'FREQ=MINUTELY',
+      'FREQ=HOURLY;INTERVAL=24;BYHOUR=5',
+      'FREQ=DAILY;INTERVAL=0',
+      'FREQ=DAILY;interval=0',
+      'FREQ=DAILY;INTERVAL=+0',
+      'FREQ=DAILY;INTERVAL=-1',
+      'FREQ=DAILY;INTERVAL=',
+      'FREQ=DAILY;INTERVAL=1;INTERVAL=0',
+      'FREQ=DAILY;FREQ=SECONDLY',
+    ]) {
+      expect(isExpandableRule(rule), isFalse, reason: rule);
+    }
+  });
+
+  test('an event with more than 100 occurrences in the range is left out', () {
+    String daily(int count, String uid) => _vevent([
+          'DTSTART:20300301T090000',
+          'DURATION:PT1H',
+          'RRULE:FREQ=DAILY;COUNT=$count',
+        ], uid: uid);
+    final read = _read(
+      [daily(100, 'kept'), daily(101, 'dropped')],
+      from: DateTime(2030, 3, 1),
+      to: DateTime(2030, 8, 1),
+    );
+
+    expect(read, hasLength(100));
+    expect(read.map((e) => e.id), everyElement(startsWith('work:kept:')));
+  });
+
+  test('no more than 500 events are returned, the earliest first', () {
+    final read = _read([
+      for (var i = 599; i >= 0; i--)
+        _vevent([
+          'DTSTART:20300315T${'${i ~/ 60}'.padLeft(2, '0')}'
+              '${'${i % 60}'.padLeft(2, '0')}00',
+          'DURATION:PT1M',
+        ], uid: '$i'),
+    ]);
+
+    expect(read, hasLength(500));
+    expect(read.first.start, DateTime(2030, 3, 15));
+    expect(read.last.start, DateTime(2030, 3, 15, 8, 19));
+  });
 }

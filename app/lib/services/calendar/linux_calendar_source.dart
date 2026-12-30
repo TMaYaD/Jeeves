@@ -7,10 +7,14 @@
 /// fields or calendar names.
 library;
 
+import 'dart:isolate';
+
 import 'package:dbus/dbus.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'calendar_types.dart';
 import 'ical_events.dart';
+import 'ical_isolate.dart';
 
 /// The store's two services. The number is the version of the interface: an
 /// incompatible store has other names, and then there is no calendar here.
@@ -31,9 +35,17 @@ const _timeLimit = Duration(seconds: 10);
 
 class LinuxCalendarSource implements CalendarSource {
   /// [busAddress] is the bus to use; without one it is the session bus.
-  LinuxCalendarSource({String? busAddress}) : _busAddress = busAddress;
+  LinuxCalendarSource({
+    String? busAddress,
+    @visibleForTesting Duration calendarTimeLimit = _timeLimit,
+    @visibleForTesting void Function(Isolate isolate)? onIsolate,
+  })  : _busAddress = busAddress,
+        _calendarTimeLimit = calendarTimeLimit,
+        _onIsolate = onIsolate;
 
   final String? _busAddress;
+  final Duration _calendarTimeLimit;
+  final void Function(Isolate isolate)? _onIsolate;
 
   /// Whether the store is installed. Asking does not start it.
   @override
@@ -62,10 +74,7 @@ class LinuxCalendarSource implements CalendarSource {
         final calendars = await _shownCalendars(bus).timeout(_timeLimit);
         final read = await Future.wait([
           for (final uid in calendars)
-            _readCalendar(bus, uid, from, to)
-                .timeout(_timeLimit)
-                .then<List<CalendarEvent>?>((events) => events,
-                    onError: (Object _) => null),
+            _readWithinLimit(bus, uid, from, to),
         ]);
         // The events of the calendars that answered, unless none did.
         if (read.isNotEmpty && read.every((events) => events == null)) {
@@ -152,8 +161,29 @@ class LinuxCalendarSource implements CalendarSource {
     ];
   }
 
+  /// Null when the calendar failed or took too long.
+  Future<List<CalendarEvent>?> _readWithinLimit(
+    DBusClient bus,
+    String sourceUid,
+    DateTime from,
+    DateTime to,
+  ) async {
+    // Out here, so that it is stopped however the read ends.
+    final ical = IcalIsolate(onSpawn: _onIsolate);
+    try {
+      return await _readCalendar(bus, ical, sourceUid, from, to)
+          .timeout(_calendarTimeLimit);
+    } on Object {
+      return null;
+    } finally {
+      ical.close();
+    }
+  }
+
+  /// The event text is read on [ical]: a rule can take any time to expand.
   Future<List<CalendarEvent>> _readCalendar(
     DBusClient bus,
+    IcalIsolate ical,
     String sourceUid,
     DateTime from,
     DateTime to,
@@ -196,8 +226,9 @@ class LinuxCalendarSource implements CalendarSource {
     // range: ask for each series with all its changed occurrences.
     final texts = <String>[];
     final series = <String, List<String>>{};
-    for (final text in listed) {
-      final uid = seriesUid(text);
+    final uids = await ical.run(_seriesUids, listed);
+    for (final (index, text) in listed.indexed) {
+      final uid = uids[index];
       uid == null ? texts.add(text) : (series[uid] ??= []).add(text);
     }
     final whole = await Future.wait([
@@ -209,7 +240,7 @@ class LinuxCalendarSource implements CalendarSource {
 
     final timeZoneTexts = <String, String>{};
     await Future.wait([
-      for (final id in unknownTimeZoneIds(texts))
+      for (final id in await ical.run(unknownTimeZoneIds, texts))
         call('GetTimezone', [id]).then<void>(
           (value) => timeZoneTexts[id] = value.asString(),
           // Its events are left out.
@@ -217,16 +248,38 @@ class LinuxCalendarSource implements CalendarSource {
         ),
     ]);
 
-    return icalEventsWithin(
-      texts,
+    return ical.run(_eventsWithin, (
+      texts: texts,
       from: from,
       to: to,
       calendarId: sourceUid,
       ownEmail: ownEmail,
       timeZoneTexts: timeZoneTexts,
-    );
+    ));
   }
 }
+
+List<String?> _seriesUids(List<String> texts) =>
+    [for (final text in texts) seriesUid(text)];
+
+List<CalendarEvent> _eventsWithin(
+  ({
+    List<String> texts,
+    DateTime from,
+    DateTime to,
+    String calendarId,
+    String? ownEmail,
+    Map<String, String> timeZoneTexts,
+  }) request,
+) =>
+    icalEventsWithin(
+      request.texts,
+      from: request.from,
+      to: request.to,
+      calendarId: request.calendarId,
+      ownEmail: request.ownEmail,
+      timeZoneTexts: request.timeZoneTexts,
+    );
 
 /// `YYYYMMDDTHHMMSSZ`.
 String _queryTime(DateTime time) {

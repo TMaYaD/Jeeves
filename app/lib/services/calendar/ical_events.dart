@@ -4,11 +4,18 @@
 /// can carry an event's fields. An event that cannot be understood is left out.
 library;
 
+import 'package:meta/meta.dart';
 import 'package:rrule/rrule.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../models/place_time_zone.dart';
 import 'calendar_types.dart';
+
+/// An event with more occurrences than this in the range read is left out.
+const _occurrenceLimit = 100;
+
+/// The most events one read returns.
+const _eventLimit = 500;
 
 /// Time zone ids in [texts] that the tz database does not know.
 Set<String> unknownTimeZoneIds(Iterable<String> texts) => {
@@ -23,7 +30,12 @@ Set<String> unknownTimeZoneIds(Iterable<String> texts) => {
 /// Each text is a bare `VEVENT` or a `VCALENDAR` with several. A repeating
 /// event is expanded. Cancelled events and occurrences are left out, as are
 /// those the attendee with [ownEmail] declined. [timeZoneTexts] holds the
-/// `VTIMEZONE` text of each zone id the tz database does not know.
+/// `VTIMEZONE` text of each zone id the tz database does not know. No more
+/// than 500 events are returned, the earliest first, and an event with more
+/// than 100 occurrences in the range is left out.
+///
+/// Expanding a rule can take arbitrarily long: the app calls this through
+/// `IcalIsolate`, which can be stopped.
 List<CalendarEvent> icalEventsWithin(
   Iterable<String> texts, {
   required DateTime from,
@@ -56,6 +68,7 @@ List<CalendarEvent> icalEventsWithin(
   for (final event in events) {
     if (event.isCancelled || event.isDeclinedBy(ownEmail)) continue;
     try {
+      final occurrences = <String, CalendarEvent>{};
       for (final (start, end) in event.occurrences(
         from: from,
         to: to,
@@ -63,7 +76,7 @@ List<CalendarEvent> icalEventsWithin(
       )) {
         if (!_overlaps(start, end, from, to)) continue;
         final id = '$calendarId:${event.uid}:${start.millisecondsSinceEpoch}';
-        found[id] = CalendarEvent(
+        occurrences[id] = CalendarEvent(
           id: id,
           title: event.title,
           start: start.toLocal(),
@@ -71,11 +84,14 @@ List<CalendarEvent> icalEventsWithin(
           isAllDay: event.start.isDate,
         );
       }
+      if (occurrences.length <= _occurrenceLimit) found.addAll(occurrences);
     } on Object {
       continue;
     }
   }
-  return found.values.toList();
+  final earliest = found.values.toList()
+    ..sort((a, b) => a.start.compareTo(b.start));
+  return earliest.take(_eventLimit).toList();
 }
 
 bool _overlaps(DateTime start, DateTime end, DateTime from, DateTime to) =>
@@ -419,8 +435,30 @@ Duration _readOffset(String value) {
   return match[1] == '-' ? -offset : offset;
 }
 
+/// Whether the rule [value] may be handed to `rrule`: daily or slower, and
+/// moving forward.
+///
+/// `rrule` can loop for ever on a shorter frequency, and on an interval below 1,
+/// which it refuses only with an `assert` that a release build drops.
+@visibleForTesting
+bool isExpandableRule(String value) {
+  for (final part in value.toUpperCase().split(';')) {
+    final [name, ...rest] = part.split('=');
+    final setting = rest.join('=');
+    if (name == 'FREQ' &&
+        !const ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].contains(setting)) {
+      return false;
+    }
+    if (name == 'INTERVAL' && (int.tryParse(setting) ?? 0) < 1) return false;
+  }
+  return true;
+}
+
 /// An `RRULE`, its `UNTIL` on the clock of [zone], as `rrule` compares it.
 RecurrenceRule _readRule(String value, _Zone zone, {required bool isDate}) {
+  if (!isExpandableRule(value)) {
+    throw const FormatException('Unsupported repeat rule');
+  }
   final parts = <String>[];
   for (var part in value.toUpperCase().split(';')) {
     // `rrule` knows only weeks that start on Monday.

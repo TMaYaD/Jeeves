@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,10 +15,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/providers/calendar_timeline_provider.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/services/calendar/calendar_types.dart';
+import 'package:jeeves/services/calendar/ical_isolate.dart';
 import 'package:jeeves/services/calendar/linux_calendar_source.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_calendar_server.dart';
+
+/// Short, so that a rule that runs too long does not hold the tests up.
+const _shortTimeLimit = Duration(seconds: 3);
 
 final _now = DateTime(2030, 3, 15, 9);
 final _from = DateTime(2030, 3, 15);
@@ -29,6 +34,43 @@ String _vevent(String uid, List<String> lines) =>
 String _timed(String uid, String title, String start,
         [List<String> more = const []]) =>
     _vevent(uid, ['SUMMARY:$title', 'DTSTART:$start', 'DURATION:PT1H', ...more]);
+
+/// A zone whose one rule is [rule].
+String _zone(String rule) => [
+      'BEGIN:VTIMEZONE',
+      'TZID:Somewhere',
+      'BEGIN:STANDARD',
+      'DTSTART:19700101T000000',
+      'TZOFFSETFROM:+0000',
+      'TZOFFSETTO:+0000',
+      'RRULE:$rule',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+      '',
+    ].join('\r\n');
+
+/// Repeating events that cannot be expanded in reasonable time or space, each
+/// with the start of its series.
+const _runawayRules = {
+  'FREQ=SECONDLY': '20300314T100000',
+  'FREQ=HOURLY;INTERVAL=24;BYHOUR=5': '20300314T100000',
+  'FREQ=MINUTELY': '20000101T100000',
+  'FREQ=DAILY;INTERVAL=0': '20300314T100000',
+  'FREQ=DAILY;INTERVAL=2': '00010101T100000',
+  'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30': '20300314T100000',
+  'FREQ=DAILY;BYHOUR=$_hours;BYMINUTE=$_sixty;BYSECOND=$_sixty':
+      '20300314T100000',
+  _endlessRule: '00010101T100000',
+};
+/// A daily rule, so it is expanded, giving every second since year 1: no
+/// machine finishes it.
+const _endlessRule = 'FREQ=DAILY;INTERVAL=1;BYHOUR=$_hours;BYMINUTE=$_sixty;'
+    'BYSECOND=$_sixty';
+
+const _hours = '0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23';
+const _sixty = '0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,'
+    '24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,'
+    '48,49,50,51,52,53,54,55,56,57,58,59';
 
 /// A weekly meeting that began two weeks before today.
 final _weekly = _timed(
@@ -211,4 +253,137 @@ void main() {
     expect(reading.failure, CalendarReadFailure.unavailable);
     expect(printed, isEmpty);
   });
+
+  group('a repeat rule that cannot be expanded', () {
+    Future<List<String>> titlesBeside(
+      String listed, {
+      Map<String, String> timeZones = const {},
+    }) async {
+      (await calendarWith('runaway', [listed])).timeZones = timeZones;
+      await calendarWith('good', [_timed('a', 'Lunch', '20300315T120000')]);
+      final reading = await LinuxCalendarSource(
+        busAddress: server.address,
+        calendarTimeLimit: _shortTimeLimit,
+      ).readEvents(_from, _to);
+      return reading.events!.map((e) => e.title).toList();
+    }
+
+    for (final MapEntry(key: rule, value: start) in _runawayRules.entries) {
+      test('leaves the other calendars: $rule from $start', () async {
+        expect(
+          await titlesBeside(
+              _timed('r', 'Runaway', start, ['RRULE:$rule'])),
+          ['Lunch'],
+        );
+      });
+    }
+
+    test('leaves the other calendars: in a time zone', () async {
+      final event = _vevent('z', [
+        'SUMMARY:Runaway',
+        'DTSTART;TZID=Somewhere:20300315T100000',
+      ]);
+
+      expect(
+        await titlesBeside(event,
+            timeZones: {'Somewhere': _zone('FREQ=DAILY;INTERVAL=0')}),
+        ['Lunch'],
+      );
+    });
+
+    test('is stopped with its isolate when the time is up, and nothing is '
+        'printed', () async {
+      (await calendarWith('runaway', [
+        _timed('r', 'Salary talk', '00010101T100000',
+            ['RRULE:$_endlessRule']),
+      ]));
+      final exits = <Future<Object?>>[];
+      final errors = ReceivePort();
+      addTearDown(errors.close);
+      final reported = <Object?>[];
+      errors.listen(reported.add);
+      final printed = <String>[];
+      final debugPrintBefore = debugPrint;
+      debugPrint = (message, {wrapWidth}) => printed.add('$message');
+      addTearDown(() => debugPrint = debugPrintBefore);
+
+      final reading = await runZoned(
+        () => LinuxCalendarSource(
+          busAddress: server.address,
+          calendarTimeLimit: _shortTimeLimit,
+          onIsolate: (isolate) {
+            final exit = ReceivePort();
+            exits.add(exit.first);
+            isolate
+              ..addOnExitListener(exit.sendPort)
+              ..addErrorListener(errors.sendPort);
+          },
+        ).readEvents(_from, _to),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+
+      expect(reading.failure, CalendarReadFailure.unavailable);
+      expect(exits, hasLength(1));
+      await exits.single.timeout(const Duration(seconds: 5));
+      expect(reported, isEmpty);
+      expect(printed, isEmpty);
+    });
+  });
+
+  group('the isolate', () {
+    late IcalIsolate isolate;
+    late List<Object?> reported;
+
+    setUp(() {
+      final errors = ReceivePort();
+      addTearDown(errors.close);
+      reported = [];
+      errors.listen(reported.add);
+      isolate = IcalIsolate(
+          onSpawn: (spawned) => spawned.addErrorListener(errors.sendPort));
+      addTearDown(isolate.close);
+    });
+
+    test('answers a failure with no text of the error', () async {
+      await expectLater(
+        isolate.run(_throwTitle, 'Salary talk'),
+        throwsA(isA<IcalIsolateFailure>().having(
+            (failure) => '$failure', 'text', isNot(contains('Salary')))),
+      );
+      // It still serves the next request.
+      expect(await isolate.run(_length, 'four'), 4);
+      expect(reported, isEmpty);
+    });
+
+    test('keeps an error nobody caught to itself', () async {
+      expect(await isolate.run(_throwLater, 'Salary talk'), 11);
+      expect(await isolate.run(_length, 'four'), 4);
+      expect(reported, isEmpty);
+    });
+
+    test('ends the work in hand when it is closed', () async {
+      final running = isolate.run(_forever, 'x');
+      Timer(const Duration(milliseconds: 500), isolate.close);
+
+      await expectLater(running, throwsA(isA<IcalIsolateFailure>()));
+      await expectLater(
+          isolate.run(_length, 'four'), throwsA(isA<IcalIsolateFailure>()));
+    });
+  });
+}
+
+int _length(String text) => text.length;
+
+int _throwTitle(String title) => throw StateError(title);
+
+int _throwLater(String title) {
+  scheduleMicrotask(() => throw StateError(title));
+  return title.length;
+}
+
+int _forever(String text) {
+  while (text.isNotEmpty) {}
+  return 0;
 }
