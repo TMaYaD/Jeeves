@@ -1066,10 +1066,18 @@ jobs:
         run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh sync "$JOURNEY_APP"
 
       - name: Install the desktop portal and its folder dialog
-        run: sudo apt-get install -y xdg-desktop-portal xdg-desktop-portal-gtk xdotool
+        run: sudo apt-get install -y xdg-desktop-portal xdg-desktop-portal-gtk xdotool imagemagick
 
       - name: Keep a vault folder from the app
         run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh vault app/build/linux/x64/release/bundle/jeeves
+
+      - name: Keep the pictures of the folder dialog
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-folder-dialog
+          path: ${{ runner.temp }}/folder-dialog-*.png
+          if-no-files-found: ignore
 
       # Only now: installed earlier, dunst would answer in the checks above,
       # which show the app with a session bus and no notification server.

@@ -34,10 +34,11 @@
 #
 # `sync` needs the server already started (infra/ci/sync-server.sh start), and
 # flutter and uv on PATH. `notify` needs dunst. `vault` needs openbox, wmctrl,
-# xdotool, xdg-desktop-portal and xdg-desktop-portal-gtk.
+# xdotool, ImageMagick, xdg-desktop-portal and xdg-desktop-portal-gtk.
 #
 # Exit status: 0 when every check passed, 1 when one failed, 2 when called
-# wrongly or outside CI.
+# wrongly or outside CI. `vault` leaves pictures of the folder dialog in
+# RUNNER_TEMP, to see what a dialog that would not close looked like.
 set -euo pipefail
 
 if [ "$#" -ne 2 ] || { [ "$1" != "no-keyring" ] && [ "$1" != "sync" ] &&
@@ -311,24 +312,35 @@ start_desktop() {
 folder_dialog() { xdotool search --onlyvisible --name '^Choose a folder$'; }
 folder_dialog_is_closed() { ! folder_dialog >/dev/null; }
 
+# Keeps a picture of the screen, called $1.
+picture() {
+  import -window root "${RUNNER_TEMP:-/tmp}/folder-dialog-$1.png" || true
+}
+
 # Answers the folder dialog, once the run has opened it, with the folder $1.
 choose_folder() {
-  local dialog returns
+  local dialog key
   wait_up_to 30 folder_dialog >/dev/null || fail "No folder dialog."
   dialog="$(folder_dialog | head -1)"
   xdotool windowactivate --sync "$dialog"
-  sleep 1
+  sleep 2
+  picture "opened"
   xdotool key ctrl+l
-  xdotool type --delay 20 "$1"
-  # The first Return may only go into the folder.
-  for returns in 1 2 3; do
-    sleep 1
-    xdotool key Return
+  sleep 1
+  xdotool type --delay 50 "$1"
+  sleep 1
+  picture "typed"
+  # The first Return may only go into the folder. Alt+O is the dialog's own
+  # "Open" button, which takes the folder that is shown.
+  for key in Return Return alt+o; do
+    xdotool key "$key"
     if wait_up_to 3 folder_dialog_is_closed; then
       return 0
     fi
+    picture "after-${key}"
   done
-  fail "The folder dialog was still open after ${returns} presses of Return."
+  echo "Active window: $(xdotool getactivewindow getwindowname 2>&1 || true)"
+  fail "The folder dialog was still open."
 }
 
 # Prints the one Outcome page in the vault folder $1 that has the title $2;
