@@ -159,7 +159,7 @@ The implicit List of Outcomes that are PersonBlocked, grouped by the blocking Pe
 _Avoid_: Waiting, Blocked, Pending
 
 **Follow-up**:
-The user's own Action on a Waiting For Outcome to chase or escalate the wait: its current Action, due from the from-date of that Action's Time context on the user's local day. Done clears it; the re-clarify prompt sets the next one. A wait with no from-date has no Follow-up and stays on Waiting For only. Detail in [REQUIREMENTS](docs/REQUIREMENTS.md) § System Views, § Review Tasks, § Follow-up notifications.
+The user's own Action on a Waiting For Outcome to chase or escalate the wait: its current Action, due from the from-date of that Action's Time context, on that context's clock. Done clears it; the re-clarify prompt sets the next one. A wait with no from-date has no Follow-up and stays on Waiting For only. Detail in [REQUIREMENTS](docs/REQUIREMENTS.md) § System Views, § Review Tasks, § Follow-up notifications.
 _Avoid_: Reminder (reserved), Escalation, Nudge, Chase
 
 **Someday/Maybe**:
