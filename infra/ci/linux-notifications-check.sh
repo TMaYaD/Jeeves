@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Check Jeeves' notifications on real Linux (#1467): the app starts where there
 # is no session bus, and a real notification server shows, clicks and withdraws
-# what it sends.
+# what it sends. And check that the running Sprint's tray icon is still drawn
+# and read over D-Bus while the window is minimised (#1487).
 #
 # It runs the app over the real Jeeves store, so it runs in CI only. It needs
-# xvfb, dbus and dunst, and starts its own display and session bus.
+# xvfb, dbus, dunst, openbox and wmctrl, and starts its own display and session
+# bus.
 #
 # Usage: infra/ci/linux-notifications-check.sh
 #
@@ -51,6 +53,21 @@ if [ "${1:-}" = "--in-session" ]; then
     cat "$work_directory/dunst.log"
     fail "The notification test failed."
   fi
+  # A window manager, so that the window can be minimised.
+  openbox >"$work_directory/openbox.log" 2>&1 &
+  openbox_pid=$!
+  trap 'kill "$dunst_pid" "$openbox_pid" 2>/dev/null || true' EXIT
+  seconds_left=30
+  until wmctrl -m >/dev/null 2>&1; do
+    if [ "$seconds_left" -le 0 ]; then
+      cat "$work_directory/openbox.log"
+      fail "openbox did not start."
+    fi
+    seconds_left=$((seconds_left - 1))
+    sleep 1
+  done
+  flutter test --no-pub integration_test/linux_sprint_indicator_test.dart \
+    -d linux || fail "The Sprint indicator test failed."
   exit 0
 fi
 
