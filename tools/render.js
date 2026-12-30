@@ -19,7 +19,7 @@ function parse(template) {
   for (const part of template.split(/(<sc-(?:if|for)\b[^>]*>|<\/sc-(?:if|for)>)/)) {
     if (part.startsWith('</sc-')) stack.pop();
     else if (part.startsWith('<sc-')) {
-      const node = { kids: [], tag: part.startsWith('<sc-if') ? 'if' : 'for', from: part.match(/(?:value|list)="\{\{(\w+)\}\}"/)[1], as: (part.match(/ as="(\w+)"/) || [])[1] };
+      const node = { kids: [], tag: part.startsWith('<sc-if') ? 'if' : 'for', from: part.match(/(?:value|list)="\{\{([\w.]+)\}\}"/)[1], as: (part.match(/ as="(\w+)"/) || [])[1] };
       stack[stack.length - 1].kids.push(node);
       stack.push(node);
     } else stack[stack.length - 1].kids.push(part);

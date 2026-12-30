@@ -1,0 +1,160 @@
+@import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap');
+
+/* ================================================================
+   Jeeves Design System — component stylesheet
+   ----------------------------------------------------------------
+   The rules of colors_and_type.css that are not tokens. Colours,
+   spacing, radii, shadows, font families, the Manrope @font-face and
+   the type-style classes (.jv-display … .jv-project-crumb: size,
+   weight, line height, tracking) come from tokens.json, compiled to
+   tokens.css, which loads before this file.
+   ================================================================ */
+
+:root {
+  /* -----------------------------------------------------
+     Typography — Manrope (proportional, geometric sans).
+     One voice throughout; tabular digits via OpenType
+     feature (font-variant-numeric: tabular-nums).
+     System: Low Contrast · Blueprint metadata ·
+     Contextual numerals · Focused whitespace.
+     ----------------------------------------------------- */
+  /* Type scale — sizes unchanged; weights follow low-contrast hierarchy */
+  --fs-display: 32px;   /* screen titles (Inbox, Focus) — the only 700 */
+  --fs-title:   26px;   /* planning header — 500 */
+  --fs-h1:      24px;   /* task title — 500 */
+  --fs-h2:      22px;
+  --fs-h3:      20px;
+  --fs-h4:      18px;   /* section headers — 500 */
+  --fs-body:    16px;   /* default body / list item */
+  --fs-sm:      14px;   /* list subtitle, info row value */
+  --fs-xs:      13px;   /* tag label */
+  --fs-2xs:     12px;   /* badge count */
+  --fs-micro:   11px;   /* Blueprint caps */
+  --fs-nano:    10px;   /* Blueprint tiny caps (REMINDERS, DUE DATE) */
+
+  --fw-regular:  400;
+  --fw-medium:   500;
+  --fw-semibold: 600;
+  --fw-bold:     700;
+
+  --lh-tight:    1.2;
+  --lh-snug:     1.35;
+  --lh-normal:   1.5;
+
+  /* Blueprint tracking: wide on uppercase metadata, tight on display */
+  --tracking-tight:   -0.01em;
+  --tracking-normal:  0;
+  --tracking-wide:    0.08em;
+  --tracking-wider:   0.12em;
+  --tracking-widest:  0.16em;
+
+  /* Durations / easing */
+  --dur-fast:   120ms;
+  --dur-base:   200ms;
+  --dur-slow:   300ms;
+  --ease-out:   cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+/* =================================================================
+   Semantic element styles — consume these instead of the raw vars
+   whenever possible.
+   ================================================================= */
+
+html, body {
+  font-family: var(--font-sans);
+  color: var(--fg-primary);
+  background: var(--bg-app);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Headings — Low-contrast hierarchy.
+   Only Display carries bold; everything else sits at 500. ------ */
+.jv-display {
+  color: var(--ink);
+}
+
+.jv-title {
+  color: var(--ink);
+}
+
+.jv-h1 {
+  color: #000;
+}
+
+.jv-h4 {
+  color: var(--fg-primary);
+}
+
+.jv-sheet-title {
+  font-size: var(--fs-h4);
+  font-weight: var(--fw-medium);
+  color: var(--fg-primary);
+}
+
+/* Body --------------------------------------------------------- */
+.jv-body {
+  color: var(--gray-800);
+}
+
+.jv-list-title {
+  color: var(--ink);
+}
+
+.jv-list-meta {
+  color: var(--gray-500);
+}
+
+/* Labels / eyebrows — "Blueprint" metadata --------------------- */
+.jv-eyebrow {       /* "PROJECTS", "CONTEXTS" — wide-tracked caps */
+  color: var(--gray-400);
+  text-transform: uppercase;
+}
+
+.jv-micro-eyebrow {   /* "REMINDERS", "DUE DATE" — tiniest blueprint label */
+  color: var(--gray-400);
+  text-transform: uppercase;
+}
+
+.jv-project-crumb {   /* folder breadcrumb above task title */
+  color: var(--jeeves-primary);
+  text-transform: uppercase;
+}
+
+/* Numbers — Contextual. Add .jv-tabular (or inline tabular-nums)
+   where alignment matters — schedules, counts, durations. Uses
+   Manrope's own tabular digits via OpenType; no separate font. */
+.jv-tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  letter-spacing: 0;
+}
+
+.jv-hint {
+  color: var(--gray-300);
+}
+
+/* Common semantic aliases ------------------------------------- */
+.fg-1 { color: var(--fg-primary); }
+.fg-2 { color: var(--fg-secondary); }
+.fg-3 { color: var(--fg-muted); }
+.fg-brand { color: var(--jeeves-primary); }
+
+/* Icon helper — renders Material Symbols at body weight ----- */
+.jv-icon {
+  font-family: var(--font-icon);
+  font-weight: normal;
+  font-style: normal;
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+}

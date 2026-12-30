@@ -1,0 +1,566 @@
+[
+ {
+  "name": "Arch-AllDone",
+  "title": "All of them done: the Project goes to Done with them, and Undo takes back both",
+  "x": 2200,
+  "y": 8709
+ },
+ {
+  "name": "Arch-Back",
+  "title": "Restored from Done, as an Outcome is. There is room for one more step",
+  "x": 2640,
+  "y": 8709
+ },
+ {
+  "name": "Arch-InTrash",
+  "title": "In Trash: one row, which opens the Project. Restore it there, or any one of its Outcomes",
+  "x": 3520,
+  "y": 8709
+ },
+ {
+  "name": "Arch-Open",
+  "title": "Marked as done with Outcomes still open: Jeeves asks whether they were done",
+  "x": 1760,
+  "y": 8709
+ },
+ {
+  "name": "Arch-Trash",
+  "title": "Given up: the whole Project trashed from its menu, with Undo",
+  "x": 3080,
+  "y": 8709
+ },
+ {
+  "name": "Day-Focus",
+  "title": "Focus Mode on an Outcome that cannot start yet: said, not blocked",
+  "x": 1760,
+  "y": 11333
+ },
+ {
+  "name": "Day-Now",
+  "title": "Today’s Plan: the later one keeps its place, without a Start button",
+  "x": 1320,
+  "y": 11333
+ },
+ {
+  "name": "Day-Off",
+  "title": "Get quotes taken off: the message names what went with it",
+  "x": 440,
+  "y": 11333
+ },
+ {
+  "name": "Day-Shutdown",
+  "title": "Evening Shutdown: one question, and Book the van follows it",
+  "x": 2200,
+  "y": 11333
+ },
+ {
+  "name": "Day-Timeline",
+  "title": "The timeline: the later one comes after, with other work between",
+  "x": 880,
+  "y": 11333
+ },
+ {
+  "name": "Day-UpNext",
+  "title": "Up Next: Book the van is offered because Get quotes is on the Plan",
+  "x": 0,
+  "y": 11333
+ },
+ {
+  "name": "Done-Focus",
+  "title": "The last one done in Focus Mode",
+  "x": 0,
+  "y": 8709
+ },
+ {
+  "name": "Done-Later",
+  "title": "Dismissed: it waits at the top with the question, and Jeeves does not ask again",
+  "x": 1320,
+  "y": 8709
+ },
+ {
+  "name": "Done-List",
+  "title": "The last one done from a list",
+  "x": 440,
+  "y": 8709
+ },
+ {
+  "name": "Done-Shutdown",
+  "title": "The last one done in Evening Shutdown: asked there, before the next card",
+  "x": 880,
+  "y": 8709
+ },
+ {
+  "name": "Hold-Ask",
+  "title": "Someday/Maybe chosen on one Outcome: it means the whole Project, or the step is not needed",
+  "x": 440,
+  "y": 7309
+ },
+ {
+  "name": "Hold-AskMany",
+  "title": "For several at once: one question, every Project named",
+  "x": 880,
+  "y": 7309
+ },
+ {
+  "name": "Hold-Outcome",
+  "title": "An Outcome of a Project in Someday/Maybe: the mark sits on the Project’s line",
+  "x": 1320,
+  "y": 7309
+ },
+ {
+  "name": "Hold-Put",
+  "title": "From the Project’s menu: done at once, with Undo. The choice was already about the whole Project",
+  "x": 0,
+  "y": 7309
+ },
+ {
+  "name": "Hold-Started",
+  "title": "Moved to Next: the whole Project, and what can start now",
+  "x": 2200,
+  "y": 7309
+ },
+ {
+  "name": "In-Add",
+  "title": "On the Project page: Add Outcomes, from those still open",
+  "x": 4400,
+  "y": 4542
+ },
+ {
+  "name": "In-Bulk",
+  "title": "Two loose Outcomes selected in Next: Project joins the bar",
+  "x": 2200,
+  "y": 4542
+ },
+ {
+  "name": "In-BulkMixed",
+  "title": "Several, from different Projects: none is ticked, and the line says what is lost",
+  "x": 3520,
+  "y": 4542
+ },
+ {
+  "name": "In-HoldAsk",
+  "title": "A Someday/Maybe Outcome into a Project: it goes where the Project is, and the picker says so",
+  "x": 3960,
+  "y": 4542
+ },
+ {
+  "name": "In-Moved",
+  "title": "Moved, and undone if need be",
+  "x": 1320,
+  "y": 4542
+ },
+ {
+  "name": "In-Name",
+  "title": "A name you do not have yet: one tap makes the Project",
+  "x": 2640,
+  "y": 4542
+ },
+ {
+  "name": "In-NameDone",
+  "title": "Named: they stand together at the top of Next",
+  "x": 3080,
+  "y": 4542
+ },
+ {
+  "name": "In-Out",
+  "title": "Taken out",
+  "x": 1760,
+  "y": 4542
+ },
+ {
+  "name": "In-Pick",
+  "title": "From the Outcome’s screen: one sheet, to find a Project or name a new one",
+  "x": 0,
+  "y": 4542
+ },
+ {
+  "name": "In-PickMove",
+  "title": "Already in another Project: the cost of moving is said beforehand",
+  "x": 880,
+  "y": 4542
+ },
+ {
+  "name": "In-PickNone",
+  "title": "No Projects yet: the same sheet, with nothing to list",
+  "x": 440,
+  "y": 4542
+ },
+ {
+  "name": "Key",
+  "title": "The marks",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "List-Done",
+  "title": "Done: a finished Project is one row. The finished part of one still going stands as a group",
+  "x": 2200,
+  "y": 9980
+ },
+ {
+  "name": "List-Next",
+  "title": "Next: three Projects, two of them with a single Outcome here",
+  "x": 0,
+  "y": 9980
+ },
+ {
+  "name": "List-Places",
+  "title": "Places: the Place still leads, and a Project’s Outcomes keep together inside it",
+  "x": 440,
+  "y": 9980
+ },
+ {
+  "name": "List-Search",
+  "title": "Search: only Outcomes match, so only Outcomes are listed",
+  "x": 880,
+  "y": 9980
+ },
+ {
+  "name": "List-Someday",
+  "title": "Someday/Maybe: a Project here is one row, and opens the Project",
+  "x": 1760,
+  "y": 9980
+ },
+ {
+  "name": "Main",
+  "title": "Projects: one waiting for your word, one in Someday/Maybe, one with no Outcomes, one long name",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Mid-Project",
+  "title": "840 px: the open Project, with the lines beside the words and no separate drawing",
+  "x": 920,
+  "y": 2800
+ },
+ {
+  "name": "Mid-Projects",
+  "title": "840 px: the list alone. A Project opens in its place",
+  "x": 0,
+  "y": 2800
+ },
+ {
+  "name": "Order-Add",
+  "title": "“And after…” opens the same list as on the Outcome’s screen",
+  "x": 440,
+  "y": 2880
+ },
+ {
+  "name": "Order-Ignored",
+  "title": "Two devices made a loop: the page says which one was ignored",
+  "x": 2640,
+  "y": 2880
+ },
+ {
+  "name": "Order-Pick",
+  "title": "On the Outcome’s screen: “Starts after” opens the Project’s other Outcomes. Tick to add, untick to remove",
+  "x": 1320,
+  "y": 2880
+ },
+ {
+  "name": "Order-PickLoop",
+  "title": "What already comes after Get quotes is not in the list, so a loop cannot be chosen",
+  "x": 1760,
+  "y": 2880
+ },
+ {
+  "name": "Order-PickNone",
+  "title": "Nothing left to choose: it says why",
+  "x": 2200,
+  "y": 2880
+ },
+ {
+  "name": "Order-Removed",
+  "title": "One removed with its cross: said once, with a way back",
+  "x": 880,
+  "y": 2880
+ },
+ {
+  "name": "Order-Set",
+  "title": "What needs what: every “Starts after” of the Project on one page. The cross removes one, the blue button adds one",
+  "x": 0,
+  "y": 2880
+ },
+ {
+  "name": "Order-Try",
+  "title": "Try it: remove one with its cross, add one with a blue button",
+  "x": 3080,
+  "y": 2880
+ },
+ {
+  "name": "Outcome-Full",
+  "title": "In a Project, and blocked. The Plan is gone",
+  "x": 0,
+  "y": 5869
+ },
+ {
+  "name": "Outcome-History",
+  "title": "History, read-only: each finished next action, how it ended, and the time",
+  "x": 880,
+  "y": 5869
+ },
+ {
+  "name": "Outcome-None",
+  "title": "No Project, no next action",
+  "x": 440,
+  "y": 5869
+ },
+ {
+  "name": "Outcome-Peek",
+  "title": "The smaller sheet in Daily Planning: the same parts, same words",
+  "x": 3080,
+  "y": 5869
+ },
+ {
+  "name": "Page-AllDone",
+  "title": "Nothing left open: the page keeps the question until it is answered",
+  "x": 3080,
+  "y": 1270
+ },
+ {
+  "name": "Page-Archived",
+  "title": "Done: a record of what it took. Restore is the one button",
+  "x": 3520,
+  "y": 1270
+ },
+ {
+  "name": "Page-Branch",
+  "title": "A branch and a join: two can start now, one comes after both",
+  "x": 0,
+  "y": 1270
+ },
+ {
+  "name": "Page-Chain",
+  "title": "A simple chain of three",
+  "x": 440,
+  "y": 1270
+ },
+ {
+  "name": "Page-Hold",
+  "title": "In Someday/Maybe: the whole Project, and one tap moves it to Next",
+  "x": 2640,
+  "y": 1270
+ },
+ {
+  "name": "Page-Hold2",
+  "title": "The Project afterwards, in the list and the picker",
+  "x": 1760,
+  "y": 7309
+ },
+ {
+  "name": "Page-Large",
+  "title": "A large Project after the update: 4 open, 15 done, 3 trashed. Only the open ones take space",
+  "x": 3960,
+  "y": 1270
+ },
+ {
+  "name": "Page-LargeOpen",
+  "title": "The same page with “15 done” open: newest first, no lines",
+  "x": 4400,
+  "y": 1270
+ },
+ {
+  "name": "Page-Menu",
+  "title": "The page’s menu: the same three places an Outcome can go, for the whole Project",
+  "x": 4840,
+  "y": 1270
+ },
+ {
+  "name": "Page-NoOrder",
+  "title": "Nothing starts after anything: no lines, and nothing is Later",
+  "x": 880,
+  "y": 1270
+ },
+ {
+  "name": "Page-None",
+  "title": "No Outcomes",
+  "x": 1760,
+  "y": 1270
+ },
+ {
+  "name": "Page-One",
+  "title": "One Outcome only: nothing else could come first, so the button is not there",
+  "x": 1320,
+  "y": 1270
+ },
+ {
+  "name": "Page-OnlyTrashed",
+  "title": "Only trashed Outcomes: the Project itself can be trashed",
+  "x": 2200,
+  "y": 1270
+ },
+ {
+  "name": "Page-Rename",
+  "title": "Changing the name",
+  "x": 5280,
+  "y": 1270
+ },
+ {
+  "name": "Projects-Empty",
+  "title": "No Projects at all: how one comes about",
+  "x": 880,
+  "y": 0
+ },
+ {
+  "name": "Projects-Loading",
+  "title": "Opening for the first time",
+  "x": 1320,
+  "y": 0
+ },
+ {
+  "name": "Projects-Menu",
+  "title": "The side menu: one Projects entry, Folders keep theirs",
+  "x": 440,
+  "y": 0
+ },
+ {
+  "name": "Small-Bulk",
+  "title": "The selection bar: a count and four words",
+  "x": 800,
+  "y": 13853
+ },
+ {
+  "name": "Small-Hold",
+  "title": "The Someday/Maybe question",
+  "x": 1600,
+  "y": 13853
+ },
+ {
+  "name": "Small-Order",
+  "title": "What needs what",
+  "x": 400,
+  "y": 13853
+ },
+ {
+  "name": "Small-Outcome",
+  "title": "The Outcome’s screen",
+  "x": 1200,
+  "y": 13853
+ },
+ {
+  "name": "Small-Page",
+  "title": "The Project page",
+  "x": 0,
+  "y": 13853
+ },
+ {
+  "name": "State-Error",
+  "title": "A change that could not be saved: one plain line, everywhere",
+  "x": 2000,
+  "y": 13853
+ },
+ {
+  "name": "Step-Done",
+  "title": "Added: the Outcome now shows its Project, and what follows",
+  "x": 2640,
+  "y": 5869
+ },
+ {
+  "name": "Step-In",
+  "title": "Add next step, in a Project: one question",
+  "x": 1320,
+  "y": 5869
+ },
+ {
+  "name": "Step-Name",
+  "title": "With no Project, 1 of 2: the same sheet. Find one, or type a new name",
+  "x": 1760,
+  "y": 5869
+ },
+ {
+  "name": "Step-Name2",
+  "title": "With no Project, 2 of 2: the step",
+  "x": 2200,
+  "y": 5869
+ },
+ {
+  "name": "What-Ask",
+  "title": "After work on an Outcome: four answers, and one thing to add",
+  "x": 0,
+  "y": 12593
+ },
+ {
+  "name": "What-More",
+  "title": "More to do: the new next action replaces the old, for today or for later",
+  "x": 440,
+  "y": 12593
+ },
+ {
+  "name": "What-Step",
+  "title": "A next step added: it is noted, and the question still stands",
+  "x": 880,
+  "y": 12593
+ },
+ {
+  "name": "Wide-Drag",
+  "title": "Adding by dragging from a ring: the sentence appears before you let go",
+  "x": 1520,
+  "y": 0
+ },
+ {
+  "name": "Wide-DragLoop",
+  "title": "Dragging into a loop: refused before you let go",
+  "x": 3040,
+  "y": 0
+ },
+ {
+  "name": "Wide-Keys",
+  "title": "The same by keyboard: arrows move between Outcomes, Enter on one opens its “Starts after” list",
+  "x": 6080,
+  "y": 0
+ },
+ {
+  "name": "Wide-Large",
+  "title": "A large Project: only the open Outcomes are drawn. Done and trashed stay as two lines",
+  "x": 7600,
+  "y": 0
+ },
+ {
+  "name": "Wide-Next",
+  "title": "Next: the same groups by Project, on the full width",
+  "x": 0,
+  "y": 1420
+ },
+ {
+  "name": "Wide-Outcome",
+  "title": "An Outcome beside its list: the Project picker opens next to its line",
+  "x": 1520,
+  "y": 1420
+ },
+ {
+  "name": "Wide-Planning",
+  "title": "Daily Planning: the Plan, Up Next and the timeline at once",
+  "x": 3040,
+  "y": 1420
+ },
+ {
+  "name": "Wide-Project",
+  "title": "Projects: the list and the open Project side by side, with what starts after what drawn beside its words",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Wide-Remove",
+  "title": "Removing: select a line, and it says what it means",
+  "x": 4560,
+  "y": 0
+ },
+ {
+  "name": "In-PickMany",
+  "title": "With 58 Projects: the last three used, then all by name. The list scrolls under the search",
+  "x": 4840,
+  "y": 4542
+ },
+ {
+  "name": "In-PickFind",
+  "title": "Typing narrows it, and the same words can name a new one",
+  "x": 5280,
+  "y": 4542
+ },
+ {
+  "name": "List-SearchProject",
+  "title": "A Project that matches is one row. Outcomes in it that match too are nested under it",
+  "x": 1320,
+  "y": 9980
+ }
+]
