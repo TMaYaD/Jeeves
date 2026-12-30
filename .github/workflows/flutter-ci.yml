@@ -36,6 +36,7 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-hold-file.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
       - "infra/ci/windows-toast-launch-check.ps1"
@@ -75,6 +76,7 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-hold-file.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
       - "infra/ci/windows-toast-launch-check.ps1"
@@ -255,11 +257,17 @@ jobs:
               - 'infra/ci/windows-sprint-indicator-check.ps1'
               - 'app/lib/services/sprint_indicator*.dart'
               - 'app/lib/providers/sprint_indicator_host.dart'
+              - 'infra/ci/windows-hold-file.ps1'
+              - 'app/lib/sync/vault/**'
+              - 'app/lib/providers/vault_sync_provider.dart'
+              - 'app/test/sync/vault/**'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
             # What can break the Linux app: as for the Windows app.
             linux:
               - 'app/linux/**'
+              - 'app/lib/sync/vault/**'
+              - 'app/lib/providers/vault_sync_provider.dart'
               - 'infra/ci/linux-app-check.sh'
               - 'infra/ci/linux-sync-check.sh'
               - 'infra/ci/linux-with-keyring.sh'
@@ -820,6 +828,12 @@ jobs:
       - name: Build the app
         working-directory: app
         run: flutter build windows --debug
+
+      # Real NTFS and real Windows file locking, which the Linux suite cannot
+      # show.
+      - name: Check the vault folder on Windows
+        working-directory: app
+        run: flutter test test/sync/vault/vault_folder_test.dart test/sync/vault/vault_folder_windows_test.dart test/sync/vault/vault_plugin_behaviour_test.dart
 
       # The real app over the real store, in this order, with no network: the
       # last step finds that what the first one left behind survived the app
