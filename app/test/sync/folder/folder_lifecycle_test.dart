@@ -1018,6 +1018,28 @@ void main() {
       return container.read(folderSyncControllerProvider.future);
     }
 
+    test('a folder that went away shows as an error until it is chosen again', () async {
+      final controller = await turnedOn();
+      watchIndicator();
+      await shows(SyncStatus.syncingThroughFolder);
+
+      final original = directory.path;
+      final moved = directory.renameSync('$original-moved');
+      addTearDown(() async {
+        final host = await container.read(syncHostProvider.future);
+        await host.detach(opLogFolderPluginId);
+        moved.deleteSync(recursive: true);
+        Directory(original).createSync();
+      });
+      await controller.scanNow();
+      await shows(SyncStatus.error);
+
+      await controller.turnOn(
+          location: moved.path, deviceLabel: 'Phone', acknowledgedUnencrypted: true);
+      await shows(SyncStatus.syncingThroughFolder);
+      expect(Directory(original).existsSync(), isFalse);
+    });
+
     test('a failed resume shows as an error until a retry works, without a flicker', () async {
       await turnedOn();
       await addOutcome(_outcomeA, 'One');

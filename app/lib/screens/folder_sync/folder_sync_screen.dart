@@ -139,17 +139,21 @@ class _FolderSyncScreenState extends ConsumerState<FolderSyncScreen> {
       actionKey: const Key('folder_sync_accept_unencrypted'),
     );
     if (!accepted || !mounted) return;
-    await _run(() async {
-      final platform = ref.read(folderPlatformProvider);
-      final location = await platform.pickFolder();
-      if (location == null) return;
-      final controller = await ref.read(folderSyncControllerProvider.future);
-      await controller.turnOn(
-        location: location,
-        acknowledgedUnencrypted: true,
-      );
-    });
+    await _pickAndTurnOn();
   }
+
+  /// Show the picker and turn folder sync on in what was chosen; cancelling
+  /// changes nothing. The warning has been accepted by then: just now, or when
+  /// the folder that is on was chosen, and any other folder is refused.
+  Future<void> _pickAndTurnOn() => _run(() async {
+        final location = await ref.read(folderPlatformProvider).pickFolder();
+        if (location == null) return;
+        final controller = await ref.read(folderSyncControllerProvider.future);
+        await controller.turnOn(
+          location: location,
+          acknowledgedUnencrypted: true,
+        );
+      });
 
   Future<void> _pair(FolderMemberCandidate member, FolderSyncSummary summary) async {
     final accepted = await _confirm(
@@ -191,21 +195,21 @@ class _FolderSyncScreenState extends ConsumerState<FolderSyncScreen> {
   @override
   Widget build(BuildContext context) {
     final summary = ref.watch(folderSyncSummaryProvider);
+    final failing = ref.watch(folderSyncRunStateProvider).value ==
+        FolderSyncRunState.failing;
     return Scaffold(
       appBar: AppBar(title: const Text('Sync through a folder')),
       backgroundColor: Colors.white,
       body: summary.when(
+        // A change in the run state reads the folder again: no spinner for that.
+        skipLoadingOnReload: true,
         loading: () => const Center(child: CircularProgressIndicator()),
         // The folder cannot be read right now, but turning folder sync off needs
         // no access to it: it only changes this device's own records.
         error: (error, _) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const Text(
-              'The folder cannot be read right now. Check that it is still '
-              'available, or turn folder sync off.',
-              key: Key('folder_sync_unreadable'),
-            ),
+            ..._attention(),
             if (_message != null) ...[
               const SizedBox(height: 12),
               Text(_message!,
@@ -219,6 +223,10 @@ class _FolderSyncScreenState extends ConsumerState<FolderSyncScreen> {
         data: (current) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (current != null && failing) ...[
+              ..._attention(),
+              const SizedBox(height: 16),
+            ],
             const Text(
               'Choose a folder that your file sync app (Syncthing, Nextcloud, '
               'Dropbox, …) keeps the same on each of your devices. No account or '
@@ -250,6 +258,25 @@ class _FolderSyncScreenState extends ConsumerState<FolderSyncScreen> {
       ),
     );
   }
+
+  /// The folder that is on cannot be used: say so, and offer to choose it again
+  /// where it is now.
+  List<Widget> _attention() => [
+        const Text(
+          'Jeeves cannot use the folder. It may have been moved or deleted, or '
+          'its disk may not be connected. If it has moved, choose it where it '
+          'is now. If it is gone, turn folder sync off and start again in a new '
+          'folder.',
+          key: Key('folder_sync_unreadable'),
+          style: TextStyle(color: Color(0xFFB91C1C)),
+        ),
+        const SizedBox(height: 12),
+        FilledButton(
+          key: const Key('folder_sync_choose_again'),
+          onPressed: _busy ? null : _pickAndTurnOn,
+          child: const Text('Choose the folder again'),
+        ),
+      ];
 
   List<Widget> _active(FolderSyncSummary summary) => [
         ListTile(
