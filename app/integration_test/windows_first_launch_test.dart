@@ -26,6 +26,12 @@ void main() {
     await planTheDay(tester, outcome, atTimeCheck: () async {
       await letRun(tester, const Duration(seconds: 1));
       expect(find.byKey(const Key('time_check_calendar_offer')), findsNothing);
+      expect(
+        find.text(
+          'No calendar connected. Tell me below how much time you have.',
+        ),
+        findsOneWidget,
+      );
     });
 
     await openEveryDrawerPlace(tester);
