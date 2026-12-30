@@ -1,4 +1,6 @@
 name: App CD
+# infra/ci/newer-android-build-shipped.sh reads the built commit from this title.
+run-name: App CD ${{ github.event.workflow_run.head_sha || github.sha }}
 
 on:
   workflow_run:
