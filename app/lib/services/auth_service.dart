@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api_service.dart';
+import 'linux_keyring.dart';
 import 'mac_keychain.dart';
 
 const _kAccessTokenKey = 'jwt_token';
@@ -133,10 +134,18 @@ class AuthService {
     // interceptor only needs "a token to retry with, or nothing", and a null
     // means "propagate the original error" (`api_service.dart`). Which *kind* of
     // failure it was matters only to session restore.
-    _api.setOnUnauthorized(() async => switch (await refreshSession()) {
+    _api.setOnUnauthorized(() async {
+      try {
+        return switch (await refreshSession()) {
           SessionRefreshed(:final accessToken) => accessToken,
           _ => null,
-        });
+        };
+      } catch (error) {
+        // A keyring locked while the app runs: the caller sees the 401.
+        if (isKeyringUnavailable(error)) return null;
+        rethrow;
+      }
+    });
   }
 
   final ApiService _api;
@@ -159,9 +168,18 @@ class AuthService {
   }
 
   Future<void> clearTokens() async {
+    try {
+      // Refresh token first: if only one delete lands, the access token that is
+      // left still names the account at an offline relaunch.
+      await _storage.delete(_kRefreshTokenKey);
+      await _storage.delete(_kAccessTokenKey);
+    } catch (error) {
+      // A shut Linux keyring refuses the sign-out, so the user stays signed in
+      // and the client keeps the token it was sending.
+      if (!isKeyringUnavailable(error)) _api.clearAuthToken();
+      rethrow;
+    }
     _api.clearAuthToken();
-    await _storage.delete(_kAccessTokenKey);
-    await _storage.delete(_kRefreshTokenKey);
   }
 
   /// Attempt a silent token refresh using the stored refresh token.
@@ -200,10 +218,17 @@ class AuthService {
     }
   }
 
+  /// Asks the Linux keyring before the server is asked, so no account or
+  /// session is created that this device cannot keep. Throws when it is shut.
+  Future<void> _requireKeyring() async {
+    if (usesLinuxKeyring) await getRefreshToken();
+  }
+
   Future<({String accessToken, String refreshToken})> login(
     String email,
     String password,
   ) async {
+    await _requireKeyring();
     final response = await _api.post('/session', {
       'email': email,
       'password': password,
@@ -221,6 +246,7 @@ class AuthService {
     String email,
     String password,
   ) async {
+    await _requireKeyring();
     final response = await _api.post('/user', {
       'email': email,
       'password': password,

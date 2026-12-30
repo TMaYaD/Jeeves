@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+# Prove that the real Linux app signs in and syncs (#1466).
+#
+#   no-keyring  with nothing serving the Secret Service, the app says sign-in
+#               needs a keyring, asks no server and keeps running. Run it before
+#               a keyring is installed. It removes Jeeves's data afterwards.
+#   sync        it founds an account, keeps working while the server is gone,
+#               catches up when it returns, joins again from nothing and signs
+#               out, with a second device without a screen looking on. Tokens and
+#               Device keys are in the keyring and in no file of Jeeves's.
+#
+# The app is built once from app/integration_test/linux_sync_journey.dart, and
+# each run is one opening of that app, ended by ending its process.
+#
+# It empties the app's own store and keyring item, so it runs in CI only. The
+# recovery passphrase it prints on a failure belongs to a throwaway account on
+# the runner's own server. It never prints a token or a key.
+#
+# Usage: dbus-run-session -- xvfb-run -a infra/ci/linux-sync-check.sh no-keyring <app>
+#        dbus-run-session -- infra/ci/linux-with-keyring.sh \
+#          xvfb-run -a infra/ci/linux-sync-check.sh sync <app>
+#   <app>  the release `jeeves` built from the journey, relative to the current
+#          directory
+#
+# `sync` needs the server already started (infra/ci/sync-server.sh start), and
+# flutter and uv on PATH.
+#
+# Exit status: 0 when every check passed, 1 when one failed, 2 when called
+# wrongly or outside CI.
+set -euo pipefail
+
+if [ "$#" -ne 2 ] || { [ "$1" != "no-keyring" ] && [ "$1" != "sync" ]; }; then
+  echo "usage: $0 no-keyring|sync <app>" >&2
+  exit 2
+fi
+if [ "${CI:-}" != "true" ]; then
+  echo "This empties the real Jeeves store and keyring item: it runs only where CI=true." >&2
+  exit 2
+fi
+
+mode="$1"
+app="$2"
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+app_dir="${script_dir}/../../app"
+work_dir="$(mktemp -d)"
+
+# APPLICATION_ID in app/linux/CMakeLists.txt, and the name the storage plugin
+# gives its one keyring item.
+application_id="loonyb.in.jeeves"
+keyring_account="${application_id}.secureStorage"
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/${application_id}"
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/${application_id}"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/${application_id}"
+
+email="sync-check-$(date +%s)@example.com"
+password="throwaway-password"
+passphrase=""
+host_name="$(hostname)"
+launch_count=0
+app_pid=""
+run_output=""
+
+running() { kill -0 "$1" 2>/dev/null; }
+ended() { ! running "$1"; }
+
+clean_up() {
+  if [ -n "$app_pid" ] && running "$app_pid"; then
+    kill -KILL "$app_pid" 2>/dev/null || true
+  fi
+  rm -rf "$work_dir"
+}
+trap clean_up EXIT
+
+fail() {
+  echo "::error::$1"
+  local output="$work_dir/run-${launch_count}.out"
+  if [ -f "$output" ]; then
+    echo "--- ${output##*/} ---"
+    cat "$output"
+  fi
+  exit 1
+}
+
+# Waits up to $1 seconds for the rest of the arguments to succeed.
+wait_up_to() {
+  local deadline=$((SECONDS + $1))
+  shift
+  until "$@"; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 1
+  done
+}
+
+# Opens the app for the run $1.
+open_run() {
+  launch_count=$((launch_count + 1))
+  run_output="${work_dir}/run-${launch_count}.out"
+  JEEVES_SYNC_RUN="$1" \
+    JEEVES_SYNC_EMAIL="$email" \
+    JEEVES_SYNC_PASSWORD="$password" \
+    JEEVES_SYNC_PASSPHRASE="$passphrase" \
+    "$app" >"$run_output" 2>&1 </dev/null &
+  app_pid=$!
+}
+
+# What a run writes when it has gone wrong.
+run_failures='SYNC-RUN-FAILED|EXCEPTION CAUGHT BY|Some tests failed'
+
+# Waits up to $2 seconds for the open app to write the line starting $1.
+await_line() {
+  local deadline=$((SECONDS + $2))
+  until grep -q -F "$1" "$run_output"; do
+    if grep -q -E "$run_failures" "$run_output"; then
+      # What follows the first line is the reason.
+      sleep 5
+      fail "The run failed before writing '$1'."
+    fi
+    running "$app_pid" || fail "The app ended before writing '$1'."
+    [ "$SECONDS" -lt "$deadline" ] || fail "No '$1' within $2 seconds."
+    sleep 2
+  done
+}
+
+# Ends the process, which also checks that it was still alive. The next run may
+# start only once it has ended: until then a new copy exits at once.
+close_app() {
+  running "$app_pid" || fail "The app had ended on its own."
+  kill "$app_pid"
+  wait_up_to 30 ended "$app_pid" || fail "Jeeves was still running 30 seconds after it was told to end."
+  app_pid=""
+  if grep -q -E "${run_failures}|Unhandled [Ee]xception|MissingPluginException" "$run_output"; then
+    fail "The app raised an exception."
+  fi
+}
+
+# The other device, which looks for what the app has made as far as $1.
+second_device() {
+  (
+    cd "$app_dir"
+    JEEVES_SYNC_SEEN="$1" \
+      JEEVES_SYNC_EMAIL="$email" \
+      JEEVES_SYNC_PASSWORD="$password" \
+      JEEVES_SYNC_PASSPHRASE="$passphrase" \
+      JEEVES_SYNC_DEVICE_NAME="$host_name" \
+      flutter test --tags live-server --run-skipped \
+      test/live_server/second_device_test.dart \
+      --plain-name 'sees what the app made'
+  ) || fail "The second device did not see what the app made ($1)."
+}
+
+# Fails if anything on this session bus has, or can start, a Secret Service.
+expect_no_secret_service() {
+  local method names
+  for method in ListNames ListActivatableNames; do
+    names="$(dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+      /org/freedesktop/DBus "org.freedesktop.DBus.${method}")" ||
+      fail "Could not ask the session bus for ${method}."
+    if grep -q -F '"org.freedesktop.secrets"' <<<"$names"; then
+      fail "Something on this bus provides org.freedesktop.secrets."
+    fi
+  done
+}
+
+# Removes Jeeves's keyring item, if there is one.
+delete_keyring_item() {
+  secret-tool clear account "$keyring_account" || true
+  if secret-tool lookup account "$keyring_account" >/dev/null 2>&1; then
+    fail "The keyring item would not go."
+  fi
+}
+
+# Both tokens and a Device key are in the keyring item, and in no file under
+# Jeeves's own folders. Prints names only, never a value.
+expect_secrets_in_keyring_only() {
+  local values="${work_dir}/secrets" item status=0 matches folder
+  local folders=()
+  item="$(secret-tool lookup account "$keyring_account")" ||
+    fail "No keyring item for ${keyring_account}."
+  python3 -I -c '
+import json, sys
+
+item = json.load(sys.stdin)
+values = []
+for name in ("jwt_token", "refresh_token"):
+    if not item.get(name):
+        sys.exit("The keyring item holds no " + name)
+    values.append(item[name])
+device_keys = [name for name in item if name.startswith("jeeves/sync/device_keys/")]
+if not device_keys:
+    sys.exit("The keyring item holds no Device key")
+for name in device_keys:
+    keys = json.loads(item[name])
+    values += [keys["sign_seed"], keys["kex_seed"]]
+with open(sys.argv[1], "w") as out:
+    out.write("\n".join(values) + "\n")
+print("The keyring item holds: " + ", ".join(sorted(item)))
+' "$values" <<<"$item" || fail "The keyring item is not as expected."
+
+  [ -d "$data_dir" ] || fail "No Jeeves data folder at ${data_dir}."
+  for folder in "$data_dir" "$config_dir" "$cache_dir"; do
+    if [ -d "$folder" ]; then folders+=("$folder"); fi
+  done
+  matches="$(grep -r -a -l -F -f "$values" -- "${folders[@]}")" || status=$?
+  rm -f "$values"
+  case "$status" in
+    0) fail "A token or Device key is readable in: ${matches}" ;;
+    1) ;;
+    *) fail "Could not search Jeeves's folders." ;;
+  esac
+}
+
+expect_signed_out() {
+  local item
+  # Signing out keeps the item, for the Device keys: a failed lookup says nothing
+  # about the tokens.
+  item="$(secret-tool lookup account "$keyring_account")" ||
+    fail "Could not read the keyring item after signing out."
+  if grep -q -E '"(jwt_token|refresh_token)"' <<<"$item"; then
+    fail "A session token stayed in the keyring after signing out."
+  fi
+}
+
+[ -x "$app" ] || fail "No app at ${app}."
+
+if [ "$mode" = "no-keyring" ]; then
+  echo "CHECK: without a keyring, the app says so and keeps working"
+  expect_no_secret_service
+  open_run no-keyring
+  await_line "SYNC-RUN-PASSED no-keyring" 600
+  close_app
+  rm -rf "$data_dir" "$config_dir" "$cache_dir"
+  echo "OK: said sign-in needs a keyring, asked no server and stayed up"
+  exit 0
+fi
+
+delete_keyring_item
+
+echo "CHECK: found an account on Linux"
+open_run found
+await_line "SYNC-RUN-PASSED found" 900
+passphrase="$(sed -n 's/^SYNC-RUN-PASSPHRASE //p' "$run_output" | tail -1)"
+[ -n "$passphrase" ] || fail "The run printed no recovery passphrase."
+close_app
+echo "OK: created an account, founded it, and the indicator says synced"
+
+echo "CHECK: the tokens and Device keys are in the keyring, and in no file"
+expect_secrets_in_keyring_only
+echo "OK: in the keyring only"
+
+echo "CHECK: a second device joins and sees what was made before there was an account"
+second_device found
+echo "OK: the Capture, the Outcome, the day's plan and the host name arrived"
+
+echo "CHECK: offline, the app stays signed in and keeps working"
+"${script_dir}/sync-server.sh" stop
+open_run offline
+await_line "SYNC-RUN-PASSED offline" 600
+close_app
+echo "OK: no passphrase asked; a Capture and a planned Outcome made offline"
+
+echo "CHECK: after a relaunch the offline edits sync, and changes arrive live"
+"${script_dir}/sync-server.sh" start
+open_run online
+await_line "SYNC-RUN-READY" 600
+second_device offline
+await_line "SYNC-RUN-PASSED online" 300
+close_app
+echo "OK: the other device saw the offline edits, and its Capture appeared on Linux"
+
+echo "CHECK: an empty Linux device joins with the passphrase, then signs out"
+delete_keyring_item
+open_run join
+await_line "SYNC-RUN-PASSED join" 900
+close_app
+expect_signed_out
+echo "OK: everything came back on joining, and signing out removed the session"

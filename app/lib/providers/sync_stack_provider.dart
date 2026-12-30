@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/api_service.dart';
+import '../services/linux_keyring.dart';
 import '../sync/device_key_store.dart';
 import '../sync/host/sync_host_service.dart';
 import '../sync/http_sync_transport.dart';
@@ -125,4 +126,4 @@ final FutureProvider<SyncStack> syncStackProvider =
     host: await ref.watch(syncHostProvider.future),
     nowMs: () => DateTime.now().millisecondsSinceEpoch,
   );
-});
+}, retry: retryUnlessKeyringUnavailable);

@@ -13,6 +13,7 @@
 #   make web                run the app in Chrome
 #   make macos              run the macOS desktop build
 #   make linux              run the Linux desktop build
+#   make linux-release      the same, a release build against the live server
 #   make windows            run the Windows desktop build
 #   make emulator-android   just boot the Android emulator
 #   make emulator-ios       just boot the iOS Simulator
@@ -42,7 +43,7 @@ IOS_DEVICE ?= iPhone 15
 WEB_DEVICE ?=
 WEB_PORT   ?= 8787
 
-.PHONY: help setup backend backend-down macos-release windows-release \
+.PHONY: help setup backend backend-down macos-release windows-release linux-release \
         android seeker web macos iphone ios windows linux \
         emulator-android emulator-ios \
         detect-chromium \
@@ -185,6 +186,9 @@ macos-release: setup ## Run the macOS release build, against the live server
 
 linux: setup ## Run app as a Linux desktop build
 	cd $(APP_DIR) && flutter run -d linux
+
+linux-release: setup ## Run the Linux release build, against the live server
+	cd $(APP_DIR) && flutter run -d linux --release
 
 windows: setup ## Run app as a Windows desktop build, against a server on localhost
 	cd $(APP_DIR) && flutter run -d windows

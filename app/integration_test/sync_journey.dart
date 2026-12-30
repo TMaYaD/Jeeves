@@ -1,5 +1,6 @@
 /// The desktop app syncing with other devices, against a real server: the runs
-/// the Mac (issue #1440) and Windows (issue #1473) checks share. Each platform's
+/// the Mac (issue #1440), Windows (issue #1473) and Linux (issue #1466) checks
+/// share. Each platform's
 /// journey is built once as an app of its own and opened once per run by its
 /// script, which says which run an opening is through `JEEVES_SYNC_RUN`.
 ///
@@ -48,7 +49,8 @@ Future<void> say(String line) async {
 
 /// Makes this a new device: no stores, no preferences and no credentials. A PC
 /// keeps its credentials in the folder emptied here; a Mac keeps them in the
-/// Keychain, which the script empties before the app starts.
+/// Keychain and Linux in the keyring, which the script empties before the app
+/// starts.
 Future<void> emptyTheApp() async {
   final support = await getApplicationSupportDirectory();
   for (final entry in support.listSync()) {
@@ -64,7 +66,8 @@ Future<void> _enter(WidgetTester tester, String key, String text) async {
   await letRun(tester);
 }
 
-Future<void> _enterCredentials(WidgetTester tester) async {
+/// Fills in the sign-in or create-account form with the script's account.
+Future<void> enterCredentials(WidgetTester tester) async {
   await _enter(tester, 'email_field', _given('JEEVES_SYNC_EMAIL'));
   await _enter(tester, 'password_field', _given('JEEVES_SYNC_PASSWORD'));
 }
@@ -150,7 +153,7 @@ Future<void> _found(WidgetTester tester) async {
   await tapKey(tester, 'sign_in_to_sync_tile');
   await tapWhenReady(tester, find.text("Don't have an account? Create one"));
   await waitFor(tester, find.byKey(const Key('create_account_button')));
-  await _enterCredentials(tester);
+  await enterCredentials(tester);
   await tapKey(tester, 'create_account_button');
   await waitFor(tester, titleBar('Inbox'), timeout: _serverWork);
 
@@ -208,7 +211,7 @@ Future<void> _online(WidgetTester tester) async {
 
 Future<void> _join(WidgetTester tester) async {
   await tapKey(tester, 'onboarding_sign_in');
-  await _enterCredentials(tester);
+  await enterCredentials(tester);
   await tapKey(tester, 'sign_in_button');
   await waitFor(tester, titleBar('Inbox'), timeout: _serverWork);
 

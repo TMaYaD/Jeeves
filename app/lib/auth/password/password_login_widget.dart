@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../screens/auth/auth_helpers.dart';
+import '../../services/linux_keyring.dart';
 import 'password_login_form.dart';
 
 /// Login widget for email + password auth.
@@ -44,11 +45,13 @@ class _PasswordLoginWidgetState extends ConsumerState<PasswordLoginWidget> {
         _isLoading = false;
         _errorMessage = authMessageFromDio(e);
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Something went wrong. Please try again.';
+        _errorMessage = isKeyringUnavailable(e)
+            ? keyringUnavailableMessage
+            : 'Something went wrong. Please try again.';
       });
     }
   }

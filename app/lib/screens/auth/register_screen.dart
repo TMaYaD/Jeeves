@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../providers/auth_provider.dart';
+import '../../services/linux_keyring.dart';
 import '../../widgets/jeeves_logo.dart';
 import 'auth_helpers.dart';
 
@@ -51,11 +52,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         _isLoading = false;
         _errorMessage = authMessageFromDio(e, duplicateStatusCode: 409);
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Something went wrong. Please try again.';
+        _errorMessage = isKeyringUnavailable(e)
+            ? keyringUnavailableMessage
+            : 'Something went wrong. Please try again.';
       });
     }
   }

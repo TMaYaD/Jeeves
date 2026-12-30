@@ -1,10 +1,12 @@
-import 'dart:typed_data';
-
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jeeves/services/api_service.dart';
 import 'package:jeeves/services/auth_service.dart';
+
+import '../support/locked_keyring.dart';
 
 // ---------------------------------------------------------------------------
 // Fakes
@@ -22,6 +24,14 @@ class _FakeStorage implements SecureStorage {
 
   @override
   Future<void> delete(String key) async => _store.remove(key);
+}
+
+class _LocksAfterFirstDelete extends LockableSecureStorage {
+  @override
+  Future<void> delete(String key) async {
+    await super.delete(key);
+    locked = true;
+  }
 }
 
 class _FakeApiService extends ApiService {
@@ -343,5 +353,87 @@ void main() {
       expect(token, 'tok123');
       expect(freshApi.capturedToken, 'tok123');
     });
+  });
+
+  test('a keyring that shuts before the tokens go keeps the client signed in',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final storage = LockableSecureStorage();
+    final api = ApiService(
+        baseUrl: 'http://jeeves.invalid', adapter: SessionIssuingAdapter());
+    final sut = AuthService(apiService: api, storage: storage);
+    await sut.saveTokens(SessionIssuingAdapter.accessToken, 'refresh');
+    storage.locked = true;
+
+    await expectLater(sut.clearTokens(), throwsA(isA<PlatformException>()));
+
+    expect(api.isAuthenticated, isTrue);
+  });
+
+  test('a keyring that shuts between the two deletes keeps the access token',
+      () async {
+    // The access token alone still names the account at an offline relaunch;
+    // a refresh token alone signs the device out.
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final storage = _LocksAfterFirstDelete()
+      ..entries['jwt_token'] = SessionIssuingAdapter.accessToken
+      ..entries['refresh_token'] = 'refresh';
+    final api = ApiService(
+        baseUrl: 'http://jeeves.invalid', adapter: SessionIssuingAdapter());
+    final sut = AuthService(apiService: api, storage: storage);
+
+    await expectLater(sut.clearTokens(), throwsA(isA<PlatformException>()));
+
+    expect(storage.entries.keys, ['jwt_token']);
+  });
+
+  group('login and register ask the Linux keyring before the server', () {
+    ({
+      LockableSecureStorage storage,
+      SessionIssuingAdapter adapter,
+      AuthService service,
+    }) fixture() {
+      final storage = LockableSecureStorage();
+      final adapter = SessionIssuingAdapter();
+      final api =
+          ApiService(baseUrl: 'http://jeeves.invalid', adapter: adapter);
+      return (
+        storage: storage,
+        adapter: adapter,
+        service: AuthService(apiService: api, storage: storage),
+      );
+    }
+
+    final calls = <String, Future<Object?> Function(AuthService)>{
+      'login': (service) => service.login('a@b.com', 'password'),
+      'register': (service) => service.register('a@b.com', 'password'),
+    };
+
+    for (final MapEntry(key: name, value: call) in calls.entries) {
+      test('$name sends nothing while the keyring is locked', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final (:storage, :adapter, :service) = fixture();
+        storage.locked = true;
+
+        await expectLater(call(service), throwsA(isA<PlatformException>()));
+        expect(adapter.requestedPaths, isEmpty);
+
+        storage.locked = false;
+        await call(service);
+        expect(adapter.requestedPaths, hasLength(1));
+        expect(storage.entries['refresh_token'], 'refresh');
+      });
+
+      test('$name makes no extra read off Linux', () async {
+        final (:storage, adapter: _, :service) = fixture();
+
+        await call(service);
+
+        expect(storage.readCount, 0);
+      });
+    }
   });
 }

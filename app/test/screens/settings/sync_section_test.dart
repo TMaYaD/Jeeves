@@ -23,15 +23,24 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/auth/auth_mode.dart';
+import 'package:jeeves/auth/password/password_auth_provider.dart';
 import 'package:jeeves/auth/session_gate.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/providers/auth_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
+import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/screens/settings/settings_screen.dart';
+import 'package:jeeves/services/api_service.dart';
+import 'package:jeeves/services/auth_service.dart';
+import 'package:jeeves/services/linux_keyring.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/locked_keyring.dart';
+import '../../support/not_enrolled_stack.dart';
 import '../../test_helpers.dart';
 
 class _StubNotificationService extends NotificationService {
@@ -47,7 +56,13 @@ class _StubNotificationService extends NotificationService {
   Future<void> cancelAll() async {}
 }
 
-Future<void> _pumpSettings(WidgetTester tester, SessionGate gate) async {
+/// [keyring] swaps in the real session over that secure storage.
+Future<void> _pumpSettings(
+  WidgetTester tester,
+  SessionGate gate, {
+  LockableSecureStorage? keyring,
+  Future<void> Function()? assembleStack,
+}) async {
   // A viewport tall enough to inflate the whole list, so "the section is not
   // there" cannot be confused with "the section is below the fold".
   tester.view.physicalSize = const Size(1200, 6000);
@@ -59,8 +74,21 @@ Future<void> _pumpSettings(WidgetTester tester, SessionGate gate) async {
 
   final db = GtdDatabase(NativeDatabase.memory());
   addTearDown(db.close);
+  final api = ApiService(
+      baseUrl: 'http://jeeves.invalid', adapter: SessionIssuingAdapter());
   final container = ProviderContainer(
     overrides: [
+      if (keyring != null) ...[
+        apiServiceProvider.overrideWithValue(api),
+        authServiceProvider
+            .overrideWithValue(AuthService(apiService: api, storage: keyring)),
+        authImplProvider.overrideWith(PasswordAuthProvider.new),
+        syncStackProvider.overrideWith((ref) async {
+          if (assembleStack == null) throw StateError('no stack here');
+          await assembleStack();
+          return NotEnrolledStack();
+        }),
+      ],
       nudgeBoundaryTickProvider.overrideWithValue(0),
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider.overrideWithValue(_StubNotificationService()),
@@ -68,6 +96,11 @@ Future<void> _pumpSettings(WidgetTester tester, SessionGate gate) async {
   );
   addTearDown(container.dispose);
   await container.read(syncedPreferencesProvider.future);
+  // The app reaches a signed-in gate only after restoring the session, which is
+  // what names the account; a shut keyring refuses the restore itself.
+  if (keyring != null && !keyring.locked && gate == SessionGate.ready) {
+    await container.read(authTokenProvider.future);
+  }
 
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -146,6 +179,74 @@ void main() {
         expect(find.text('Sync error'), findsNothing, reason: gate.name);
       }
     });
+  });
+
+  group('Settings — a locked keyring on Linux', () {
+    LockableSecureStorage signedInKeyring() => LockableSecureStorage()
+      ..entries['jwt_token'] = SessionIssuingAdapter.accessToken
+      ..entries['refresh_token'] = 'refresh';
+
+    testWidgets('says so instead of offering sign-in, and a tap tries again',
+        (tester) async {
+      final keyring = signedInKeyring()..locked = true;
+      await _pumpSettings(tester, SessionGate.checking, keyring: keyring);
+
+      expect(find.byKey(const Key('keyring_unavailable_tile')), findsOneWidget);
+      expect(find.text("Jeeves can't open your keyring"), findsOneWidget);
+      expect(find.text(keyringUnavailableMessage), findsOneWidget);
+      expect(find.byKey(const Key('sign_in_to_sync_tile')), findsNothing);
+
+      keyring.locked = false;
+      await tester.tap(find.byKey(const Key('keyring_unavailable_tile')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('keyring_unavailable_tile')), findsNothing);
+      expect(find.byKey(const Key('sign_out_tile')), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('says so when only the sync stack found it shut, and a tap '
+        'assembles again', (tester) async {
+      var shut = true;
+      var assembled = 0;
+      await _pumpSettings(
+        tester,
+        SessionGate.ready,
+        keyring: signedInKeyring(),
+        assembleStack: () async {
+          assembled++;
+          if (shut) throw keyringLocked();
+        },
+      );
+
+      expect(find.byKey(const Key('keyring_unavailable_tile')), findsOneWidget);
+      expect(find.byKey(const Key('sign_out_tile')), findsOneWidget);
+      expect(assembled, 1);
+
+      shut = false;
+      await tester.tap(find.byKey(const Key('keyring_unavailable_tile')));
+      await tester.pumpAndSettle();
+
+      expect(assembled, 2);
+      expect(find.byKey(const Key('keyring_unavailable_tile')), findsNothing);
+      expect(find.byKey(const Key('enrolment_ceremony_tile')), findsOneWidget);
+      expect(find.byKey(const Key('sign_out_tile')), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('a refused sign-out says the user is still signed in',
+        (tester) async {
+      final keyring = signedInKeyring();
+      await _pumpSettings(tester, SessionGate.ready, keyring: keyring);
+      keyring.locked = true;
+
+      await tester.tap(find.byKey(const Key('sign_out_tile')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Sign out'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(keyringSignOutRefusedMessage), findsOneWidget);
+      expect(find.byKey(const Key('sign_out_tile')), findsOneWidget);
+      expect(keyring.entries, hasLength(2));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
   });
 
   group('Settings — no cutover tooling', () {

@@ -9,7 +9,8 @@
 # It runs the app over the real Jeeves store, so it runs in CI only. Run it
 # inside a virtual display and a D-Bus session:
 #
-# Usage: dbus-run-session -- xvfb-run -a infra/ci/linux-app-check.sh
+# Usage: dbus-run-session -- infra/ci/linux-with-keyring.sh \
+#          xvfb-run -a infra/ci/linux-app-check.sh
 #
 # Exit status: 0 when every check passed, 1 when one failed, 2 when called
 # wrongly or outside CI.
@@ -126,7 +127,6 @@ for store in jeeves_domain.sqlite jeeves_sync.sqlite; do
   [ ! -e "$HOME/Documents/$store" ] || fail "${store} is in ${HOME}/Documents."
 done
 
-# `libsecret_error: KeyringLocked` warnings are expected: there is no keyring.
 echo "CHECK: the app raised no exception"
 # Without this line the output is not the running app's, and proves nothing.
 grep -q "Dart VM Service" "$output" || fail "flutter run never attached to the app."

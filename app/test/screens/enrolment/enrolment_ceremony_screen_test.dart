@@ -17,12 +17,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/providers/auth_provider.dart';
 import 'package:jeeves/screens/enrolment/enrolment_ceremony_runner.dart';
 import 'package:jeeves/screens/enrolment/enrolment_ceremony_screen.dart';
+import 'package:jeeves/services/linux_keyring.dart';
 import 'package:jeeves/services/secure_screen.dart';
 import 'package:jeeves/sync/enrolment.dart';
 import 'package:jeeves/sync/enrolment_state.dart';
 import 'package:jeeves/sync/passphrase_policy.dart';
 import 'package:jeeves/sync/recovery_escrow.dart';
 import 'package:jeeves/sync/sync_transport.dart';
+
+import '../../support/locked_keyring.dart';
 
 const String _generated = 'correct horse battery staple ribbon anvil';
 
@@ -51,6 +54,7 @@ class _StubRunner implements EnrolmentCeremonyRunner {
     this.resumeFailure,
     this.escrow = false,
     this.escrowProbeFailure,
+    this.statusFailureAfterAttempt,
   });
 
   final List<EnrolmentCeremonyStatus> _statuses;
@@ -63,6 +67,10 @@ class _StubRunner implements EnrolmentCeremonyRunner {
   final bool escrow;
   final Object? escrowProbeFailure;
 
+  /// Thrown by every status read once a founding or a resume has been tried: the
+  /// real read opens the same key store the attempt did.
+  final Object? statusFailureAfterAttempt;
+
   int statusReads = 0;
   int escrowProbes = 0;
   int generated = 0;
@@ -71,6 +79,10 @@ class _StubRunner implements EnrolmentCeremonyRunner {
 
   @override
   Future<EnrolmentCeremonyStatus> status() async {
+    if (statusFailureAfterAttempt case final failure?
+        when foundedWith.isNotEmpty || resumedWith.isNotEmpty) {
+      throw failure;
+    }
     final index = statusReads < _statuses.length ? statusReads : _statuses.length - 1;
     statusReads++;
     return _statuses[index];
@@ -581,12 +593,107 @@ void main() {
     expect(logouts, hasLength(1));
   });
 
+  testWidgets('a keyring that shuts during founding keeps the phrase on screen',
+      (tester) async {
+    await _pump(
+      tester,
+      _StubRunner(
+        [_status(EnrolmentState.notEnrolled)],
+        foundFailure: keyringLocked(),
+        statusFailureAfterAttempt: keyringLocked(),
+      ),
+    );
+
+    await _tapScrolled(tester, const Key('enrolment_generate_button'));
+    await _tapScrolled(tester, const Key('enrolment_written_down_checkbox'));
+    await _tapScrolled(tester, const Key('enrolment_found_button'));
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('enrolment_error'))).data,
+      '$keyringUnavailableMessage Keep this passphrase: you need it to finish.',
+    );
+    expect(
+      tester
+          .widget<SelectableText>(
+              find.byKey(const Key('enrolment_passphrase')))
+          .data,
+      _generated,
+    );
+    // Said once, beside the phrase, and the button that retries is still there.
+    expect(find.byKey(const Key('enrolment_status_error')), findsNothing);
+    expect(find.byKey(const Key('enrolment_found_button')), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('a keyring that shuts during resuming keeps the typed phrase',
+      (tester) async {
+    await _pump(
+      tester,
+      _StubRunner(
+        [_status(EnrolmentState.foundingIncomplete, memberId: 'member-1')],
+        resumeFailure: keyringLocked(),
+        statusFailureAfterAttempt: keyringLocked(),
+      ),
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('enrolment_resume_field')),
+      _generated,
+    );
+    await _tapScrolled(tester, const Key('enrolment_resume_button'));
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('enrolment_resume_field')))
+          .controller!
+          .text,
+      _generated,
+    );
+    expect(find.byKey(const Key('enrolment_resume_button')), findsOneWidget);
+    expect(find.byKey(const Key('enrolment_error')), findsOneWidget);
+    expect(find.byKey(const Key('enrolment_status_error')), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('a state behind a shut keyring is reported without the raw error',
+      (tester) async {
+    await _pump(tester, _ThrowingRunner(keyringLocked()));
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('enrolment_status_error'))).data,
+      keyringUnavailableMessage,
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('a refused sign-out says the user is still signed in',
+      (tester) async {
+    tester.view.physicalSize = const Size(1200, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          enrolmentCeremonyRunnerProvider.overrideWithValue(
+            _StubRunner([_status(EnrolmentState.notEnrolled)]),
+          ),
+          authTokenProvider.overrideWith(_RefusingAuthNotifier.new),
+        ],
+        child: const MaterialApp(home: EnrolmentCeremonyScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('enrolment_sign_out')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(keyringSignOutRefusedMessage), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets('a state that could not be read is reported, not blank',
       (tester) async {
     // Through `_pump` for its tall viewport: on the default surface the generate
     // button would be un-inflated rather than absent, and the assertion below
     // could not tell "no founding is offered" from "not built yet".
-    await _pump(tester, _ThrowingRunner('sign in first'));
+    await _pump(tester, _ThrowingRunner(StateError('sign in first')));
 
     expect(
       tester.widget<Text>(find.byKey(const Key('enrolment_status_error'))).data,
@@ -608,25 +715,31 @@ class _RecordingAuthNotifier extends AuthNotifier {
   Future<void> logout() async => logouts.add(logouts.length);
 }
 
+class _RefusingAuthNotifier extends AuthNotifier {
+  @override
+  Future<String?> build() async => 'session.jwt.token';
+
+  @override
+  Future<void> logout() async => throw keyringLocked();
+}
+
 class _ThrowingRunner implements EnrolmentCeremonyRunner {
-  _ThrowingRunner(this.message);
+  _ThrowingRunner(this.failure);
 
-  final String message;
-
-  @override
-  Future<EnrolmentCeremonyStatus> status() async => throw StateError(message);
+  final Object failure;
 
   @override
-  Future<bool> escrowExists() async => throw StateError(message);
+  Future<EnrolmentCeremonyStatus> status() async => throw failure;
 
   @override
-  Future<String> generatePassphrase() async => throw StateError(message);
+  Future<bool> escrowExists() async => throw failure;
 
   @override
-  Future<EnrolmentOutcome> found(String passphrase) async =>
-      throw StateError(message);
+  Future<String> generatePassphrase() async => throw failure;
 
   @override
-  Future<EnrolmentOutcome> resume(String passphrase) async =>
-      throw StateError(message);
+  Future<EnrolmentOutcome> found(String passphrase) async => throw failure;
+
+  @override
+  Future<EnrolmentOutcome> resume(String passphrase) async => throw failure;
 }

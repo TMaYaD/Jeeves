@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../auth/session_gate.dart';
@@ -27,9 +28,11 @@ import '../../providers/outcome_suggestion_provider.dart';
 import '../../providers/periodic_review_provider.dart';
 import '../../providers/periodic_review_settings_provider.dart';
 import '../../providers/shutdown_settings_provider.dart';
+import '../../providers/sync_stack_provider.dart';
 import '../../providers/bypassed_outcomes_provider.dart';
 import '../../providers/vault_sync_provider.dart';
 import '../../services/export_service.dart';
+import '../../services/linux_keyring.dart';
 import '../../sync/device_names.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../enrolment/enrolment_ceremony_screen.dart';
@@ -162,7 +165,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               vaultSetting,
             ),
           if (folderOffer != FolderSyncOffer.none) _folderSyncTile(context, folderOffer),
-          if (!isAuthenticated && competingOffersAllowed) ...[
+          if (!isAuthenticated &&
+              competingOffersAllowed &&
+              _isKeyringShut(ref, authTokenProvider))
+            // Reads the session again: an opened keyring signs the user in.
+            _keyringTile(() => ref.invalidate(authTokenProvider))
+          else if (!isAuthenticated && competingOffersAllowed) ...[
             ListTile(
               key: const Key('sign_in_to_sync_tile'),
               leading: const Icon(Icons.cloud_upload_outlined,
@@ -181,6 +189,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               onTap: () => context.push('/login'),
             ),
           ] else if (isAuthenticated) ...[
+            // Signed in, but the keyring shut before the sync stack read this
+            // device's keys: nothing syncs until it is assembled again.
+            if (_isKeyringShut(ref, syncStackProvider))
+              _keyringTile(
+                () => ref.read(authTokenProvider.notifier).retrySyncStack(),
+              ),
             // The only door into the enrolment ceremony. `push`, not `go`: the
             // user is choosing to look at it and must be able to back out with
             // the app bar's own arrow.
@@ -764,6 +778,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
+  bool _isKeyringShut(
+    WidgetRef ref,
+    ProviderListenable<AsyncValue<Object?>> read,
+  ) {
+    // Only Linux has this keyring, so no other platform needs [read] here.
+    if (!usesLinuxKeyring) return false;
+    final error = ref.watch(read).error;
+    return error != null && isKeyringUnavailable(error);
+  }
+
+  Widget _keyringTile(VoidCallback onTap) => ListTile(
+        key: const Key('keyring_unavailable_tile'),
+        leading: const Icon(Icons.lock_outline, color: Color(0xFFDC2626)),
+        title: const Text(
+          "Jeeves can't open your keyring",
+          style: TextStyle(
+            fontWeight: FontWeight.w500,
+            color: Color(0xFF374151),
+          ),
+        ),
+        subtitle: const Text(
+          keyringUnavailableMessage,
+          style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+        ),
+        onTap: onTap,
+      );
+
   Future<void> _confirmLogout(BuildContext context) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -787,8 +828,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ],
       ),
     );
-    if (confirmed == true) {
-      await ref.read(authTokenProvider.notifier).logout();
+    if (confirmed == true && context.mounted) {
+      final messenger = ScaffoldMessenger.of(context);
+      try {
+        await ref.read(authTokenProvider.notifier).logout();
+      } on Object catch (error) {
+        if (!isKeyringUnavailable(error)) rethrow;
+        messenger.showSnackBar(
+            const SnackBar(content: Text(keyringSignOutRefusedMessage)));
+      }
       // Stay on Settings; the screen rebuilds to show the signed-out state.
     }
   }
