@@ -17,7 +17,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/capture/linux_share_intake.dart';
 import 'package:jeeves/main.dart';
-import 'package:jeeves/providers/calendar_timeline_provider.dart';
+import 'package:jeeves/services/calendar/calendar_source.dart';
+import 'package:jeeves/services/calendar/linux_calendar_source.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
 import 'package:jeeves/services/geofence_registrar.dart';
 import 'package:jeeves/services/notification_service.dart';
@@ -117,7 +118,16 @@ void main() {
     expect(await service.areNotificationsAllowed(), isTrue);
   });
 
-  test('there is no location, address lookup, calendar or arrival', () async {
+  test("the calendar is the desktop's store, where there is one", () async {
+    expect(createPlatformCalendarSource(), isA<LinuxCalendarSource>());
+    // The test's bus has no calendar store.
+    expect(
+      await LinuxCalendarSource(busAddress: server.address).isAvailable(),
+      isFalse,
+    );
+  });
+
+  test('there is no location, address lookup or arrival', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
 
@@ -125,7 +135,6 @@ void main() {
         isFalse);
     expect(container.read(addressGeocoderProvider).supportsAddressLookup,
         isFalse);
-    expect(await container.read(calendarSourceProvider).isAvailable(), isFalse);
     expect(arrivalNotificationsSupported, isFalse);
   });
 }

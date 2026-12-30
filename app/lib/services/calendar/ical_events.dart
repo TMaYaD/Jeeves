@@ -82,6 +82,18 @@ bool _overlaps(DateTime start, DateTime end, DateTime from, DateTime to) =>
     start.isBefore(to) &&
     (end.isAfter(from) || (start == end && !start.isBefore(from)));
 
+/// The `UID` of the series [text] belongs to, null for an event that happens
+/// once.
+String? seriesUid(String text) {
+  for (final event in _eventsIn([text])) {
+    if (const ['RRULE', 'RDATE', 'RECURRENCE-ID']
+        .any((name) => event.property(name) != null)) {
+      return event.property('UID')?.value;
+    }
+  }
+  return null;
+}
+
 // Content lines and components.
 
 class _Property {

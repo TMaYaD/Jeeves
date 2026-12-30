@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 
 import 'calendar_types.dart';
+import 'linux_calendar_source.dart';
 
 /// Handled by `CalendarPlugin.kt`. Named here so a test can script it.
 const MethodChannel calendarChannel = MethodChannel('jeeves/calendar');
@@ -71,5 +72,8 @@ class _ChannelCalendarSource implements CalendarSource {
   }
 }
 
+/// A Linux desktop is read over D-Bus, Android through its channel.
 CalendarSource createPlatformCalendarSource() =>
-    const _ChannelCalendarSource();
+    defaultTargetPlatform == TargetPlatform.linux
+        ? LinuxCalendarSource()
+        : const _ChannelCalendarSource();
