@@ -132,6 +132,7 @@ class OpLogFolderPlugin implements SyncPlugin {
       alarms: alarms,
       mintClock: host.mintClock,
       nowMs: nowMs,
+      currentValues: host.currentValues,
       rollBytes: rollBytes,
       rollAge: rollAge,
       mayProceed: _mayProceed,

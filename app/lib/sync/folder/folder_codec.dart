@@ -150,3 +150,10 @@ Change changeOfEnvelope(
   }
   return payload.toChange();
 }
+
+/// The change an op this device signed and has not written carries.
+///
+/// Not [changeOfEnvelope]: its refusals judge another device's record, and the
+/// clock-skew one could stall this device's own queue.
+Change changeOfOwnEnvelope(Uint8List envelope) =>
+    OpPayload.decode(parseBody(splitEnvelope(envelope).body)).toChange();
