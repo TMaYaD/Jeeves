@@ -82,7 +82,7 @@ in_container() {
 
   # What README.md tells a user to install, and nothing else.
   apt-get update
-  apt-get install -y --no-install-recommends libgtk-3-0t64 libsecret-1-0
+  apt-get install -y --no-install-recommends libgtk-3-0t64
 
   # Where a user unpacks: their own folder, which may have a space in its name.
   useradd --create-home --shell /bin/bash jeeves
