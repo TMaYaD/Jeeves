@@ -361,6 +361,11 @@ class FolderWriter {
       );
     } else {
       await alarms.resolve(IntegrityAlarmKind.segmentRolledBack, memberId);
+      // Longer than recorded with nothing queued is left as it is.
+      if (actual == binding.segmentLengthBytes) {
+        await _foreignBytesAlarmIsOver(path, binding.segmentNumber, binding.segmentLengthBytes,
+            binding.lastEnvelopeHash);
+      }
     }
   }
 
@@ -383,19 +388,22 @@ class FolderWriter {
       return null;
     }
     await alarms.resolve(IntegrityAlarmKind.segmentRolledBack, memberId);
-    if (actual == recorded) return const _Tail.appendAt(0);
+    // The queued record links to the last record written.
+    Future<_Tail?> unlessAlarmStands(_Tail tail) async => await _foreignBytesAlarmIsOver(
+            path,
+            segmentNumber,
+            recorded,
+            OpHeader.parse(readRecords(record).single.envelope).prevAuthorHash)
+        ? tail
+        : null;
+    if (actual == recorded) return unlessAlarmStands(const _Tail.appendAt(0));
     // A torn write from a crash: whatever is past the recorded length must be
     // the start (or all) of this very record.
     final extra = actual - recorded;
     final present = extra < record.length ? extra : record.length;
     final onDisk = await folder.read(path, offset: recorded, maxBytes: present);
     if (!sameBytes(onDisk, Uint8List.sublistView(record, 0, present))) {
-      await alarms.raise(
-        IntegrityAlarmKind.authorChainRewrite,
-        authorMemberId: memberId,
-        detail: 'The file ${segmentFileName(segmentNumber)} holds bytes this '
-            'device did not write.',
-      );
+      await _raiseForeignBytes(segmentNumber);
       return null;
     }
     if (extra > record.length) {
@@ -407,8 +415,48 @@ class FolderWriter {
       );
       return null;
     }
-    if (extra == record.length) return const _Tail.complete();
-    return _Tail.appendAt(extra);
+    if (extra == record.length) return unlessAlarmStands(const _Tail.complete());
+    return unlessAlarmStands(_Tail.appendAt(extra));
+  }
+
+  Future<void> _raiseForeignBytes(int segmentNumber) => alarms.raise(
+        IntegrityAlarmKind.authorChainRewrite,
+        authorMemberId: memberId,
+        detail: 'The file ${segmentFileName(segmentNumber)} holds bytes this '
+            'device did not write.',
+      );
+
+  /// Whether no alarm about foreign bytes holds this segment. A standing one
+  /// ends only when the file is proved to hold this device's own records; the
+  /// right length is not enough.
+  Future<bool> _foreignBytesAlarmIsOver(
+    String path,
+    int segmentNumber,
+    int recorded,
+    Uint8List? lastWrittenHash,
+  ) async {
+    if (!await alarms.isRaised(IntegrityAlarmKind.authorChainRewrite, memberId)) return true;
+    if (!await _holdsOnlyOwnRecords(path, recorded, lastWrittenHash)) {
+      await _raiseForeignBytes(segmentNumber);
+      return false;
+    }
+    await alarms.resolve(IntegrityAlarmKind.authorChainRewrite, memberId);
+    return true;
+  }
+
+  /// Whether the first [recorded] bytes are records that chain back, one hash at
+  /// a time, from [lastWrittenHash].
+  Future<bool> _holdsOnlyOwnRecords(String path, int recorded, Uint8List? lastWrittenHash) async {
+    if (recorded == 0) return true;
+    final records = readRecords(await folder.read(path, offset: 0, maxBytes: recorded));
+    if (records.isEmpty || records.last.endOffset != recorded) return false;
+    var expected = lastWrittenHash;
+    for (final record in records.reversed) {
+      if (expected == null || !sameBytes(envelopeHash(record.envelope), expected)) return false;
+      // Safe to parse: the hash has just shown that this device wrote it.
+      expected = OpHeader.parse(record.envelope).prevAuthorHash;
+    }
+    return true;
   }
 }
 
