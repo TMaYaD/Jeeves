@@ -1358,24 +1358,11 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   // Each method is ONE `capturing` scope = one transaction: a throw rolls the
   // whole batch back and authors no ops. An id with no `todos` row is skipped
   // inside that transaction (#444 / #446 / #447), so a row deleted underneath
-  // an open sheet writes nothing. The add writes skip a closed Outcome and
-  // one already in the target inside that same transaction, so a sync landing
-  // between the page's read and the write cannot slip one through. None of
-  // them touches `todos`: Organising never stamps `last_clarified_at`.
-
-  Future<Set<String>> _presentOutcomeIds(Set<String> outcomeIds) async {
-    if (outcomeIds.isEmpty) return <String>{};
-    // The ids go in chunks: SQLite binds one variable per id, so a long list
-    // would otherwise exceed the bound-variable ceiling.
-    final present = <String>{};
-    for (final chunk in idChunks(outcomeIds)) {
-      final rows = await (select(todos)..where((t) => t.id.isIn(chunk)))
-          .map((t) => t.id)
-          .get();
-      present.addAll(rows);
-    }
-    return present;
-  }
+  // an open sheet writes nothing. Both the add writes and the Label removal
+  // skip a closed Outcome, and the adds skip one already in the target, inside
+  // that same transaction, so a sync landing between the page's read and the
+  // write cannot slip one through. None of them touches `todos`: Organising
+  // never stamps `last_clarified_at`.
 
   Future<Tag?> _tagOfTypeOrNull(String tagId) =>
       (select(tags)..where((t) => t.id.equals(tagId))).getSingleOrNull();
@@ -1442,7 +1429,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     return carrying;
   }
 
-  /// Removes the [tagId] Tag from every Outcome in [outcomeIds] that holds it,
+  /// Removes the [tagId] Tag from every open Outcome in [outcomeIds] that holds it,
   /// authoring a tombstone per removed junction (none for an Outcome that never
   /// held it). Returns the ids it was removed from. Same type guard as
   /// [assignTagToOutcomes].
@@ -1452,10 +1439,10 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     await attachedDatabase.capturing(() async {
       final tag = await _tagOfTypeOrNull(tagId);
       if (tag != null) _requireBulkTagType(tag);
-      final present = await _presentOutcomeIds(outcomeIds);
-      if (present.isEmpty) return;
+      final open = await attachedDatabase.todoDao.openOutcomeIds(outcomeIds);
+      if (open.isEmpty) return;
       final held = await (select(todoTags)
-            ..where((tt) => tt.tagId.equals(tagId) & tt.todoId.isIn(present)))
+            ..where((tt) => tt.tagId.equals(tagId) & tt.todoId.isIn(open)))
           .get();
       for (final row in held) {
         await (delete(todoTags)..where((tt) => tt.id.equals(row.id))).go();
