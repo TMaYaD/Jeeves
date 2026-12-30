@@ -14,6 +14,7 @@ param(
     [string]$Thumbprint,
     [string]$Target,
     [string[]]$DartDefines = @(),
+    [string]$ExecutionAlias,
     [string]$OutputName = 'Jeeves'
 )
 
@@ -93,6 +94,7 @@ try {
     $pack = @('run', 'msix:create', '--build-windows', 'false',
         '--version', $version, '--publisher', $certificate.Subject,
         '--output-path', 'build/windows/installer', '--output-name', $OutputName)
+    if ($ExecutionAlias) { $pack += @('--execution-alias', $ExecutionAlias) }
     & dart @pack
     Assert-Succeeded 'dart run msix:create'
 }

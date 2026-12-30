@@ -34,7 +34,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../test/live_server/app_journey.dart';
 import 'desktop_app.dart';
 
-final Map<String, String> syncEnvironment = Platform.environment;
+Map<String, String> syncEnvironment = Platform.environment;
+
+/// Adds the settings in the file at [path], one `NAME=value` a line: for a
+/// script that cannot count on handing them over in the environment.
+void readSyncSettings(String path) {
+  syncEnvironment = {
+    ...Platform.environment,
+    for (final line in File(path).readAsLinesSync())
+      if (line.contains('='))
+        line.substring(0, line.indexOf('=')):
+            line.substring(line.indexOf('=') + 1),
+  };
+}
 
 String _given(String name) =>
     syncEnvironment[name] ?? (throw StateError('$name is not set'));
@@ -42,16 +54,17 @@ String _given(String name) =>
 /// How long founding, joining or a first sync may take.
 const Duration _serverWork = Duration(minutes: 3);
 
-/// Writes [line] for the script: to stdout, and to the file named by
-/// `JEEVES_SYNC_OUTPUT`, for a platform whose app has no stdout to read.
+/// Writes [line] for the script: to the file named by `JEEVES_SYNC_OUTPUT`, or
+/// else to stdout. A packaged Windows app may have no stdout to write to.
 Future<void> say(String line) async {
-  stdout.writeln(line);
-  await stdout.flush();
   final output = syncEnvironment['JEEVES_SYNC_OUTPUT'];
   if (output != null) {
     File(output)
         .writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
+    return;
   }
+  stdout.writeln(line);
+  await stdout.flush();
 }
 
 /// Makes this a new device: no stores, no preferences and no credentials. A PC
