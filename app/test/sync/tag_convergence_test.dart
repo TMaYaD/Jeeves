@@ -19,6 +19,8 @@ library;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/database/daos/habit_dao.dart'
+    show defaultNewHabitCommitment;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/sync/domain_reconciler.dart';
@@ -547,6 +549,99 @@ void main() {
       await expectConverged([a, b], 'todo_tags');
       await expectConverged([a, b], 'capture_tags');
       await expectReducedStateAgrees([a, b]);
+    });
+
+    /// Both devices hold the Labels "Garden" and "Yard". B, offline, then uses
+    /// "Garden" on an Outcome, a Capture hint and a Habit, so A has never seen
+    /// any of those links when it removes "Garden" with [removeGarden]. Then
+    /// both devices settle.
+    Future<
+        ({
+          SimDevice a,
+          SimDevice b,
+          String garden,
+          String yard,
+        })> removeGardenUnseen(
+      Future<void> Function(SimDevice a, String garden, String yard)
+          removeGarden,
+    ) async {
+      final workspace = await SimWorkspace.create();
+      addTearDown(workspace.close);
+      final a = workspace.a;
+      final b = workspace.b;
+      await workspace.syncAll();
+
+      final garden = _id('unseen-garden');
+      final yard = _id('unseen-yard');
+      await tagWithId(a, garden, name: 'Garden', type: 'context');
+      await tagWithId(a, yard, name: 'Yard', type: 'context');
+      await settle([a, b]);
+
+      b.goOffline();
+      final outcome = await outcomeOn(b, 'unseen-outcome');
+      await b.domain.tagDao.assignTag(outcome, garden, _userId);
+      final captureId = _id('unseen-capture');
+      await b.domain.captureDao.insertCapture(CapturesCompanion(
+        id: Value(captureId),
+        title: const Value('A thought'),
+        captureSource: const Value('manual'),
+        userId: const Value(_userId),
+        createdAt: Value(b.clock.asDateTime),
+        updatedAt: Value(b.clock.asDateTime),
+      ));
+      await b.domain.captureDao.assignTagHint(captureId, garden, _userId);
+      final habitId = await b.domain.habitDao.createHabit(
+        userId: _userId,
+        title: 'Water the plants',
+        today: '2026-12-30',
+        now: b.clock.asDateTime,
+        firstCommitment: defaultNewHabitCommitment,
+      );
+      await b.domain.habitDao
+          .assignLabel(habitId: habitId, userId: _userId, tagId: garden);
+
+      a.clock.advance(1000);
+      await removeGarden(a, garden, yard);
+      b.goOnline();
+      await settle([a, b]);
+      return (a: a, b: b, garden: garden, yard: yard);
+    }
+
+    Future<List<Object?>> linkedTagIds(SimDevice device, String table) async => [
+          for (final row in await domainRows(device.domain, table))
+            row['tag_id'],
+        ];
+
+    test(
+        'a merge into a differently named Tag moves links the merging device '
+        'never saw', () async {
+      final (:a, :b, garden: _, :yard) = await removeGardenUnseen(
+          (a, garden, yard) => a.domain.tagDao.merge(garden, yard));
+
+      for (final table in ['todo_tags', 'capture_tags', 'habit_tags']) {
+        expect(await linkedTagIds(b, table), [yard], reason: table);
+      }
+      await expectConverged([a, b], 'todo_tags');
+      await expectConverged([a, b], 'capture_tags');
+      await expectReducedStateAgrees([a, b]);
+    });
+
+    test('an outright delete does not move links to a live Tag', () async {
+      final (:a, :b, :garden, yard: _) = await removeGardenUnseen(
+          (a, garden, yard) => a.domain.tagDao.deleteTag(garden));
+
+      for (final device in [a, b]) {
+        final live = [
+          for (final row in await domainRows(device.domain, 'tags')) row['id'],
+        ];
+        expect(live, isNot(contains(garden)));
+        for (final table in ['todo_tags', 'capture_tags', 'habit_tags']) {
+          for (final tagId in await linkedTagIds(device, table)) {
+            expect(live, isNot(contains(tagId)),
+                reason: '$table on ${device.label}');
+          }
+        }
+      }
     });
   });
 

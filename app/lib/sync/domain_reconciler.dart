@@ -39,8 +39,9 @@
 /// on every subsequent reconcile until tag state has converged, at which point it
 /// finds nothing.
 ///
-/// A junction whose dead tag's `(name, type)` is unrecoverable, or for which no
-/// live tag holds that pair, is **left alone**: that is the ordinary dangling
+/// The rehome pass finds the survivor in the merge record on the dead Tag's
+/// tombstone, and falls back to the dead Tag's last `(name, type)` when there is
+/// none. A junction for which neither names a live Tag is **left alone**: that is the ordinary dangling
 /// reference the projector deliberately tolerates, and inventing a delete for it
 /// would destroy data to tidy a read model.
 library;
@@ -289,12 +290,9 @@ class DomainReconciler {
 
   /// Repoint every junction row whose `tag_id` has no row in `tags`.
   ///
-  /// The durable-condition pass. For each absent `tag_id`, the dead entity's
-  /// last-asserted `(name, type)` comes from reduced state via
-  /// [CollectionView.readEntityIncludingHidden] — the same escape hatch the
-  /// projector uses to delete a tombstoned junction, and the only record of the
-  /// pair once the row is gone. The live tag for that pair is `MIN(id)`, which is
-  /// the survivor the fold picks, so the two passes cannot fight.
+  /// The durable-condition pass. For each absent `tag_id`, [_survivorOf] names
+  /// the live Tag that took its links: the merge record first, the last-asserted
+  /// `(name, type)` otherwise.
   ///
   /// The repair goes through the DAO so it **travels as ops**: a peer holding the
   /// same stranded junction has to converge too, not merely this device.
@@ -319,29 +317,70 @@ class DomainReconciler {
     final tagsView = registry.register(tagsCollection);
     for (final row in dangling) {
       final deadTagId = row.read<String>('tag_id');
-      final lastAsserted = await tagsView.readEntityIncludingHidden(deadTagId);
-      final name = lastAsserted['name'];
-      final type = lastAsserted['type'];
-      // Unrecoverable: nothing on record carries the pair, which is the state a
-      // rebuild from a pruned log leaves. Left as the dangling reference it is.
-      if (name is! String || type is! String) continue;
-      // A folded duplicate keeps the type it had when it was tombstoned, which
-      // may be the retired one; its live survivor holds the Label value.
-      final survivorType = type == retiredLabelTagType ? labelTagType : type;
-
-      final live = await domain.customSelect(
-        'SELECT id FROM tags WHERE name = ? AND type = ? ORDER BY id LIMIT 1',
-        variables: [Variable<String>(name), Variable<String>(survivorType)],
-        readsFrom: {domain.tags},
-      ).getSingleOrNull();
-      // No live tag holds the pair — the user deleted it outright, or it has not
-      // arrived yet. Either way there is nowhere honest to point.
-      if (live == null) continue;
-      final survivorId = live.read<String>('id');
-      if (survivorId == deadTagId) continue;
+      final survivorId = await _survivorOf(tagsView, deadTagId);
+      if (survivorId == null) continue;
 
       await domain.tagDao
           .repointTagReferences(from: deadTagId, to: survivorId);
     }
+  }
+
+  /// The live Tag that took the links of [deadTagId], or null when there is
+  /// nowhere honest to point.
+  ///
+  /// A merged or folded Tag's tombstone names its survivor
+  /// ([tagMergedIntoField]), and that record is followed through later merges.
+  /// Where a dead Tag has no record, its last-asserted `(name, type)` comes from
+  /// reduced state via [CollectionView.readEntityIncludingHidden] — the only
+  /// record of the pair once the row is gone. The live tag for that pair is
+  /// `MIN(id)`, which is the survivor the fold picks, so the two passes cannot
+  /// fight.
+  Future<String?> _survivorOf(
+    CollectionView tagsView,
+    String deadTagId,
+  ) async {
+    final visited = <String>{};
+    var tagId = deadTagId;
+    while (visited.add(tagId)) {
+      final mergedInto = await tagsView.readFieldWrittenByDeletion(
+        tagId,
+        tagMergedIntoField,
+      );
+      if (mergedInto is! String) return _liveTagWithPairOf(tagsView, tagId);
+      final survivor = await domain.customSelect(
+        'SELECT id FROM tags WHERE id = ?',
+        variables: [Variable<String>(mergedInto)],
+        readsFrom: {domain.tags},
+      ).getSingleOrNull();
+      if (survivor != null) return mergedInto;
+      tagId = mergedInto;
+    }
+    // Two devices merged the same pair in opposite directions.
+    return null;
+  }
+
+  /// The live Tag holding the last-asserted `(name, type)` of [deadTagId].
+  Future<String?> _liveTagWithPairOf(
+    CollectionView tagsView,
+    String deadTagId,
+  ) async {
+    final lastAsserted = await tagsView.readEntityIncludingHidden(deadTagId);
+    final name = lastAsserted['name'];
+    final type = lastAsserted['type'];
+    // Unrecoverable: nothing on record carries the pair, which is the state a
+    // rebuild from a pruned log leaves. Left as the dangling reference it is.
+    if (name is! String || type is! String) return null;
+    // A folded duplicate keeps the type it had when it was tombstoned, which
+    // may be the retired one; its live survivor holds the Label value.
+    final survivorType = type == retiredLabelTagType ? labelTagType : type;
+
+    final live = await domain.customSelect(
+      'SELECT id FROM tags WHERE name = ? AND type = ? ORDER BY id LIMIT 1',
+      variables: [Variable<String>(name), Variable<String>(survivorType)],
+      readsFrom: {domain.tags},
+    ).getSingleOrNull();
+    // No live tag holds the pair — the user deleted it outright, or it has not
+    // arrived yet. Either way there is nowhere honest to point.
+    return live?.read<String>('id');
   }
 }

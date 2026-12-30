@@ -165,6 +165,34 @@ ORDER BY f.field
     };
   }
 
+  /// The value of [field] when the deletion on record wrote it: the field's
+  /// clock is the tombstone's. Null otherwise.
+  ///
+  /// Such a field is hidden from every live read. A later deletion moves the
+  /// tombstone's clock, and what an earlier one wrote is then not returned.
+  Future<Object?> readFieldWrittenByDeletion(
+    String entityId,
+    String field,
+  ) async {
+    final row = await _db.customSelect(
+      'SELECT f.value_json AS value_json FROM reduced_fields f '
+      'JOIN field_clocks c ON c.collection = f.collection '
+      'AND c.entity_id = f.entity_id AND c.field = f.field '
+      'JOIN row_tombstones t ON t.collection = f.collection '
+      'AND t.entity_id = f.entity_id AND t.wall_ms = c.wall_ms '
+      'AND t.counter = c.counter AND t.member_id_hex = c.member_id_hex '
+      'WHERE f.collection = ? AND f.entity_id = ? AND f.field = ?',
+      variables: [
+        Variable<String>(collection),
+        Variable<String>(entityId),
+        Variable<String>(field),
+      ],
+      readsFrom: {_db.reducedFields, _db.fieldClocks, _db.rowTombstones},
+    ).getSingleOrNull();
+    if (row == null) return null;
+    return jsonDecode(row.read<String>('value_json'));
+  }
+
   /// The greatest field clock on record for [entityId], or null if none.
   ///
   /// Read by the domain reconciler to order two links by when each was asserted.
