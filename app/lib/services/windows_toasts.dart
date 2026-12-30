@@ -92,42 +92,43 @@ class WindowsToastPayloadRecord {
   /// saved throws, so that no toast is set on a record that will be lost.
   Future<void> put(int id, String? payload) async {
     if (payload == null) return remove(id);
-    if (!await _change(() => _payloads[id] = payload)) {
+    if (!await _change((payloads) => payloads[id] = payload)) {
       throw StateError('The Windows toast record was not saved');
     }
   }
 
-  Future<void> remove(int id) => _forget(() => _payloads.remove(id));
+  Future<void> remove(int id) => _forget((payloads) => payloads.remove(id));
 
   /// Forgets every toast not in [ids].
-  Future<void> keepOnly(Set<int> ids) => _forget(
-      () => _payloads.removeWhere((id, _) => !ids.contains(id)));
+  Future<void> keepOnly(Set<int> ids) => _forget((payloads) =>
+      payloads.removeWhere((id, _) => !ids.contains(id)));
 
   /// A record kept too long does no harm, so a refused save here is not an
   /// error: cancelling a toast must not fail over it.
-  Future<void> _forget(void Function() change) async {
+  Future<void> _forget(void Function(Map<int, String>) change) async {
     if (!await _change(change)) {
       debugPrint('The Windows toast record was not saved');
     }
   }
 
-  /// Makes [change] and saves it. A refused save leaves the record as it was
-  /// and answers false.
-  Future<bool> _change(void Function() change) async {
-    final previous = Map.of(_payloads);
-    change();
-    if (mapEquals(previous, _payloads)) return true;
+  /// Saves the record with [change] made to it, and only then holds it: after
+  /// a save that is refused or throws, the record is as it was, so a retry
+  /// writes again. A refused save answers false.
+  Future<bool> _change(void Function(Map<int, String>) change) async {
+    final changed = Map.of(_payloads);
+    change(changed);
+    if (mapEquals(changed, _payloads)) return true;
     final preferences = await SharedPreferences.getInstance();
     final saved = await preferences.setString(
       _preferencesKey,
       jsonEncode({
-        for (final entry in _payloads.entries) '${entry.key}': entry.value,
+        for (final entry in changed.entries) '${entry.key}': entry.value,
       }),
     );
-    if (saved) return true;
+    if (!saved) return false;
     _payloads
       ..clear()
-      ..addAll(previous);
-    return false;
+      ..addAll(changed);
+    return true;
   }
 }

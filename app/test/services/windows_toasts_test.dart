@@ -1,6 +1,7 @@
 @TestOn('!browser')
 library;
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/models/ritual.dart';
@@ -117,6 +118,34 @@ void main() {
 
     expect(record.payloadOf(1), 'kept');
     expect(record.payloadOf(2), isNull);
+  });
+
+  test('after a write that threw, the same record is written again', () async {
+    final store = RefusingPreferencesStore(
+        refusedKeySuffix: 'windows_toast_payloads')
+      ..refusing = false;
+    SharedPreferencesStorePlatform.instance = store;
+    final record = WindowsToastPayloadRecord();
+    await record.load();
+    await record.put(1, 'kept');
+    store
+      ..refusing = true
+      ..throwing = true;
+
+    await expectLater(
+        record.put(2, 'new'), throwsA(isA<PlatformException>()));
+    await expectLater(record.remove(1), throwsA(isA<PlatformException>()));
+    expect(record.payloadOf(1), 'kept');
+    expect(record.payloadOf(2), isNull);
+
+    store.refusing = false;
+    await record.put(2, 'new');
+
+    await (await SharedPreferences.getInstance()).reload();
+    final reopened = WindowsToastPayloadRecord();
+    await reopened.load();
+    expect(reopened.payloadOf(1), 'kept');
+    expect(reopened.payloadOf(2), 'new');
   });
 
   test('a record that cannot be read is empty', () async {
