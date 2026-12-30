@@ -235,6 +235,13 @@ class DeviceLink implements SyncTransport, UserTransport {
   /// test reads to say "this device did not adopt again".
   int epochKeysFetchCount = 0;
 
+  /// How many times this device asked for its key wraps.
+  int keyWrapsFetchCount = 0;
+
+  /// Epochs whose wraps are left out of the answer — a wrap that has not reached
+  /// the server yet.
+  Set<int> withheldKeyWrapEpochs = {};
+
   /// Fails the next [postOps] for one Workspace, once, **before** the batch
   /// reaches the server.
   ///
@@ -411,7 +418,12 @@ class DeviceLink implements SyncTransport, UserTransport {
   @override
   Future<List<KeyWrapRecord>> fetchMyKeyWraps(String workspaceId) async {
     _requireOnline();
-    return _member.fetchMyKeyWraps(workspaceId);
+    keyWrapsFetchCount++;
+    final wraps = await _member.fetchMyKeyWraps(workspaceId);
+    return [
+      for (final wrap in wraps)
+        if (!withheldKeyWrapEpochs.contains(wrap.epoch)) wrap,
+    ];
   }
 
   @override

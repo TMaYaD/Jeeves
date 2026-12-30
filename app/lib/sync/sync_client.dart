@@ -91,6 +91,13 @@ import 'workspace_key_store.dart';
 /// pull to a handful of round-trips without an unbounded response body.
 const int defaultPullPageLimit = 500;
 
+/// How long a pull waits to fetch key wraps again after a fetch that left an
+/// epoch key missing. The wait doubles with each further such fetch, up to
+/// [keyWrapFetchMaxWait], which is short because a device without its current
+/// epoch's key also cannot save changes to that Workspace's log.
+const Duration keyWrapFetchInitialWait = Duration(seconds: 5);
+const Duration keyWrapFetchMaxWait = Duration(minutes: 5);
+
 /// The extended result codes that mean *the slot this row claims is taken*.
 ///
 /// The only append failure the receive pipeline is allowed to swallow. Every
@@ -124,8 +131,9 @@ enum _HoleDecision {
   /// asks again — the chain may have moved since the round before.
   blocked,
 
-  /// Two byte-different signed changes are held at that position. Nothing is
-  /// recorded, the fork is accused, and the decision stops there.
+  /// A held change conflicts: two byte-different signed changes are held at the
+  /// successor's position, or one just past the head does not follow the log.
+  /// Nothing is recorded, the fork is accused, and the decision stops there.
   contested,
 }
 
@@ -2124,18 +2132,25 @@ class SyncClient {
       }
       if (!scanned) break;
     }
-    // A rotation landed, or something is still waiting on a wrap. Either way the
-    // fetch is bounded — one round-trip per pull, never one per op — and the
-    // freshness race F14b names (the wraps PUT landing moments after the rotate op)
-    // resolves on the next pull rather than as a mystery decryption failure.
+    // A rotation landed, or something is still waiting on a wrap. The fetch is
+    // at most one round-trip per pull, never one per op. When there is a reason
+    // to expect the wrap (the flag) it is made at once. Otherwise the stored
+    // state alone asks for it, and it is made only once the wait since the last
+    // fetch that brought too little is over — so the freshness race F14b names
+    // (the wraps PUT landing moments after the rotate op) resolves on a later
+    // pull rather than as a mystery decryption failure.
     //
-    // The third trigger is the state-based one: this device is at a keyed epoch
-    // it does not hold the key for. The flag is memory, so a device that exited
-    // between a rotate applying and its fetch comes back without it, and with
-    // nothing quarantined to fetch on either — see [_lacksCurrentEpochKey].
-    if (_epochKeyRefreshRequired ||
-        await _hasOpsAwaitingEpochKeys() ||
-        await _lacksCurrentEpochKey()) {
+    // The state is both halves: something quarantined for a key, and this device
+    // being at a keyed epoch it does not hold the key for. The flag is memory, so
+    // a device that exited between a rotate applying and its fetch comes back
+    // without it, and with nothing quarantined to fetch on either — see
+    // [_lacksCurrentEpochKey].
+    final awaitsEpochKey =
+        await _hasOpsAwaitingEpochKeys() || await _lacksCurrentEpochKey();
+    final fetchRequired = _epochKeyRefreshRequired;
+    final fetchesKeyWraps =
+        fetchRequired || (awaitsEpochKey && _keyWrapFetchWaitIsOver());
+    if (fetchesKeyWraps) {
       await refreshEpochKeys();
       // Cleared only once the fetch has actually happened. A rotate can raise this
       // flag while nothing is quarantined yet — no content at the new epoch has
@@ -2144,12 +2159,15 @@ class SyncClient {
       // and this device would sit keyless at a keyed epoch until unrelated traffic
       // happened to quarantine something.
       _epochKeyRefreshRequired = false;
-      // Unconditional on what the fetch learned: a key can also have arrived through
-      // the escrow path (an enrolling device adopting the history), and gating the
-      // release on *this* fetch having learned something would leave those ops
-      // quarantined for ever.
+    }
+    // Unconditional on what the fetch learned, or on there being one: a key can
+    // also have arrived through the escrow path (an enrolling device adopting the
+    // history), and gating the release on *this* fetch having learned something
+    // would leave those ops quarantined for ever.
+    if (fetchesKeyWraps || awaitsEpochKey) {
       affected.addAll(await _releaseOpsAwaitingEpochKeys());
     }
+    if (fetchesKeyWraps) await _setKeyWrapFetchWait(restart: fetchRequired);
     // A rotate raised the floor this pull, so ops quarantined at an epoch that is
     // now established can be released. Placed **after** the key-refresh block above
     // so that when a rotate and its wrap both landed this pull, the key is already
@@ -2690,6 +2708,9 @@ class SyncClient {
   /// to say: the op we already hold at that seq is nothing further, and anything
   /// else is a second claim on a slot this device has spent — refused rather
   /// than written over, because the log is evidence and evidence is not edited.
+  ///
+  /// Those bytes name an author, and are put to the chain rules, only when they
+  /// are of this Workspace and that author's registered key verifies them.
   Future<void> _refuseStaleServe(PulledOp pulled, int since) async {
     OpHeader? header;
     try {
@@ -2712,22 +2733,45 @@ class SyncClient {
       return;
     }
 
+    final authorKeyKnown = header != null &&
+        directory.hasSigningKeyFor(header.authorMemberId, header.authorKeyId);
     var rejection = SyncRejection(
       SyncRejectionReason.staleReplayedOp,
       'seq ${pulled.seq} is at or below the since $since it was served for, and '
-      'is not what this device holds there',
+      'is not what this device holds there'
+      '${header == null || authorKeyKnown ? '' : '; its signature was not '
+          'checked, because this device does not know the author\'s key'}',
     );
-    if (header != null) {
+    OpHeader? verifiedHeader;
+    if (header != null && header.workspaceId != workspaceId) {
+      // Asked before the signature: both of the User's Workspaces share the
+      // member keys, so the other one's bytes would verify here.
+      rejection = SyncRejection(
+        SyncRejectionReason.workspaceMismatch,
+        'envelope names workspace ${header.workspaceId}, pulled from $workspaceId',
+      );
+    } else if (header != null && authorKeyKnown) {
+      try {
+        await verifyEnvelope(
+          pulled.envelope,
+          directory.publicKeyFor(header.authorMemberId, header.authorKeyId),
+        );
+        verifiedHeader = header;
+      } on SyncRejection catch (failure) {
+        rejection = failure;
+      }
+    }
+    if (verifiedHeader != null) {
       // The chain rules still have their own say: a *different* op claiming a
       // position this author's chain already holds is a rewrite, and filing it
       // under the transport-level code alone would lose that accusation.
-      final verdict = await _chainVerdictFor(header, pulled.envelope);
+      final verdict = await _chainVerdictFor(verifiedHeader, pulled.envelope);
       if (verdict.isRefusal) rejection = verdict.rejection!;
     }
     await _refuse(
       pulled,
       rejection,
-      header,
+      verifiedHeader,
       servingAccusation: (
         kind: IntegrityAlarmKind.stalePrefixServed,
         detail: servedDetail,
@@ -3054,7 +3098,7 @@ class SyncClient {
     if (!logged) return const {};
     if (authorizationRefusal != null) {
       // Quarantined **outside** the unit, mirroring the control path (#618): a
-      // storage fault raised by `_refuse`'s own insert must not roll back the
+      // storage fault raised by `_refuse`'s own writes must not roll back the
       // log-and-stamp row this transaction just committed.
       await _refuse(pulled, authorizationRefusal!, header);
       // The chain head advanced, so a quarantined successor may now be valid.
@@ -4506,9 +4550,8 @@ class SyncClient {
   /// epoch, and the reducer refuses it as `plaintext_at_encrypted_epoch`.
   ///
   /// The quarantine does not on its own say that a row was signed by its
-  /// author. It holds rows however they were refused: the receive path
-  /// verifies a signature before it files a row, but the stale-serve path files
-  /// the bytes a server served without verifying them. So a held row counts
+  /// author. It holds rows however they were refused, including rows stored by
+  /// earlier versions that may not have been verified. So a held row counts
   /// only when the author's own registered key verifies its signature — a row
   /// whose author this device has never chained, or whose signature does not
   /// check out, says nothing about what the Workspace holds and must not
@@ -4545,10 +4588,9 @@ class SyncClient {
               row.reason.equals(SyncRejectionReason.authorChainGap.code)))
         .get();
     for (final row in held) {
-      // A held row is not on its own a fact about the author's signature: the
-      // stale-serve path files the bytes a server served without verifying
-      // them. Only a row whose signature verifies says the Workspace holds
-      // content.
+      // A held row is not on its own a fact about the author's signature: a
+      // row stored by an earlier version may not have been verified. Only a
+      // row whose signature verifies says the Workspace holds content.
       if (!await _signedByItsAuthor(row.envelope)) continue;
       if (_isPlaintextContentAt(row.envelope, epoch)) return true;
     }
@@ -4590,9 +4632,8 @@ class SyncClient {
   /// own registered key.
   ///
   /// The quarantine holds rows this device refused, and it holds them however
-  /// they were refused: the receive path verifies a signature before it files a
-  /// row, but the stale-serve path files the bytes a server served without
-  /// verifying them. A row whose author this device has never chained, or
+  /// they were refused, including rows stored by earlier versions that may not
+  /// have been verified. A row whose author this device has never chained, or
   /// whose signature does not check out, is not a fact about what the
   /// Workspace holds — so it must not decide whether a Workspace is keyed.
   Future<bool> _signedByItsAuthor(Uint8List envelope) async {
@@ -4781,12 +4822,29 @@ class SyncClient {
     return OpPayload.decode(parseBody(body));
   }
 
-  /// Set when this pull learned that an epoch key it does not hold now exists.
+  /// Set when this pull learned that an epoch key it does not hold now exists:
+  /// an applied `rotate`, the first change refused at an epoch for want of its
+  /// key, or a rebuild that skipped a row for one.
   ///
   /// Acted on at the end of the pull rather than mid-page, for the stored rebuild marker's
   /// reason: a rotate and the first op at the new epoch usually arrive in one page,
-  /// and re-fetching per op would spend a round-trip per op.
+  /// and re-fetching per op would spend a round-trip per op. It fetches during a
+  /// wait too, and starts the wait over.
   bool _epochKeyRefreshRequired = false;
+
+  /// When the last key wrap fetch that left a key missing returned. Null means
+  /// no wait is running. Memory only, so the first pull after a launch fetches.
+  DateTime? _lastFruitlessKeyWrapFetchAt;
+
+  /// How long after [_lastFruitlessKeyWrapFetchAt] the next fetch waits.
+  Duration _keyWrapFetchWait = keyWrapFetchInitialWait;
+
+  /// The epochs at which a change has been refused for want of the key.
+  ///
+  /// The first such change shows that the epoch's wraps are on the server —
+  /// nobody can seal at an epoch before they are uploaded — so it is worth one
+  /// fetch at once. Later ones at the same epoch prove nothing more.
+  final Set<int> _epochsRefusedForMissingKey = {};
 
   /// Bumped every time the outbox is re-queued for a re-send ("keep ours").
   ///
@@ -5015,11 +5073,11 @@ class SyncClient {
   /// under the true reason; this row is then stamped released, so the scan does
   /// not examine it again.
   ///
-  /// The row is released only when the op is **in**, or when a refusal for
-  /// these bytes stands behind it ([_opIsAppliedOrRefused]). A row released
-  /// while its op is unapplied and unrefused is a refusal that disappeared: the
-  /// op would be applied to nothing and refused by no record, and the User
-  /// would have nothing to answer.
+  /// A row leaves this scan when the op is **in**, when another refusal for
+  /// these bytes stands for it, or when the op can **never** be applied
+  /// ([_reReceiveIsFinal]). A row released while its op could still apply,
+  /// with nothing refusing it, is a refusal that disappeared: the User would
+  /// have nothing to answer.
   ///
   /// A **control** op re-admitted here carries two follow-ons the content path
   /// gets for free and the control path does not: its authority can change the
@@ -5050,12 +5108,7 @@ class SyncClient {
         continue;
       }
       affected.addAll(await _receive(PulledOp(seq: seq, envelope: row.envelope)));
-      // The row is released only when the op is in, or when a refusal for these
-      // bytes stands behind it. A row that leaves this scan with the op
-      // unapplied and nothing refusing it is an op nobody can see: the refusal
-      // the User would answer is gone, and no other row says the op was
-      // refused.
-      if (!await _opIsAppliedOrRefused(seq, row)) continue;
+      if (!await _reReceiveIsFinal(seq, row)) continue;
       // A control op admitted late does two things the content path gets for
       // free and the control path does not. Both run **before** the row is
       // stamped released: the unreleased row is the durable record that they
@@ -5080,15 +5133,20 @@ class SyncClient {
     return affected;
   }
 
-  /// Whether [row]'s op is applied, or a refusal for the same bytes at the same
-  /// position stands behind it.
+  /// Whether nothing is left for [row] to wait for: its op is applied, another
+  /// refusal for the same bytes stands behind it, or it can never be applied.
   ///
-  /// The registration scan releases a row when the op is in, or when the refusal
-  /// that replaced it stands. The one case where neither holds is an op that was
-  /// logged, refused, and had the refusal row lost to a storage fault: the slot
-  /// carries the verdict, no row says so, and releasing the row would leave the
-  /// op applied to nothing and refused by no record.
-  Future<bool> _opIsAppliedOrRefused(int seq, QuarantineRow row) async {
+  /// It can never be applied when the log holds other bytes at its transport
+  /// `seq` or at its author's chain position, or a verified prune has attested
+  /// these bytes at that position. The log is never overwritten and an
+  /// attestation is never edited, so all three are permanent. Nothing more is
+  /// filed: the slot-collision alarm is the record of a taken slot, and a
+  /// pruned op's content arrives with the compaction.
+  ///
+  /// Otherwise the row stays. The case this guards is an op that was logged,
+  /// refused, and had the replacement refusal row lost to a storage fault: its
+  /// own bytes are in the log, unapplied, and this row is the only record.
+  Future<bool> _reReceiveIsFinal(int seq, QuarantineRow row) async {
     final slot = await _opLogRowAt(seq);
     if (slot != null &&
         sameBytes(slot.envelope, row.envelope) &&
@@ -5103,7 +5161,32 @@ class SyncClient {
       if (other.id == row.id) continue;
       if (sameBytes(other.envelope, row.envelope)) return true;
     }
-    return false;
+
+    final authorMemberId = row.authorMemberId;
+    final authorSeq = row.authorSeq;
+    if (authorMemberId != null && authorSeq != null) {
+      final position = await (_db.select(_db.opLog)
+            ..where((r) =>
+                r.workspaceId.equals(workspaceId) &
+                r.authorMemberId.equals(authorMemberId) &
+                r.authorSeq.equals(authorSeq)))
+          .getSingleOrNull();
+      // The op's own bytes in the log decide it, whatever holds `seq`: the
+      // same change served twice is logged once.
+      if (position != null) {
+        return !sameBytes(position.envelope, row.envelope) ||
+            position.appliedAt != null;
+      }
+    }
+    if (slot != null && !sameBytes(slot.envelope, row.envelope)) return true;
+    if (authorMemberId == null || authorSeq == null) return false;
+
+    final attestations =
+        await prunedAttestations(authorMemberId: authorMemberId);
+    final hash = envelopeHash(row.envelope);
+    return attestations.any((attestation) =>
+        attestation.authorSeq == authorSeq &&
+        sameBytes(attestation.envelopeHash, hash));
   }
 
   /// Re-receive the control ops refused because their predecessor was not applied.
@@ -5273,8 +5356,8 @@ class SyncClient {
   /// it was never filed.
   ///
   /// The re-examination's verdict is stamped on the `op_log` slot inside the
-  /// receive transaction, and the refusal it reached is filed in a second one
-  /// ([_refuse]). A storage fault between the two leaves the slot carrying the
+  /// receive transaction, and the refusal it reached is filed, with its
+  /// accusation, in a second one ([_refuse]). A storage fault between the two leaves the slot carrying the
   /// new verdict, the replacement refusal unfiled and the break row unreleased
   /// — and the scan would then skip the row for ever, because the slot no
   /// longer carries the break it is here to heal.
@@ -5300,7 +5383,7 @@ class SyncClient {
     if (reason == null) return;
     final replacement = await _refusalRowAt(seq, reason, row.envelope);
     if (replacement == null) {
-      // The replacement was never filed: the fault hit `_refuse`'s own insert.
+      // The replacement was never filed: a storage fault hit `_refuse`.
       // File it now, under the verdict the slot carries.
       await _refuse(
         PulledOp(seq: seq, envelope: row.envelope),
@@ -5308,9 +5391,9 @@ class SyncClient {
         header,
       );
     } else {
-      // The refusal is filed. The alarm it raises is a second step of
-      // `_refuse`, and a fault between the two leaves the accusation unraised:
-      // raise it now, with the detail the filed refusal carries.
+      // The refusal is filed. A store written by an earlier build can hold it
+      // without the alarm it raises, because the two were separate writes
+      // there: raise it now, with the detail the filed refusal carries.
       //
       // **The rule is `_refuse`'s own**, so the recovery and the uninterrupted
       // path reach the same state: a refusal the User has answered raises
@@ -5478,8 +5561,9 @@ class SyncClient {
   ///
   /// So the obligation is read from the state rather than remembered: a floor
   /// above zero means this device's own control log established a keyed epoch,
-  /// and the key for it is a wrap the server holds for this Member. The fetch is
-  /// one round-trip per pull, the same bound the flag-triggered fetch has.
+  /// and the key for it is a wrap the server holds for this Member. While the
+  /// wrap stays missing, the fetch is made after growing waits rather than on
+  /// every pull — see [_keyWrapFetchWaitIsOver].
   Future<bool> _lacksCurrentEpochKey() async {
     final floor = await epochFloor();
     if (floor <= 0) return false;
@@ -5490,8 +5574,8 @@ class SyncClient {
   /// refresh trigger.
   ///
   /// Read from the quarantine rather than from a flag, so a device that was offline
-  /// when the wrap was published retries on its next pull instead of only on the
-  /// pull that first saw the gap.
+  /// when the wrap was published retries after a restart or a wait instead of only
+  /// on the pull that first saw the gap.
   Future<bool> _hasOpsAwaitingEpochKeys() async {
     final rows = await (_db.select(_db.quarantinedOps)
           ..where((row) =>
@@ -5501,6 +5585,32 @@ class SyncClient {
           ..limit(1))
         .get();
     return rows.isNotEmpty;
+  }
+
+  /// Whether a fetch asked for by stored state alone may be made now.
+  bool _keyWrapFetchWaitIsOver() {
+    final lastFetchAt = _lastFruitlessKeyWrapFetchAt;
+    if (lastFetchAt == null) return true;
+    final elapsed = _now().difference(lastFetchAt);
+    // Negative when the device clock was set back, which must not block fetching.
+    return elapsed.isNegative || elapsed >= _keyWrapFetchWait;
+  }
+
+  /// Start, lengthen or end the wait after a key wrap fetch that returned.
+  Future<void> _setKeyWrapFetchWait({required bool restart}) async {
+    if (!await _hasOpsAwaitingEpochKeys() && !await _lacksCurrentEpochKey()) {
+      _lastFruitlessKeyWrapFetchAt = null;
+      _keyWrapFetchWait = keyWrapFetchInitialWait;
+      return;
+    }
+    if (restart || _lastFruitlessKeyWrapFetchAt == null) {
+      _keyWrapFetchWait = keyWrapFetchInitialWait;
+    } else {
+      final doubled = _keyWrapFetchWait * 2;
+      _keyWrapFetchWait =
+          doubled < keyWrapFetchMaxWait ? doubled : keyWrapFetchMaxWait;
+    }
+    _lastFruitlessKeyWrapFetchAt = _now();
   }
 
   /// Whether anything is still waiting on the floor rising — the state-based half
@@ -5685,33 +5795,46 @@ class SyncClient {
     OpHeader? header, {
     ({IntegrityAlarmKind kind, String detail})? servingAccusation,
   }) async {
-    final quarantineRow = await _quarantine(pulled, rejection, header);
-    final accusations = <IntegrityAlarmKind, String>{};
-    if (servingAccusation != null) {
-      accusations[servingAccusation.kind] = servingAccusation.detail;
-    }
-    final escalated = alarmForRejection(rejection.reason);
-    if (escalated != null && quarantineRow.resolution == null) {
-      // Asked after [_quarantine] has returned, outside its lock.
-      final contests = rejection.reason == SyncRejectionReason.authorChainGap &&
-          header != null &&
-          await _contestsAcceptedChange(
-            authorMemberId: header.authorMemberId,
-            authorSeq: header.authorSeq,
-            envelope: pulled.envelope,
-          );
-      accusations.putIfAbsent(
-        contests ? IntegrityAlarmKind.authorChainFork : escalated,
-        () => rejection.message,
-      );
-    }
-    for (final accusation in accusations.entries) {
-      await _raiseAlarm(
-        accusation.key,
-        authorMemberId: header?.authorMemberId,
-        detail: accusation.value,
-        quarantineOpRowId: quarantineRow.id,
-      );
+    // **The row and its accusations are written together or not at all.** A
+    // reader never sees a refused change whose accusation has not been raised
+    // yet. The lock alone would not do that: an answer reads the rows and the
+    // occurrence count without it. The lock is outermost, because a body that
+    // holds it uses the database, and a transaction that waited for it would
+    // wait on that body while that body waits on the transaction.
+    await _runQuarantineExclusive(() => _db.transaction(() async {
+          final quarantineRow = await _quarantine(pulled, rejection, header);
+          final accusations = <IntegrityAlarmKind, String>{};
+          if (servingAccusation != null) {
+            accusations[servingAccusation.kind] = servingAccusation.detail;
+          }
+          final escalated = alarmForRejection(rejection.reason);
+          if (escalated != null && quarantineRow.resolution == null) {
+            final contests =
+                rejection.reason == SyncRejectionReason.authorChainGap &&
+                    header != null &&
+                    await _contestsAcceptedChange(
+                      authorMemberId: header.authorMemberId,
+                      authorSeq: header.authorSeq,
+                      envelope: pulled.envelope,
+                    );
+            accusations.putIfAbsent(
+              contests ? IntegrityAlarmKind.authorChainFork : escalated,
+              () => rejection.message,
+            );
+          }
+          for (final accusation in accusations.entries) {
+            await _raiseAlarm(
+              accusation.key,
+              authorMemberId: header?.authorMemberId,
+              detail: accusation.value,
+              quarantineOpRowId: quarantineRow.id,
+            );
+          }
+        }));
+    if (rejection.reason == SyncRejectionReason.missingEpochKey &&
+        header != null &&
+        _epochsRefusedForMissingKey.add(header.keyEpoch)) {
+      _epochKeyRefreshRequired = true;
     }
   }
 
@@ -5724,9 +5847,9 @@ class SyncClient {
   /// whether the user has already answered it.
   ///
   /// **The dedupe is one unit** (#989). The read and the insert below are a
-  /// single step under the quarantine lock, so two callers that refuse the
-  /// same op at the same time cannot both decide to insert and file one
-  /// refusal twice.
+  /// single step under the quarantine lock, which the caller holds, so two
+  /// callers that refuse the same op at the same time cannot both decide to
+  /// insert and file one refusal twice.
   ///
   /// The lock is the whole of the concurrency here, and deliberately so: the
   /// store is per-device and this process is its only writer, so there is no
@@ -5743,34 +5866,32 @@ class SyncClient {
     PulledOp pulled,
     SyncRejection rejection,
     OpHeader? header,
-  ) =>
-      _runQuarantineExclusive(() async {
-        final existing = await (_db.select(_db.quarantinedOps)
-              ..where((row) =>
-                  row.workspaceId.equals(workspaceId) &
-                  row.seq.equals(pulled.seq) &
-                  row.reason.equals(rejection.reason.code) &
-                  row.releasedAt.isNull()))
-            .get();
-        for (final row in existing) {
-          if (sameBytes(row.envelope, pulled.envelope)) return row;
-        }
-        final rowId = await _db.into(_db.quarantinedOps).insert(
-              QuarantinedOpsCompanion.insert(
-                workspaceId: workspaceId,
-                seq: Value(pulled.seq),
-                reason: rejection.reason.code,
-                detail: rejection.message,
-                envelope: pulled.envelope,
-                detectedAt: _now(),
-                authorMemberId: Value(header?.authorMemberId),
-                authorSeq: Value(header?.authorSeq),
-              ),
-            );
-        return await (_db.select(_db.quarantinedOps)
-              ..where((row) => row.id.equals(rowId)))
-            .getSingle();
-      });
+  ) async {
+    final existing = await (_db.select(_db.quarantinedOps)
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.seq.equals(pulled.seq) &
+              row.reason.equals(rejection.reason.code) &
+              row.releasedAt.isNull()))
+        .get();
+    for (final row in existing) {
+      if (sameBytes(row.envelope, pulled.envelope)) return row;
+    }
+    final rowId = await _db.into(_db.quarantinedOps).insert(
+          QuarantinedOpsCompanion.insert(
+            workspaceId: workspaceId,
+            seq: Value(pulled.seq),
+            reason: rejection.reason.code,
+            detail: rejection.message,
+            envelope: pulled.envelope,
+            detectedAt: _now(),
+            authorMemberId: Value(header?.authorMemberId),
+            authorSeq: Value(header?.authorSeq),
+          ),
+        );
+    return (_db.select(_db.quarantinedOps)..where((row) => row.id.equals(rowId)))
+        .getSingle();
+  }
 
   /// Run [body] under the quarantine lock, **waiting** (FIFO) for any in-flight
   /// quarantine to finish first.
@@ -5782,9 +5903,10 @@ class SyncClient {
   ///
   /// The lock covers the quarantine table, so it is what makes "the rows I read
   /// are the rows there are" true for anything that reads them and then writes
-  /// — the dedupe in [_quarantine], and the decision about a hole in
-  /// [_recordAcceptedHole]. A body that runs under it must not quarantine
-  /// anything itself: it would wait for the lock it already holds.
+  /// — the refusal in [_refuse], with its dedupe in [_quarantine], and the
+  /// decision about a hole in [_recordAcceptedHole]. A body that runs under it
+  /// must not refuse anything itself: it would wait for the lock it already
+  /// holds.
   Future<T> _runQuarantineExclusive<T>(Future<T> Function() body) {
     final next = _quarantineTail.then((_) => body());
     _quarantineTail = next.then<void>((_) {}, onError: (Object _) {});
@@ -5833,6 +5955,10 @@ class SyncClient {
   /// stood then, and a new accusation is a new question. The row keeps the
   /// answer only until the next time the accusation stands again.
   ///
+  /// While the accusation stands it keeps naming the first quarantine row it
+  /// named. A resolved one that stands again names [quarantineOpRowId], the row
+  /// the new question is about, and falls back to the old row when it is null.
+  ///
   /// [repostFromAuthorSeq] is the author's chain position this device's writes
   /// would be reposted from, for the rollback alarm where the server lost
   /// writes it had acknowledged. Null for every other alarm, and null for the
@@ -5863,7 +5989,9 @@ class SyncClient {
         occurrenceCount: Value(alarm.occurrenceCount + 1),
         lastDetectedAt: Value(now),
         resolvedAt: const Value(null),
-        quarantineOpRowId: Value(alarm.quarantineOpRowId ?? quarantineOpRowId),
+        quarantineOpRowId: Value(alarm.resolvedAt == null
+            ? alarm.quarantineOpRowId ?? quarantineOpRowId
+            : quarantineOpRowId ?? alarm.quarantineOpRowId),
         resolution: const Value(null),
         resolutionDecidedAt: const Value(null),
         repostFromAuthorSeq: Value(repostFromAuthorSeq),
@@ -6235,6 +6363,11 @@ class SyncClient {
   /// moved says the answer is about a question that has changed, and the
   /// answer is refused rather than deciding a gap the User never saw.
   ///
+  /// **A held change just past the head that does not follow the log is not
+  /// part of this answer.** The bridge stops before recording anything, and the
+  /// held change is neither merged nor answered: `author_chain_fork` is raised
+  /// and both alarms stand until the User rejects it.
+  ///
   /// **The decision waits for a release scan that is already running.** The
   /// scan refuses to run twice for one author and returns nothing when it
   /// does, and nothing is not a verdict — it says the question was not asked.
@@ -6493,7 +6626,9 @@ class SyncClient {
   /// against, so it is never chosen by the order the server served things in:
   /// two byte-different signed changes held at that position record nothing,
   /// `author_chain_fork` is raised against the second one, and the decision
-  /// stops there.
+  /// stops there. The same holds for a held change just past the head that the
+  /// chain verdict refuses: it conflicts with the log, so no range is accepted
+  /// over it and the answer does not merge it. The User rejects it first.
   ///
   /// **The answer covers the gaps that belonged to it, and no others.**
   /// [eligibleRowIds] is the set of rows that were held when the User's answer
@@ -6518,10 +6653,7 @@ class SyncClient {
   /// change is not applied, and the User said so.
   ///
   /// The rows are the witness, and not the accusation's occurrence count: the
-  /// count is raised *after* the refused change is written to the quarantine
-  /// table, so a check that read it inside this lock could see the old count
-  /// for a gap that arrived a moment earlier. The rows are durable and they say
-  /// which gaps the User was shown.
+  /// rows are durable and they say which gaps the User was shown.
   Future<_HoleDecision> _recordAcceptedHole(
     String authorMemberId,
     DateTime now, {
@@ -6530,6 +6662,32 @@ class SyncClient {
       _runQuarantineExclusive(() async {
         final head = await effectiveChainHeadSeq(authorMemberId);
         final held = await _unreleasedGapRows(authorMemberId);
+        // **A held change just past the head is judged before any range is.**
+        // The position is not missing. If the change does not follow the log it
+        // is for the User to answer on the fork alarm; if it does, the next
+        // release scan admits it. This runs before the search for a successor,
+        // because with none the answer would go on to merge the held change. An
+        // answered row is not asked about again.
+        var waitingForRelease = false;
+        for (final row in held) {
+          if (row.authorSeq != head + 1 || row.resolution != null) continue;
+          final header = await _admissibleHeader(row);
+          if (header == null) continue;
+          final verdict = await _chainVerdictFor(header, row.envelope);
+          if (!verdict.isRefusal) {
+            waitingForRelease = true;
+            continue;
+          }
+          await _raiseAlarm(
+            IntegrityAlarmKind.authorChainFork,
+            authorMemberId: authorMemberId,
+            detail: 'author_seq ${head + 1} is held and does not follow the '
+                'log, so no hole was accepted',
+            quarantineOpRowId: row.id,
+          );
+          return _HoleDecision.contested;
+        }
+        if (waitingForRelease) return _HoleDecision.blocked;
         // **A change the User refused for good does not choose the successor.**
         // It is never applied, so its position is not a gap this answer can
         // close, and letting it choose would put the answer back in front of
@@ -6574,28 +6732,8 @@ class SyncClient {
         ];
         final candidates = <({QuarantineRow row, OpHeader header})>[];
         for (final row in heldAtPosition) {
-          if (row.seq == null) continue;
-          try {
-            final header =
-                OpHeader.parse(splitEnvelope(row.envelope).header);
-            // **A candidate is a change this device could admit.** The hole's
-            // range comes from the row's position and its hash from the signed
-            // header, and the change it releases goes through the ordinary
-            // receive path, so the header has to name this Workspace and this
-            // author's chain at the row's position. A row that disagrees is
-            // not a successor of anything: the hole it would define describes
-            // a range the change does not occupy, and the release would
-            // refuse the change anyway.
-            if (header.workspaceId != workspaceId) continue;
-            if (header.authorSeq != row.authorSeq) continue;
-            await verifyEnvelope(
-              row.envelope,
-              directory.publicKeyFor(header.authorMemberId, header.authorKeyId),
-            );
-            candidates.add((row: row, header: header));
-          } on SyncRejection {
-            continue;
-          }
+          final header = await _admissibleHeader(row);
+          if (header != null) candidates.add((row: row, header: header));
         }
         if (candidates.isEmpty) return _HoleDecision.nothingHeld;
         final defining = candidates.first;
@@ -6699,6 +6837,31 @@ class SyncClient {
         });
         return _HoleDecision.recorded;
       });
+
+  /// The signed header of a held [row] that is a change this device could
+  /// admit, or null when it is not one.
+  ///
+  /// A hole's range comes from the row's position and its hash from the signed
+  /// header, and the change it releases goes through the ordinary receive path,
+  /// so the header has to name this Workspace and this author's chain at the
+  /// row's position. A row that disagrees is not a successor of anything: the
+  /// hole it would define describes a range the change does not occupy, and the
+  /// release would refuse the change anyway.
+  Future<OpHeader?> _admissibleHeader(QuarantineRow row) async {
+    if (row.seq == null) return null;
+    try {
+      final header = OpHeader.parse(splitEnvelope(row.envelope).header);
+      if (header.workspaceId != workspaceId) return null;
+      if (header.authorSeq != row.authorSeq) return null;
+      await verifyEnvelope(
+        row.envelope,
+        directory.publicKeyFor(header.authorMemberId, header.authorKeyId),
+      );
+      return header;
+    } on SyncRejection {
+      return null;
+    }
+  }
 
   /// The lowest position the client holds a change for that this answer does
   /// not cover.
@@ -7637,12 +7800,13 @@ SELECT
             : row.workspaceId.equals(workspaceId) & row.releasedAt.isNull())
         ..orderBy([(row) => OrderingTerm(expression: row.id)]);
 
-  /// The refused rows whose change the log has since applied.
+  /// The still-unreleased refused rows whose change the log has since applied.
   ///
   /// A refusal the log has since applied has nothing left to decide — the
   /// change is in, the refusal stamp is gone, and no later rebuild checks a
   /// decision about it (see [resolveRefusedItem]). The row stays: it is the
   /// evidence that the change arrived out of order. What goes is the offer.
+  /// A released row offers no decision whatever the log says, so it is not read.
   ///
   /// The join is on the transport `seq`, which a server that hands the same
   /// `seq` out twice repeats, and the bytes are compared here rather than in
@@ -7656,6 +7820,7 @@ SELECT
       ),
     ])
       ..where(_db.quarantinedOps.workspaceId.equals(workspaceId) &
+          _db.quarantinedOps.releasedAt.isNull() &
           _db.opLog.appliedAt.isNotNull());
     return query.watch().map((rows) {
       final ids = <int>{};
@@ -7667,6 +7832,36 @@ SELECT
       return ids;
     });
   }
+
+  /// The released refusals whose change lost its place in the log to other
+  /// bytes, so it was never applied and never can be.
+  ///
+  /// Holding other bytes means the log has a row at the refusal's transport
+  /// `seq` or at its author's chain position, and none at that position with
+  /// the refused bytes: the same change served twice is logged once.
+  ///
+  /// Selects ids only, never envelopes. It reads `quarantined_ops` alone for
+  /// updates: the place is taken before the row is released, so the release
+  /// re-runs it and log writes do not.
+  Stream<Set<int>> watchDisplacedRefusalRowIds() => _db
+      .customSelect(
+        'SELECT q.id AS id FROM quarantined_ops q '
+        'WHERE q.workspace_id = ?1 AND q.released_at IS NOT NULL '
+        'AND NOT EXISTS (SELECT 1 FROM op_log o '
+        'WHERE o.workspace_id = q.workspace_id '
+        'AND o.author_member_id = q.author_member_id '
+        'AND o.author_seq = q.author_seq AND o.envelope = q.envelope) '
+        'AND (EXISTS (SELECT 1 FROM op_log o '
+        'WHERE o.workspace_id = q.workspace_id AND o.seq = q.seq) '
+        'OR EXISTS (SELECT 1 FROM op_log o '
+        'WHERE o.workspace_id = q.workspace_id '
+        'AND o.author_member_id = q.author_member_id '
+        'AND o.author_seq = q.author_seq))',
+        variables: [Variable<String>(workspaceId)],
+        readsFrom: {_db.quarantinedOps},
+      )
+      .watch()
+      .map((rows) => {for (final row in rows) row.read<int>('id')});
 
   /// Watchable so the UI can surface "something arrived that we refused" rather
   /// than swallowing it. Counts what still stands refused.

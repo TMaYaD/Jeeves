@@ -111,9 +111,7 @@ class _FaultyUserTransport implements UserTransport {
   /// One-shot: serve a forged op at a position this device has already passed.
   ///
   /// The stale-serve path refuses an op the server serves at or below the
-  /// `since` a pull asked with, and it files the bytes without verifying their
-  /// signature — so a forged op reaches the quarantine under a chain reason
-  /// without any author having signed it.
+  /// `since` a pull asked with, and keeps the bytes in the quarantine.
   String? forgeStaleOpForWorkspaceId;
 
   @override
@@ -226,8 +224,7 @@ class _FaultyKeyWrapTransport implements SyncTransport {
     // One-shot, so the resume sees it once.
     _faults.forgeStaleOpForWorkspaceId = null;
     // The op is served at a position this device has already passed, so the
-    // pull refuses it as a stale serve rather than receiving it — and the
-    // stale-serve path files the bytes without verifying them.
+    // pull refuses it as a stale serve rather than receiving it.
     return PullPage(
       ops: [
         ...page.ops,
@@ -1508,15 +1505,13 @@ void main() {
     // The server now serves a forged op at a position this device has already
     // passed: bytes that claim to be a content op in the clear at epoch 0,
     // authored by a member nobody has chained and signed by nobody. The pull
-    // refuses it as a stale serve and files it under a chain reason without
-    // ever verifying a signature, so it lands in the quarantine looking like
-    // content waiting for its predecessor.
+    // refuses it as a stale serve and keeps it, naming no author.
     device.faults.forgeStaleOpForWorkspaceId = defaultWorkspaceId(_userId);
 
     await device.runner.resume(passphrase);
 
-    // The forged op is held in quarantine, under the gap reason: a server can
-    // park bytes there without any author having signed them.
+    // The forged op is held in quarantine as a re-served change, not as content
+    // waiting for its predecessor.
     final quarantined =
         await (device.database.select(device.database.quarantinedOps)
               ..where((row) =>
@@ -1524,8 +1519,8 @@ void main() {
             .get();
     expect(quarantined, hasLength(1),
         reason: 'the forged op is held in quarantine');
-    expect(quarantined.single.reason, SyncRejectionReason.authorChainGap.code,
-        reason: 'it is held for want of a predecessor it will never get');
+    expect(quarantined.single.reason, SyncRejectionReason.staleReplayedOp.code);
+    expect(quarantined.single.authorMemberId, isNull);
 
     expect((await device.runner.status()).state, EnrolmentState.enrolled);
 
@@ -1540,6 +1535,46 @@ void main() {
           reason: '$workspaceId holds an epoch-0 wrap set');
     }
     await expectEnrolledAndClean(device);
+  });
+
+  test(
+      'a resumed founding keys a Workspace that holds an unverified row from '
+      'an earlier version', () async {
+    final device = await phone();
+    final passphrase = await device.runner.generatePassphrase();
+    final workspaceId = defaultWorkspaceId(_userId);
+
+    // The founding stops after the default Workspace was claimed and before it
+    // held a key.
+    device.faults.failKeyWrapsForWorkspaceId = workspaceId;
+
+    await expectLater(
+      device.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // A store written by an earlier version can hold this row: content in the
+    // clear at epoch 0, filed as a gap, that no author signed.
+    await device.database.into(device.database.quarantinedOps).insert(
+          QuarantinedOpsCompanion.insert(
+            workspaceId: workspaceId,
+            reason: SyncRejectionReason.authorChainGap.code,
+            detail: 'stored by an earlier version',
+            envelope: _forgedPlaintextEnvelope(workspaceId),
+            detectedAt: DateTime.utc(2026, 8, 2),
+          ),
+        );
+
+    await device.runner.resume(passphrase);
+
+    for (final id in derivableWorkspaceIds(_userId)) {
+      expect(await epochHeld(device, id), 0,
+          reason: '$id was keyed at epoch 0 by the resumed ceremony');
+      expect(server.keyedEpochs(id), [0], reason: '$id holds an epoch-0 wrap set');
+    }
   });
 
   test('a resumed founding does not key a Workspace whose content is only in '

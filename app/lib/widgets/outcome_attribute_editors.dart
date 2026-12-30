@@ -24,14 +24,17 @@ import 'timeboxed_glyph.dart';
 ///
 /// [watchAssignedTags] reads the labels already applied; it runs inside the
 /// sheet, so the sheet keeps up with labels applied or removed while it is
-/// open. [onAssign] and [onRemove] report every change. Every entry point
-/// shows the same title, so no caller words the sheet differently.
+/// open. [onAssign] and [onRemove] report every change. A label that cannot be
+/// created goes to [onCreateFailed], or with none is reported by the sheet's
+/// tag cloud. Every entry point shows the same title, so no caller words the
+/// sheet differently.
 void showLabelEditorSheet(
   BuildContext context, {
   required List<Tag> Function(WidgetRef ref) watchAssignedTags,
   required void Function(WidgetRef ref, Tag tag) onAssign,
   required void Function(WidgetRef ref, Tag tag) onRemove,
   bool cloudOnly = false,
+  void Function(WidgetRef ref)? onCreateFailed,
 }) {
   _showLabelSheet(
     context,
@@ -42,6 +45,8 @@ void showLabelEditorSheet(
         assignedTags: watchAssignedTags(ref),
         onAssign: (tag) => onAssign(ref, tag),
         onRemove: (tag) => onRemove(ref, tag),
+        onCreateFailed:
+            onCreateFailed == null ? null : () => onCreateFailed(ref),
       ),
     ),
   );
