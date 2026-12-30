@@ -303,6 +303,8 @@ void main() {
       expect(tagOps.single.entityId, _large);
       expect(tagOps.single.tombstone, isTrue,
           reason: 'the loser is tombstoned, never merely absent');
+      expect(tagOps.single.fields, {tagMergedIntoField: _small},
+          reason: 'the deletion names the Tag that took the loser\'s links');
 
       final junctionOps = capture.forCollection(todoTagsCollection);
       expect(

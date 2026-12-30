@@ -547,8 +547,11 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
         await _restorePerson(targetTagId);
       }
       await (delete(tags)..where((t) => t.id.equals(sourceTagId))).go();
-      attachedDatabase.opCapture
-          .tombstone(collection: tagsCollection, entityId: sourceTagId);
+      attachedDatabase.opCapture.tombstone(
+        collection: tagsCollection,
+        entityId: sourceTagId,
+        identityFields: {tagMergedIntoField: targetTagId},
+      );
       attachedDatabase.notifyTodosViewWrite(includeTodoTags: true);
       attachedDatabase.notifyCapturesViewWrite();
     });
@@ -861,8 +864,11 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
           // Cascade set, enumerated at capture time: the log has no FK cascade,
           // and a tombstone rather than row absence is what stops a replayed or
           // reordered create from resurrecting the loser.
-          attachedDatabase.opCapture
-              .tombstone(collection: tagsCollection, entityId: loser.id);
+          attachedDatabase.opCapture.tombstone(
+            collection: tagsCollection,
+            entityId: loser.id,
+            identityFields: {tagMergedIntoField: keepId},
+          );
         }
       }
       attachedDatabase.notifyTagsViewWrite();
