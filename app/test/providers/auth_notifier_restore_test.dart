@@ -25,10 +25,11 @@
 @TestOn('!browser')
 library;
 
+import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -36,9 +37,14 @@ import 'package:jeeves/auth/auth_mode.dart';
 import 'package:jeeves/auth/password/password_auth_provider.dart';
 import 'package:jeeves/auth/session_gate.dart';
 import 'package:jeeves/providers/auth_provider.dart';
+import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/providers/user_constants.dart';
 import 'package:jeeves/services/api_service.dart';
 import 'package:jeeves/services/auth_service.dart';
+import 'package:jeeves/sync/sync_stack.dart';
+
+import '../support/locked_keyring.dart';
+import '../support/not_enrolled_stack.dart';
 
 const String _userId = 'restore-user';
 
@@ -329,7 +335,143 @@ void main() {
     });
   });
 
+  group('a locked keyring on Linux', () {
+    ({LockableSecureStorage storage, ApiService api, ProviderContainer container})
+        lockedFixture(HttpClientAdapter adapter) {
+      final storage = LockableSecureStorage()
+        ..entries['jwt_token'] = _jwt(_userId, secondsFromNow: 3600)
+        ..entries['refresh_token'] = 'stored-refresh-token'
+        ..locked = true;
+      final api = ApiService(baseUrl: 'http://jeeves.invalid', adapter: adapter);
+      final container = ProviderContainer(overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        authServiceProvider
+            .overrideWithValue(AuthService(apiService: api, storage: storage)),
+        authImplProvider.overrideWith(PasswordAuthProvider.new),
+      ]);
+      return (storage: storage, api: api, container: container);
+    }
+
+    testWidgets('is asked once at launch, and costs nothing', (tester) async {
+      final (:storage, api: _, :container) =
+          lockedFixture(_ScriptedAdapter(_deadSocket));
+      container.listen(authTokenProvider, (_, _) {});
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 1));
+
+      expect(storage.readCount, 1, reason: 'each read can prompt again');
+      expect(container.read(authTokenProvider).hasError, isTrue);
+      expect(storage.entries.keys, ['jwt_token', 'refresh_token']);
+      expect(container.read(currentUserIdProvider), kLocalUserId);
+      expect(sessionGateNotifier.value, SessionGate.checking);
+      container.dispose();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    test('a 401 is still the answer, with no unhandled error', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final (storage: _, :api, :container) =
+          lockedFixture(_ScriptedAdapter(_corroboratedRejection));
+      addTearDown(container.dispose);
+      // Constructing the service is what wires the 401 refresh.
+      container.read(authServiceProvider);
+
+      await expectLater(
+        api.get('/anything'),
+        throwsA(isA<DioException>().having(
+            (error) => error.response?.statusCode, 'status', 401)),
+      );
+      // An error leaked by the un-awaited refresh bookkeeping lands here.
+      await pumpEventQueue();
+    });
+  });
+
+  group('AuthNotifier.retrySyncStack', () {
+    /// A restored session whose sync stack is whatever [stack] holds at the
+    /// time it is assembled.
+    Future<ProviderContainer> signedIn(Future<SyncStack> Function() stack) async {
+      final storage = _FakeStorage()
+        ..entries['jwt_token'] = _jwt(_userId, secondsFromNow: 3600)
+        ..entries['refresh_token'] = 'stored-refresh-token';
+      final api = ApiService(
+          baseUrl: 'http://jeeves.invalid',
+          adapter: _ScriptedAdapter(_deadSocket));
+      final container = ProviderContainer(overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        authServiceProvider
+            .overrideWithValue(AuthService(apiService: api, storage: storage)),
+        authImplProvider.overrideWith(PasswordAuthProvider.new),
+        syncStackProvider.overrideWith((ref) => stack()),
+      ]);
+      addTearDown(container.dispose);
+      await container.read(authTokenProvider.future);
+      return container;
+    }
+
+    test('answers the gate from the stack it assembles again', () async {
+      var assembled = 0;
+      final container = await signedIn(() async {
+        assembled++;
+        return NotEnrolledStack();
+      });
+
+      await container.read(authTokenProvider.notifier).retrySyncStack();
+
+      expect(assembled, 2);
+      expect(sessionGateNotifier.value, SessionGate.signedInNotEnrolled);
+    });
+
+    test('leaves a sign-out that finished while it waited alone', () async {
+      var next = Future<SyncStack>.value(NotEnrolledStack());
+      final container = await signedIn(() => next);
+      final notifier = container.read(authTokenProvider.notifier);
+      final reassembly = Completer<SyncStack>();
+      next = reassembly.future;
+
+      final retry = notifier.retrySyncStack();
+      await notifier.logout();
+      reassembly.complete(NotEnrolledStack());
+      await retry;
+
+      expect(container.read(currentUserIdProvider), kLocalUserId);
+      expect(sessionGateNotifier.value, SessionGate.signedOut);
+    });
+  });
+
   group('AuthNotifier.logout', () {
+    test('a sign-out the Linux keyring refuses leaves the user signed in',
+        () async {
+      // Otherwise the tokens stay and the next launch is signed in again.
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final storage = LockableSecureStorage()
+        ..entries['jwt_token'] = _jwt(_userId, secondsFromNow: 3600)
+        ..entries['refresh_token'] = 'stored-refresh-token';
+      final adapter = _ScriptedAdapter(_deadSocket);
+      final api = ApiService(baseUrl: 'http://jeeves.invalid', adapter: adapter);
+      final container = ProviderContainer(overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        authServiceProvider
+            .overrideWithValue(AuthService(apiService: api, storage: storage)),
+        authImplProvider.overrideWith(PasswordAuthProvider.new),
+      ]);
+      addTearDown(container.dispose);
+      final token = await container.read(authTokenProvider.future);
+      storage.locked = true;
+
+      await expectLater(
+        container.read(authTokenProvider.notifier).logout(),
+        throwsA(isA<Exception>()),
+      );
+
+      expect(container.read(currentUserIdProvider), _userId);
+      expect(container.read(authTokenProvider).value, token);
+      expect(sessionGateNotifier.value, SessionGate.ready);
+      expect(storage.entries.keys, ['jwt_token', 'refresh_token']);
+      expect(adapter.requestCount, 0);
+    });
+
+
     test('an explicit sign-out still clears, with no network', () async {
       // The over-correction guard. Retaining credentials through an inconclusive
       // *refresh* must not turn into retaining them through a user decision.

@@ -53,10 +53,10 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
+import 'package:flutter/foundation.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -78,12 +78,14 @@ import 'package:jeeves/services/auth_service.dart';
 import 'package:jeeves/sync/device_key_store.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/sync/enrolment_state.dart';
+import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/pending_rotation_store.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/sync_lifecycle.dart';
 import 'package:jeeves/sync/sync_stack.dart';
 import 'package:jeeves/sync/workspace_key_store.dart';
 
+import '../support/locked_keyring.dart';
 import '../test_helpers.dart';
 import 'harness/fake_sync_server.dart';
 import 'harness/reduced_state.dart';
@@ -94,23 +96,7 @@ import 'harness/stack_phone.dart';
 const String _userId = 'relaunch-user';
 const String _onlineOutcomeId = '11111111-1111-4111-8111-111111111111';
 const String _offlineOutcomeId = '22222222-2222-4222-8222-222222222222';
-
-// ---------------------------------------------------------------------------
-// Secure storage — the platform keychain, which survives a process death
-// ---------------------------------------------------------------------------
-
-class _FakeSecureStorage implements SecureStorage {
-  final Map<String, String> entries = {};
-
-  @override
-  Future<String?> read(String key) async => entries[key];
-
-  @override
-  Future<void> write(String key, String value) async => entries[key] = value;
-
-  @override
-  Future<void> delete(String key) async => entries.remove(key);
-}
+const String _lockedCaptureId = '33333333-3333-4333-8333-333333333333';
 
 // ---------------------------------------------------------------------------
 // The Dio side: one scripted answer for /session/refresh, nothing else allowed
@@ -221,7 +207,8 @@ class _Device {
   final keyStore = InMemoryDeviceKeyStore();
   final workspaceKeys = InMemoryWorkspaceKeyStore();
   final pendingRotations = InMemoryPendingRotationStore();
-  final secureStorage = _FakeSecureStorage();
+  /// The platform keychain, which survives a process death.
+  final secureStorage = LockableSecureStorage();
 
   /// Both tokens in the keychain: an enrolled, signed-in device at rest.
   void storeCredentials({required int accessTokenValidForSeconds}) {
@@ -233,7 +220,12 @@ class _Device {
   bool get hasAccessToken => secureStorage.entries.containsKey('jwt_token');
   bool get hasRefreshToken => secureStorage.entries.containsKey('refresh_token');
 
-  Future<_Launch> launch({ResponseBody? Function() refreshAnswer = _unreachable}) async {
+  /// [hosted] wires the domain store to the sync host through the production
+  /// providers, which is what stamps a signed-out write for a later upload.
+  Future<_Launch> launch({
+    ResponseBody? Function() refreshAnswer = _unreachable,
+    bool hosted = false,
+  }) async {
     // A cold start has not answered yet; the global notifier is the router's, so
     // each launch starts it where a real process does.
     sessionGateNotifier.value = SessionGate.checking;
@@ -255,9 +247,13 @@ class _Device {
       databaseProvider.overrideWith(
         (ref) => GtdDatabase(
           NativeDatabase(File('${files.path}/domain.sqlite')),
-          opCapture: ref.read(domainOpCaptureProvider),
+          opCapture: hosted
+              ? ref.read(hostedDomainOpCaptureProvider)
+              : ref.read(domainOpCaptureProvider),
         ),
       ),
+      deviceClockProvider.overrideWithValue(
+          HlcClock(memberIdHex: '0' * 32, nowMs: () => clock.nowMs)),
       syncDatabaseProvider.overrideWith((ref) async => syncStore),
       deviceKeyStoreProvider.overrideWithValue(keyStore),
       userTransportProvider.overrideWithValue(link),
@@ -276,6 +272,7 @@ class _Device {
           keyStore: ref.watch(deviceKeyStoreProvider),
           userTransport: ref.watch(userTransportProvider),
           domain: ref.watch(databaseProvider),
+          host: hosted ? await ref.watch(syncHostProvider.future) : null,
           nowMs: () => clock.nowMs,
           workspaceKeys: workspaceKeys,
           pendingRotations: pendingRotations,
@@ -300,7 +297,13 @@ class _Device {
 
     // Eager materialisation, exactly as `main.dart` does it: the restore is what
     // everything downstream waits on.
-    launch.accessToken = await container.read(authTokenProvider.future);
+    if (secureStorage.locked) {
+      await expectLater(container.read(authTokenProvider.future),
+          throwsA(isA<Object>()));
+      launch.accessToken = null;
+    } else {
+      launch.accessToken = await container.read(authTokenProvider.future);
+    }
     return launch;
   }
 
@@ -550,6 +553,59 @@ void main() {
         reason: 'a captive portal cost the user their session');
 
     await relaunch.end();
+  });
+
+  test('a launch behind a locked keyring keeps the enrolment, and what was '
+      'written during it reaches a second device', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final passphrase = await runOnlineLaunch();
+
+    // --- the keyring stays shut: nobody is signed in, and nothing is lost ----
+    device.secureStorage.locked = true;
+    final locked = await device.launch(hosted: true);
+    expect(locked.userId, kLocalUserId);
+    expect(locked.gate, SessionGate.checking);
+    expect(await locked.settledLifecycle(), isNull);
+    final host = await locked.container.read(syncHostProvider.future);
+
+    clock.advance(1000);
+    await locked.domain.captureDao.insertCapture(CapturesCompanion(
+      id: const Value(_lockedCaptureId),
+      title: const Value('Captured behind a locked keyring'),
+      userId: const Value(kLocalUserId),
+      createdAt: Value(clock.asDateTime),
+    ));
+    clock.advance(1000);
+    await locked.domain.todoDao
+        .updateFields(_onlineOutcomeId, title: 'Edited behind a locked keyring');
+    await host.drain();
+    await locked.end();
+
+    // --- the keyring opens: still signed in, still enrolled ------------------
+    device.secureStorage.locked = false;
+    final unlocked = await device.launch(hosted: true);
+    expect(unlocked.userId, _userId);
+    expect(await unlocked.enrolmentState, EnrolmentState.enrolled);
+    expect(unlocked.gate, SessionGate.ready);
+    final lifecycle = await unlocked.settledLifecycle();
+    await lifecycle!.flushOutboxNow();
+
+    final b = await StackPhone.create(
+        label: 'B', userId: _userId, server: server, clock: clock);
+    addTearDown(b.close);
+    await b.enrolWithPassphrase(passphrase);
+    expect(await b.activate(), SyncActivation.active);
+
+    expect((await domainRows(b.domain, 'captures')).map((row) => row['id']),
+        [_lockedCaptureId]);
+    expect(
+      (await domainRows(b.domain, 'todos'))
+          .map((row) => row['title']),
+      ['Edited behind a locked keyring'],
+    );
+
+    await unlocked.end();
   });
 
   // -------------------------------------------------------------------------

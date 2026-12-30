@@ -1,8 +1,9 @@
 /// The platform's device name, on a platform that has one to ask.
 ///
-/// Android, macOS and Windows keep a name for the hardware. On Windows it is the
-/// computer name, which Dart reads itself. On the others the read goes through a
-/// method channel, because the setting lives in the platform and not in Dart.
+/// Android, macOS, Windows and Linux keep a name for the hardware. On Windows
+/// and Linux it is the host name, which Dart reads itself. On the others the
+/// read goes through a method channel, because the setting lives in the platform
+/// and not in Dart.
 library;
 
 import 'dart:io';
@@ -23,9 +24,10 @@ const MethodChannel deviceNameChannel = MethodChannel('jeeves/device_name');
 /// missing name itself.
 Future<String?> readPlatformDeviceName() async {
   try {
-    final String? name = defaultTargetPlatform == TargetPlatform.windows
-        ? Platform.localHostname
-        : await deviceNameChannel.invokeMethod<String>('getDeviceName');
+    final String? name = switch (defaultTargetPlatform) {
+      TargetPlatform.windows || TargetPlatform.linux => Platform.localHostname,
+      _ => await deviceNameChannel.invokeMethod<String>('getDeviceName'),
+    };
     final String? trimmed = name?.trim();
     if (trimmed == null || trimmed.isEmpty) {
       return null;
@@ -36,7 +38,7 @@ Future<String?> readPlatformDeviceName() async {
   } on PlatformException {
     return null;
   } on SocketException {
-    // What `Platform.localHostname` throws when Windows cannot say.
+    // What `Platform.localHostname` throws when the system cannot say.
     return null;
   }
 }

@@ -13,6 +13,8 @@ on:
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
       - "infra/ci/linux-app-check.sh"
+      - "infra/ci/linux-sync-check.sh"
+      - "infra/ci/linux-with-keyring.sh"
       - "infra/ci/linux-notifications-check.sh"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
@@ -45,6 +47,8 @@ on:
       - "infra/ci/android-start-check.sh"
       - "infra/ci/android-push-capture-check.sh"
       - "infra/ci/linux-app-check.sh"
+      - "infra/ci/linux-sync-check.sh"
+      - "infra/ci/linux-with-keyring.sh"
       - "infra/ci/linux-notifications-check.sh"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
@@ -234,6 +238,12 @@ jobs:
             linux:
               - 'app/linux/**'
               - 'infra/ci/linux-app-check.sh'
+              - 'infra/ci/linux-sync-check.sh'
+              - 'infra/ci/linux-with-keyring.sh'
+              - 'infra/ci/sync-server.sh'
+              - 'app/test/live_server/**'
+              - 'app/lib/services/linux_keyring.dart'
+              - 'app/lib/services/platform_device_name_io.dart'
               - 'infra/ci/linux-notifications-check.sh'
               - 'app/integration_test/**'
               - 'app/pubspec.yaml'
@@ -834,7 +844,27 @@ jobs:
     needs: android-build-changes
     if: needs.android-build-changes.outputs.linux == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
+
+    # The server the sync check signs in to, as infra/docker-compose.yml runs it.
+    services:
+      postgres:
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+        env:
+          POSTGRES_USER: jeeves
+          POSTGRES_PASSWORD: jeeves
+          POSTGRES_DB: jeeves
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U jeeves"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+        ports:
+          - "6379:6379"
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -863,6 +893,24 @@ jobs:
       - name: Install a display, a window manager and a session bus
         run: sudo apt-get install -y xvfb openbox wmctrl dbus
 
+      - name: Build the sync journey as a release app
+        working-directory: app
+        run: >-
+          flutter build linux --release --no-pub
+          -t integration_test/linux_sync_journey.dart
+          --dart-define=JEEVES_DISPOSABLE_STORE=true
+          --dart-define=JEEVES_API_URL=http://localhost:8000
+
+      # Before any keyring is installed: nothing can serve the Secret Service.
+      # It leaves no Jeeves data behind.
+      - name: Use the app with no keyring
+        run: dbus-run-session -- xvfb-run -a ./infra/ci/linux-sync-check.sh no-keyring app/build/linux/x64/release/bundle/jeeves
+
+      # From here on the app runs as on a signed-in desktop, with a keyring
+      # unlocked (infra/ci/linux-with-keyring.sh).
+      - name: Install a keyring
+        run: sudo apt-get install -y gnome-keyring libsecret-tools
+
       # For the on-device tests: processes of this group reach only loopback.
       # Never block the runner's own user, which would cut the job off from
       # GitHub.
@@ -880,15 +928,26 @@ jobs:
       # away afterwards, which is what makes its store safe to write to.
       - name: Use the app for the first time, offline
         working-directory: app
-        run: sg jeeves-offline -c 'dbus-run-session -- xvfb-run -a flutter test --no-pub integration_test/linux_first_launch_test.dart -d linux --dart-define=JEEVES_DISPOSABLE_STORE=true'
+        run: sg jeeves-offline -c 'dbus-run-session -- ../infra/ci/linux-with-keyring.sh xvfb-run -a flutter test --no-pub integration_test/linux_first_launch_test.dart -d linux --dart-define=JEEVES_DISPOSABLE_STORE=true'
 
       # Online: `make linux` fetches packages.
       - name: Run make linux, then close it
-        run: dbus-run-session -- xvfb-run -a ./infra/ci/linux-app-check.sh
+        run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-app-check.sh
 
       - name: Open the app again, offline
         working-directory: app
-        run: sg jeeves-offline -c 'dbus-run-session -- xvfb-run -a flutter test --no-pub integration_test/linux_relaunch_test.dart -d linux --dart-define=JEEVES_DISPOSABLE_STORE=true'
+        run: sg jeeves-offline -c 'dbus-run-session -- ../infra/ci/linux-with-keyring.sh xvfb-run -a flutter test --no-pub integration_test/linux_relaunch_test.dart -d linux --dart-define=JEEVES_DISPOSABLE_STORE=true'
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          working-directory: backend
+          enable-cache: true
+
+      - name: Start the server
+        run: ./infra/ci/sync-server.sh start
+
+      - name: Sign in and sync with a second device
+        run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh sync app/build/linux/x64/release/bundle/jeeves
 
       # Only now: installed earlier, dunst would answer in the checks above,
       # which show the app with a session bus and no notification server.

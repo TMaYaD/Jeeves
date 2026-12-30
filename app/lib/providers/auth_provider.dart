@@ -5,8 +5,10 @@ import '../auth/jwt_utils.dart';
 import '../auth/session_gate.dart';
 import '../auth/session_restore.dart';
 import '../services/auth_service.dart';
+import '../services/linux_keyring.dart';
 import '../sync/enrolment_state.dart';
 import 'sync_stack_provider.dart';
+import 'user_constants.dart';
 
 // ---------------------------------------------------------------------------
 // Current user ID
@@ -36,6 +38,7 @@ class CurrentUserIdNotifier extends Notifier<String> {
 
 final authTokenProvider = AsyncNotifierProvider<AuthNotifier, String?>(
   AuthNotifier.new,
+  retry: retryUnlessKeyringUnavailable,
 );
 
 class AuthNotifier extends AsyncNotifier<String?> {
@@ -146,12 +149,27 @@ class AuthNotifier extends AsyncNotifier<String?> {
       final refreshToken =
           await ref.read(authServiceProvider).getRefreshToken() ?? '';
       await ref.read(authImplProvider).signOut(refreshToken);
-    } catch (_) {
-      // Best-effort; proceed with local state reset regardless.
+    } catch (error) {
+      // A shut Linux keyring keeps the tokens, so the next launch would be
+      // signed in again: fail before any state changes, and say so.
+      if (isKeyringUnavailable(error)) rethrow;
+      // Otherwise best-effort; proceed with local state reset regardless.
     }
     ref.read(currentUserIdProvider.notifier).reset();
     state = const AsyncData(null);
     sessionGateNotifier.value = SessionGate.signedOut;
+  }
+
+  /// Assembles the sync stack again after a shut Linux keyring refused it, and
+  /// asks the gate the question that failure left unanswered.
+  Future<void> retrySyncStack() async {
+    final userId = ref.read(currentUserIdProvider);
+    if (userId == kLocalUserId) return;
+    ref.invalidate(syncStackProvider);
+    final gate = await _enrolmentGate();
+    // A sign-out can finish while the stack assembles; its answer stands.
+    if (ref.read(currentUserIdProvider) != userId) return;
+    sessionGateNotifier.value = gate;
   }
 
   /// Whether this signed-in device is enrolled, as a [SessionGate].

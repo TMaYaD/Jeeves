@@ -62,6 +62,7 @@ import 'package:drift/drift.dart';
 import 'package:sqlite3/common.dart' show SqlExtendedError, SqliteException;
 import 'package:uuid/uuid.dart';
 
+import '../services/linux_keyring.dart';
 import 'alarm_resolution.dart';
 import 'chain_verifier.dart';
 import 'collection_codecs.dart'
@@ -2942,6 +2943,11 @@ class SyncClient {
       // is about *our* database, not about the envelope.
       rethrow;
     } catch (error) {
+      // The one exception to "refuse and move on": a locked keyring is about
+      // this device, not the op received. Rethrown, the cursor stays put and a
+      // later pull applies the change. No retry here, since every read can open
+      // the system's unlock prompt.
+      if (isKeyringUnavailable(error)) rethrow;
       // The fail-closed guarantee has to be total, not best-effort. Anything
       // else escaping the pipeline un-classified — a parse, verify or decode
       // path throwing something that is not a `SyncRejection` — would otherwise
