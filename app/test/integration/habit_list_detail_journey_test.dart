@@ -1035,6 +1035,100 @@ void main() {
     }
   });
 
+  final newHabitFailed = find.text(
+    "Couldn't save the new Habit. Try again.",
+  );
+
+  Future<List<Habit>> storedHabits(WidgetTester tester) async =>
+      (await tester.runAsync(() => db.select(db.habits).get()))!;
+
+  Future<void> openTitledDraft(WidgetTester tester, String title) async {
+    await tester.tap(find.byKey(const Key('habits_add')));
+    await _settle(tester);
+    await refuse(tester, 'INSERT ON habits');
+    await tester.enterText(find.byKey(const Key('habit_title')), title);
+    await tester.pump();
+  }
+
+  testWidgets('a new Habit that does not save is reported, and can be '
+      'submitted again', (tester) async {
+    await openApp(tester);
+    try {
+      await openTitledDraft(tester, 'Stretch');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await _settle(tester, 10);
+
+      expect(newHabitFailed, findsOneWidget);
+      expect(find.text('New Habit'), findsOneWidget);
+      expect(find.text('Stretch'), findsOneWidget);
+      expect(await storedHabits(tester), isEmpty);
+
+      await tester.runAsync(
+        () => db.customStatement('DROP TRIGGER refuse_write'),
+      );
+      await tester.tap(find.byKey(const Key('habit_title')));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await _settle(tester, 10);
+
+      expect((await storedHabits(tester)).map((h) => h.title), ['Stretch']);
+      expect(find.text('New Habit'), findsNothing);
+      expect(find.byKey(const Key('habit_flash_banner')), findsOneWidget);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('a new Habit that does not save is reported after Back, once', (
+    tester,
+  ) async {
+    await openApp(tester);
+    try {
+      await openTitledDraft(tester, 'Stretch');
+      await tester.pageBack();
+      await _settle(tester, 10);
+
+      expect(find.byKey(const Key('habits_add')), findsOneWidget);
+      expect(newHabitFailed, findsOneWidget);
+      expect(await storedHabits(tester), isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+      await _settle(tester, 10);
+      expect(newHabitFailed, findsNothing);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('a new Habit that does not save is reported when another Habit '
+      'is selected in the wide pane', (tester) async {
+    final a = await seed('Alpha');
+    await openApp(tester, size: const Size(1440, 900));
+    try {
+      await openTitledDraft(tester, 'Stretch');
+      await tester.tap(find.byKey(Key('habit_row_$a')));
+      await _settle(tester, 10);
+
+      expect(newHabitFailed, findsOneWidget);
+      expect((await storedHabits(tester)).map((h) => h.title), ['Alpha']);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
+  testWidgets('leaving a new Habit with no title reports nothing', (
+    tester,
+  ) async {
+    await openApp(tester);
+    try {
+      await openTitledDraft(tester, '');
+      await tester.pageBack();
+      await _settle(tester, 10);
+
+      expect(find.textContaining("Couldn't save"), findsNothing);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
   testWidgets('a titled draft in the wide pane is kept when another Habit is '
       'selected', (tester) async {
     final a = await seed('Alpha');

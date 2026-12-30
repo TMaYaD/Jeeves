@@ -105,6 +105,9 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
   String _flashFacts = '';
   bool _titleSeeded = false;
   bool _draftWritten = false;
+  // True once the user has left the draft. Leaving is one attempt to write it:
+  // a later one could store the Habit after the user was told it was not.
+  bool _draftLeft = false;
   // True while the draft is being created: its editors are locked so an edit
   // cannot land after the snapshot and be lost.
   bool _creating = false;
@@ -161,6 +164,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     // A focused field is not committed by its focus listener on teardown, and
     // a titled draft left in the wide pane has no Back to save it: write both.
     if (_isDraft) {
+      _draftLeft = true;
       unawaited(_writeDraft());
     } else if (_titleSeeded) {
       final id = widget.habitId!;
@@ -271,7 +275,8 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
   }
 
   /// Writes the draft once, in one transaction. Returns the new Habit's id,
-  /// or null when the title is empty or the draft was already written.
+  /// or null when the title is empty, the draft was already written, or the
+  /// write failed and was reported.
   Future<String?> _writeDraft() async {
     final title = _titleController.text.trim();
     if (title.isEmpty || _draftWritten) return null;
@@ -299,10 +304,13 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
           pin: _draft.pin,
         ),
       );
-    } catch (_) {
-      _draftWritten = false;
+    } catch (e) {
+      debugPrint('HabitDetailPane: saving the new Habit failed: $e');
+      _reportFailedSave('new Habit');
+      // A draft still on screen can be submitted again.
+      if (!_draftLeft) _draftWritten = false;
       if (mounted && !_disposing) setState(() => _creating = false);
-      rethrow;
+      return null;
     }
   }
 
@@ -323,7 +331,10 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     if (widget.embedded) return body;
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop && _isDraft) unawaited(_writeDraft());
+        if (didPop && _isDraft) {
+          _draftLeft = true;
+          unawaited(_writeDraft());
+        }
       },
       child: Scaffold(
         appBar: AppBar(
