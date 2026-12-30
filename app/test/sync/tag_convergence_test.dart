@@ -820,6 +820,54 @@ void main() {
       await expectOneProject([a, b], winner: projectOne);
     });
 
+    /// Add a third Folder that every device holds. B must be online.
+    Future<String> thirdFolder() async {
+      final id = _id('project-three');
+      await tagWithId(a, id, name: 'Project Three', type: 'project');
+      await settle([a, b]);
+      return id;
+    }
+
+    Future<void> expectOnlyFolder(String winner) async {
+      final links = await expectConverged([a, b], 'todo_tags');
+      expect(
+        [
+          for (final row in links)
+            if (row['todo_id'] == outcome) row['tag_id'],
+        ],
+        [winner],
+      );
+      await expectReducedStateAgrees([a, b]);
+    }
+
+    test('a moved link does not beat a Folder chosen after it', () async {
+      final projectThree = await thirdFolder();
+      b.goOffline();
+      await assignProject(b, projectOne);
+      workspace.clock.advance(60000);
+      await assignProject(a, projectThree);
+      await a.domain.tagDao.merge(projectOne, projectTwo);
+
+      b.goOnline();
+      await settle([a, b]);
+
+      await expectOnlyFolder(projectThree);
+    });
+
+    test('a moved link beats a Folder chosen before it', () async {
+      final projectThree = await thirdFolder();
+      b.goOffline();
+      await assignProject(a, projectThree);
+      workspace.clock.advance(60000);
+      await assignProject(b, projectOne);
+      await a.domain.tagDao.merge(projectOne, projectTwo);
+
+      b.goOnline();
+      await settle([a, b]);
+
+      await expectOnlyFolder(projectTwo);
+    });
+
     test('a further sync authors nothing', () async {
       b.goOffline();
       await assignProject(a, projectOne);
