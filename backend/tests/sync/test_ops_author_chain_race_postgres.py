@@ -522,10 +522,8 @@ async def _first_holds_while_second_waits(
     second_task = asyncio.create_task(second)
     await _wait_until_blocked(engine, second_task)
     release.set()
-    first_result, second_result = await asyncio.gather(
-        first_task, second_task, return_exceptions=True
-    )
-    return first_result, second_result
+    outcomes = await asyncio.gather(first_task, second_task, return_exceptions=True)
+    return outcomes[0], outcomes[1]
 
 
 def _epoch_zero_upload(workspace_id: uuid.UUID, device: SpecDevice) -> PutKeyWrapsRequest:
