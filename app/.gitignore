@@ -20,3 +20,7 @@ build/
 
 # macOS
 .DS_Store
+
+# Signing keys are never committed.
+*.pfx
+*.p12

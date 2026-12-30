@@ -134,6 +134,8 @@ dev_dependencies:
   #   dart run flutter_launcher_icons -f flutter_launcher_icons-dev.yaml
   #   dart run flutter_launcher_icons -f flutter_launcher_icons-production.yaml
   flutter_launcher_icons: ^0.14.3
+  # Packs the Windows installer; tools/windows_installer.ps1 runs it.
+  msix: ^3.18.0
 
 flutter:
   uses-material-design: true
@@ -147,3 +149,20 @@ flutter:
         # Variable font: single TTF covers weights 200–800. Flutter reads the
         # `wght` axis automatically when a `fontWeight` is applied.
         - asset: assets/fonts/Manrope-VariableFont_wght.ttf
+
+msix_config:
+  display_name: Jeeves
+  publisher_display_name: loonyb.in
+  # Windows knows the installed app, and its data, by these two. Never change them.
+  identity_name: loonyb.in.jeeves
+  publisher: CN=loonyb.in
+  logo_path: assets/brand/icon-source-1024.png
+  os_min_version: 10.0.18362.0
+  # tools/windows_installer.ps1 signs. Unsigned, msix would use a certificate
+  # whose private key is public.
+  sign_msix: false
+  install_certificate: false
+  toast_activator:
+    clsid: 2630b2a3-8c95-4417-bb03-ae57f6d1e3c6
+    arguments: "----AppNotificationActivated:"
+    display_name: Jeeves
