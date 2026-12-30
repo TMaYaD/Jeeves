@@ -16,6 +16,7 @@ import 'providers/time_context_provider.dart';
 import 'providers/time_window_provider.dart';
 import 'providers/nudge_action_outbox.dart';
 import 'providers/onboarding_provider.dart';
+import 'providers/sprint_indicator_host.dart';
 import 'providers/sync_lifecycle_provider.dart';
 import 'providers/sync_stack_provider.dart';
 import 'providers/tags_provider.dart' show labelTagTypeFoldProvider;
@@ -240,6 +241,9 @@ class JeevesApp extends ConsumerWidget {
     // and sets every reminder again when it arrives. After the schedulers it
     // sets going again.
     ref.watch(macNotificationPermissionHostProvider);
+    // On a computer, shows the running Sprint in the menu bar, on the taskbar
+    // or in the tray. Nothing else reads it.
+    ref.watch(sprintIndicatorHostProvider);
     // Keeps the device-local copy of the Vacations' silences in step, so an
     // arrival and a tap on Snooze — which run with no database — stay quiet
     // during a Vacation. Nothing else reads it.
