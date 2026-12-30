@@ -29,15 +29,21 @@ Duration periodicReviewCandidateCost(
         : costs.outcomeCost;
 
 /// How many Sprint lengths a session may last, when the whole review would
-/// take [totalCost]: each one shorter than the whole.
+/// take [totalCost]: each one shorter than the whole, and long enough for an
+/// item of [costliestItemCost].
 List<int> weeklyReviewBudgetSprintCounts(
   Duration totalCost, {
   required int sprintDurationMinutes,
-}) => [
-  for (final sprintCount in const [1, 2, 3])
-    if (Duration(minutes: sprintCount * sprintDurationMinutes) < totalCost)
-      sprintCount,
-];
+  required Duration costliestItemCost,
+}) {
+  bool isOffered(Duration length) =>
+      length < totalCost && length >= costliestItemCost;
+  return [
+    for (final sprintCount in const [1, 2, 3])
+      if (isOffered(Duration(minutes: sprintCount * sprintDurationMinutes)))
+        sprintCount,
+  ];
+}
 
 /// The longest run of [ranked], from the top, whose costs fit in [budget].
 ///

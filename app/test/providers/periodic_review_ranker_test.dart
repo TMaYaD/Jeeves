@@ -76,7 +76,8 @@ void main() {
   test('a Sprint length is offered only below the full estimate', () {
     List<int> counts(Duration totalCost, {int sprintDurationMinutes = 20}) =>
         weeklyReviewBudgetSprintCounts(totalCost,
-            sprintDurationMinutes: sprintDurationMinutes);
+            sprintDurationMinutes: sprintDurationMinutes,
+            costliestItemCost: kCaptureClarifyCost);
 
     expect(counts(Duration.zero), isEmpty);
     expect(counts(const Duration(minutes: 20)), isEmpty);
@@ -88,6 +89,15 @@ void main() {
         [1, 2]);
     expect(counts(const Duration(hours: 2), sprintDurationMinutes: 25),
         [1, 2, 3]);
+  });
+
+  test('a length too short for the costliest item is not offered', () {
+    List<int> counts(Duration costliestItemCost) =>
+        weeklyReviewBudgetSprintCounts(const Duration(hours: 1),
+            sprintDurationMinutes: 5, costliestItemCost: costliestItemCost);
+
+    expect(counts(const Duration(minutes: 6)), [2, 3]);
+    expect(counts(const Duration(minutes: 5)), [1, 2, 3]);
   });
 
   group('fillWeeklyReviewBudget', () {

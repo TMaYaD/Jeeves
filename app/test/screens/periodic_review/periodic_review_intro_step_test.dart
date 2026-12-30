@@ -51,6 +51,29 @@ Future<void> _seedFastOutcomeSittings(WidgetTester tester, int count) async {
   }
 }
 
+/// Seeds [count] sittings that each clarified 5 Captures at 6 minutes each,
+/// as a device that has learned a slow pace would have.
+Future<void> _seedSlowCaptureSittings(WidgetTester tester, int count) async {
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(PeriodicReviewScreen)),
+  );
+  final prefs = container.read(syncedPreferencesProvider.notifier);
+  for (var index = 0; index < count; index++) {
+    await prefs.set(
+      ceremonySittingPaceKey('sitting-$index'),
+      {
+        'ceremony': 'weekly_review',
+        'completed_at':
+            DateTime.utc(2026, 1, 1 + index).toIso8601String(),
+        'capture_count': 5,
+        'capture_foreground_ms': 5 * 6 * 60 * 1000,
+        'outcome_count': 0,
+        'outcome_foreground_ms': 0,
+      },
+    );
+  }
+}
+
 Future<void> _setSprintMinutes(WidgetTester tester, int minutes) async {
   final container = ProviderScope.containerOf(
     tester.element(find.byType(PeriodicReviewScreen)),
@@ -270,6 +293,67 @@ void main() {
           tester, find.byKey(const Key('periodic_review_next_step')));
 
       expect(_stateOf(tester).isFinalSession, isTrue);
+
+      await _dispose(tester);
+    });
+
+    testWidgets('a length too short for one Capture is hidden, and a chosen '
+        'one starts Everything', (tester) async {
+      for (var index = 0; index < 3; index++) {
+        await _insertInbox(db, 'i$index');
+      }
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+      await _setSprintMinutes(tester, 5);
+      // At the default 2 minutes per Capture a 5-minute session holds two.
+      await _tapAndSettle(tester, find.text('5m'));
+      await _seedSlowCaptureSittings(tester, 5);
+      await _settle(tester);
+
+      expect(find.text('5m'), findsNothing);
+      expect(find.text('10m'), findsOneWidget);
+      expect(find.text('15m'), findsOneWidget);
+      expect(_isSelected(tester, 'Everything (20m)'), isTrue);
+
+      await _tapAndSettle(
+          tester, find.byKey(const Key('periodic_review_next_step')));
+
+      expect(_stateOf(tester).isFinalSession, isTrue);
+
+      await _dispose(tester);
+    });
+
+    testWidgets('no length is offered when none holds the only Capture',
+        (tester) async {
+      await _insertInbox(db, 'i1');
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+      await _setSprintMinutes(tester, 5);
+      await _seedSlowCaptureSittings(tester, 5);
+      await _settle(tester);
+
+      expect(find.byType(ClarifyEstimateChip), findsNothing);
+
+      await _tapAndSettle(
+          tester, find.byKey(const Key('periodic_review_next_step')));
+
+      expect(_stateOf(tester).isFinalSession, isTrue);
+
+      await _dispose(tester);
+    });
+
+    testWidgets('a slow Capture pace hides no length from a review without '
+        'Captures', (tester) async {
+      await _insertNextOutcomes(db, 60);
+      await tester.pumpWidget(_screen(db));
+      await _settle(tester);
+      await _setSprintMinutes(tester, 5);
+      await _seedSlowCaptureSittings(tester, 5);
+      await _settle(tester);
+
+      expect(find.text('5m'), findsOneWidget);
+      expect(find.text('10m'), findsOneWidget);
+      expect(find.text('15m'), findsOneWidget);
 
       await _dispose(tester);
     });

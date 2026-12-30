@@ -262,7 +262,8 @@ class _PeriodicReviewScreenState
         state.nextNav.isLoaded &&
         state.somedayNav.isLoaded;
     final itemCount = state.itemCount;
-    final itemsCost = state.itemsCostAt(ref.watch(ceremonyItemCostsProvider));
+    final costs = ref.watch(ceremonyItemCostsProvider);
+    final itemsCost = state.itemsCostAt(costs);
     final estimate = allLoaded
         ? IntroEstimateReady(
             rawMinutes: ceremonyCostMinutesRoundedUp(itemsCost),
@@ -275,6 +276,7 @@ class _PeriodicReviewScreenState
     final sprintCounts = weeklyReviewBudgetSprintCounts(
       itemsCost,
       sprintDurationMinutes: sprintDurationMinutes,
+      costliestItemCost: state.costliestItemCostAt(costs),
     );
     // A choice that is no longer offered falls back to Everything.
     final selectedSprintCount = sprintCounts.contains(_budgetSprintCount)
