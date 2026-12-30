@@ -2107,10 +2107,10 @@ void main() {
     });
 
     test('a held copy that does not verify contests nothing', () async {
-      final genuine = await forkAtTheHead();
+      final contesting = await contestedAfterRelease();
       final held = (await a.client.quarantined())
-          .singleWhere((r) => sameBytes(r.envelope, genuine));
-      final tampered = Uint8List.fromList(genuine);
+          .singleWhere((r) => sameBytes(r.envelope, contesting));
+      final tampered = Uint8List.fromList(contesting);
       tampered[headerLengthBytes + 8] ^= 0x01;
       await a.syncStore.into(a.syncStore.quarantinedOps).insert(
             held
@@ -2123,14 +2123,12 @@ void main() {
       await expectLater(answerTheGap(), throwsStateError);
 
       final rows = await a.client.quarantined();
-      expect(
-        rows.singleWhere((r) => r.id == held.id).resolution,
-        AlarmResolution.tookUpstream.code,
-      );
-      final copy =
-          rows.singleWhere((r) => sameBytes(r.envelope, tampered));
+      final copy = rows.singleWhere((r) => sameBytes(r.envelope, tampered));
       expect(copy.releasedAt, isNull);
       expect(copy.resolution, isNull);
+      final fork =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!;
+      expect(fork.quarantineOpRowId, held.id);
     });
 
     test('rejecting the fork after taking upstream closes both alarms',
