@@ -125,6 +125,9 @@ dev_dependencies:
   # full does. Already in the graph under shared_preferences, so declaring it
   # adds no resolution risk and only makes the import honest.
   shared_preferences_platform_interface: ^2.4.2
+  # A test records the system settings page Jeeves opens on Windows. Already in
+  # the graph under url_launcher.
+  url_launcher_platform_interface: ^2.3.2
   # Icon generation: flavored configs live in flutter_launcher_icons-<flavor>.yaml
   # at app/ root (per-flavor is the format flutter_launcher_icons supports; see
   # https://pub.dev/packages/flutter_launcher_icons). Regenerate with:

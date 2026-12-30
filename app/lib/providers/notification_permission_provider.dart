@@ -47,11 +47,11 @@ class NotificationPermissionNotifier extends Notifier<bool>
 
   /// The Allow button's ask. Android stops showing its dialog after two
   /// refusals, in which case the answer stays "denied" and the user must use
-  /// system settings. A Mac shows its prompt only until the first answer, so a
-  /// refusal there opens those settings.
+  /// system settings. A Mac shows its prompt only until the first answer, and
+  /// Windows has none, so a refusal there opens those settings.
   Future<void> request() async {
     await ask();
-    if (macNotificationPermissionFlow && !state) {
+    if (opensSystemNotificationSettings && !state) {
       await ref.read(notificationServiceProvider).openNotificationSettings();
     }
   }

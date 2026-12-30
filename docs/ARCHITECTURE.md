@@ -26,8 +26,12 @@ in Application Support, with notifications but not the ongoing Focus one,
 and syncs as Android does; CD
 publishes its builds ([`RELEASES.md`](RELEASES.md#mac-builds)). Web compiles and
 carries no storage adapter. Windows runs the app over the native store, kept in
-AppData, without notifications or location, and syncs as Android does. Linux runs
-it too, kept in the XDG data folder, with notifications but not the ongoing Focus
+AppData, syncing as Android does, with notifications but not the ongoing Focus
+one, and without location. A notification button on a closed Jeeves starts it, as
+on the Mac, and a PC off for more than 5 minutes past a reminder's time misses it.
+[`windows_toasts.dart`](../app/lib/services/windows_toasts.dart) holds the
+identity that must not change and the record of what each notification is for.
+Linux runs it too, kept in the XDG data folder, with notifications but not the ongoing Focus
 one, without location, and syncs as Android does. There Jeeves
 [holds the schedule itself](../app/lib/services/running_app_notification_schedule.dart)
 and [speaks to the desktop over D-Bus](../app/lib/services/linux_notification_client_io.dart).

@@ -1,4 +1,4 @@
-import 'dart:io' show Platform, exit;
+import 'dart:io' show File, Platform, exit;
 import 'dart:ui' show AppExitType;
 
 import 'package:flutter/foundation.dart'
@@ -21,3 +21,6 @@ Future<void> closeApp() async {
   }
   await SystemNavigator.pop();
 }
+
+/// The folder of the running program.
+String get executableDirectory => File(Platform.resolvedExecutable).parent.path;
