@@ -914,6 +914,75 @@ void main() {
     expect(homeChipSelected(), isFalse);
   });
 
+  for (final (closed, close) in <(String, Future<void> Function())>[
+    ('completed', () => db.todoDao.markDone('o2')),
+    (
+      'trashed',
+      () => db.todoDao.applyRouting('o2',
+          to: RoutingKind.trash, now: DateTime.utc(2026, 7, 28, 10))
+    ),
+  ]) {
+    testWidgets(
+        'a Label can be added and removed after a selected Outcome is $closed '
+        'under the open sheet', (tester) async {
+      await pumpApp(tester);
+      await tester.longPress(find.text('Outcome o1'));
+      await _settle(tester);
+      await tester.tap(find.text('Outcome o2'));
+      await _settle(tester);
+      await tester.tap(find.text('Labels'));
+      await _settle(tester);
+
+      bool homeChipSelected() =>
+          tester.widget<TagText>(_homeChipInCloud).selected;
+
+      // Sync closes one of the selected Outcomes underneath the open sheet.
+      await _real(tester, close);
+      await _settle(tester);
+
+      await tester.tap(_homeChipInCloud);
+      await _settle(tester);
+      expect(await tagIdsOf(tester, 'o1'), {'home'});
+      expect(await tagIdsOf(tester, 'o2'), isEmpty);
+      expect(homeChipSelected(), isTrue);
+
+      await tester.tap(_homeChipInCloud);
+      await _settle(tester);
+      expect(await tagIdsOf(tester, 'o1'), isEmpty);
+      expect(homeChipSelected(), isFalse);
+    });
+  }
+
+  testWidgets(
+      'a selected Outcome completed under the open sheet keeps the Label it '
+      'already carried', (tester) async {
+    await db.tagDao.assignTag('o2', 'home', 'local');
+    await pumpApp(tester);
+    await tester.longPress(find.text('Outcome o1'));
+    await _settle(tester);
+    await tester.tap(find.text('Outcome o2'));
+    await _settle(tester);
+    await tester.tap(find.text('Labels'));
+    await _settle(tester);
+
+    bool homeChipSelected() => tester.widget<TagText>(_homeChipInCloud).selected;
+    expect(homeChipSelected(), isFalse);
+
+    await _real(tester, () => db.todoDao.markDone('o2'));
+    await _settle(tester);
+
+    await tester.tap(_homeChipInCloud);
+    await _settle(tester);
+    expect(await tagIdsOf(tester, 'o1'), {'home'});
+    expect(homeChipSelected(), isTrue);
+
+    await tester.tap(_homeChipInCloud);
+    await _settle(tester);
+    expect(await tagIdsOf(tester, 'o1'), isEmpty);
+    expect(await tagIdsOf(tester, 'o2'), {'home'});
+    expect(homeChipSelected(), isFalse);
+  });
+
   testWidgets('a Labels sheet outliving its selection writes nothing',
       (tester) async {
     await pumpApp(tester);
