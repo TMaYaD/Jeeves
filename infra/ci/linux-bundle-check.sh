@@ -99,8 +99,10 @@ in_container() {
   fi
   [ "$ldd_status" -eq 0 ] || fail "ldd could not read the bundle: ${ldd_output}"
 
-  # What a desktop already has, plus the tools to look at a window with.
-  apt-get install -y libegl1 libgl1-mesa-dri dbus xvfb xdotool x11-utils libgtk-3-bin
+  # What a desktop already has, plus the tools to look at a window with. The
+  # program opens libGLESv2.so.2 while it runs, so ldd above cannot see that it
+  # is needed: without libgles2 the app starts and never draws a window.
+  apt-get install -y libegl1 libgles2 libgl1-mesa-dri dbus xvfb xdotool x11-utils libgtk-3-bin
 
   install --directory --owner jeeves --group jeeves "$log_directory"
   # The app runs as that user: using the bundle needs no root.
