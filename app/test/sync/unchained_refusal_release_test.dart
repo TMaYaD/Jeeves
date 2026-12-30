@@ -225,6 +225,7 @@ void main() {
           reason: 'the row keeps the reason it was filed under');
       expect(released.releasedAt, isNotNull,
           reason: 'the release is recorded on the row itself');
+      expect(await fixedClient.watchDisplacedRefusalRowIds().first, isEmpty);
     });
 
     test('a row whose op is logged and refused keeps its refusal', () async {
@@ -717,6 +718,8 @@ void main() {
       final logged = b.syncStore.select(b.syncStore.opLog)
         ..where((row) => row.seq.equals(original.seq));
       expect(await logged.get(), isEmpty);
+      expect(await fixedClient.watchDisplacedRefusalRowIds().first, isEmpty,
+          reason: 'the content arrived, in the compaction');
       expect(
         (await fixedClient.integrityAlarms())
             .where((alarm) => alarm.resolvedAt == null),
@@ -764,6 +767,10 @@ void main() {
       expect(rows.map((row) => row.id), [refused.id]);
       expect(rows.single.releasedAt, isNotNull);
       expect(await _entity(b, _firstDocId), isNull);
+      expect(
+        await fixedClient.watchDisplacedRefusalRowIds().first,
+        {refused.id},
+      );
       var alarm = (await _slotCollisions(fixedClient)).single;
       expect(alarm.occurrenceCount, 1);
       expect(alarm.resolvedAt, isNull);
@@ -829,6 +836,10 @@ void main() {
       expect(await _appliedOfType(b, controlTypeGrant),
           hasLength(appliedGrantsBefore));
       expect((await _slotCollisions(fixedClient)).single.occurrenceCount, 1);
+      expect(
+        await fixedClient.watchDisplacedRefusalRowIds().first,
+        {grantRow.id},
+      );
 
       // The grant never applies, so the new enrolment chains from the head
       // before it.
@@ -870,6 +881,7 @@ void main() {
             includeReleased: false),
         isEmpty,
       );
+      expect(await fixedClient.watchDisplacedRefusalRowIds().first, isEmpty);
     });
   });
 }

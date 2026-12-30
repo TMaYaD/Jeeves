@@ -7587,6 +7587,36 @@ SELECT
     });
   }
 
+  /// The released refusals whose change lost its place in the log to other
+  /// bytes, so it was never applied and never can be.
+  ///
+  /// Holding other bytes means the log has a row at the refusal's transport
+  /// `seq` or at its author's chain position, and none at that position with
+  /// the refused bytes: the same change served twice is logged once.
+  ///
+  /// Selects ids only, never envelopes. It reads `quarantined_ops` alone for
+  /// updates: the place is taken before the row is released, so the release
+  /// re-runs it and log writes do not.
+  Stream<Set<int>> watchDisplacedRefusalRowIds() => _db
+      .customSelect(
+        'SELECT q.id AS id FROM quarantined_ops q '
+        'WHERE q.workspace_id = ?1 AND q.released_at IS NOT NULL '
+        'AND NOT EXISTS (SELECT 1 FROM op_log o '
+        'WHERE o.workspace_id = q.workspace_id '
+        'AND o.author_member_id = q.author_member_id '
+        'AND o.author_seq = q.author_seq AND o.envelope = q.envelope) '
+        'AND (EXISTS (SELECT 1 FROM op_log o '
+        'WHERE o.workspace_id = q.workspace_id AND o.seq = q.seq) '
+        'OR EXISTS (SELECT 1 FROM op_log o '
+        'WHERE o.workspace_id = q.workspace_id '
+        'AND o.author_member_id = q.author_member_id '
+        'AND o.author_seq = q.author_seq))',
+        variables: [Variable<String>(workspaceId)],
+        readsFrom: {_db.quarantinedOps},
+      )
+      .watch()
+      .map((rows) => {for (final row in rows) row.read<int>('id')});
+
   /// Watchable so the UI can surface "something arrived that we refused" rather
   /// than swallowing it. Counts what still stands refused.
   Stream<int> watchQuarantineCount() => (_db.selectOnly(_db.quarantinedOps)
