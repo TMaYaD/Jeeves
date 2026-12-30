@@ -932,8 +932,9 @@ class SyncHostService implements SyncHost, OutboxDrainer {
         for (final field in change.fields.entries)
           if ((change.collection == userPreferencesCollection &&
                   field.value.hlc == tombstone) ||
-              _isMergeRecord(change.collection, field.key, field.value.hlc,
-                  tombstone) ||
+              (tombstone == winningTombstone &&
+                  _isMergeRecord(change.collection, field.key, field.value.hlc,
+                      tombstone)) ||
               (field.value.hlc.wallMs > afterWallMs &&
                   (winningTombstone == null ||
                       field.value.hlc > winningTombstone)))

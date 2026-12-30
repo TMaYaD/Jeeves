@@ -28,6 +28,21 @@ import 'host_harness.dart';
 /// merge alone.
 const String _probeCollection = 'host_probe';
 
+/// Runs [afterFirstRead] between the two reads the signed-out upload makes.
+class _BetweenReadsHost extends SyncHostService {
+  _BetweenReadsHost(HostDevice device)
+      : super(sync: device.sync, domain: device.domain, clock: device.clock);
+
+  Future<void> Function()? afterFirstRead;
+
+  @override
+  Future<List<Change>> changesStampedBy(String nodeIdHex) async {
+    final changes = await super.changesStampedBy(nodeIdHex);
+    await afterFirstRead?.call();
+    return changes;
+  }
+}
+
 void main() {
   test('an entity with a tombstone and no newer field is deleted', () async {
     final device = HostDevice.open('a');
@@ -283,6 +298,35 @@ void main() {
     expect(upload['merged']!.tombstone, merged);
     expect(upload['merged-then-deleted']!.fields, isEmpty,
         reason: 'a later deletion is not the merge the record belongs to');
+  });
+
+  test('a deletion landing during the signed-out upload read takes the merge '
+      'record with it', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = _BetweenReadsHost(device);
+    await host.start();
+    device.capture.attach(host);
+    final merged = Hlc(device.wall.nowMs, 0, host.deviceNodeId);
+    await host.applyRemote('peer', [
+      Change(
+        collection: tagsCollection,
+        entityId: 'garden',
+        fields: {tagMergedIntoField: ClockedValue('yard', merged)},
+        tombstone: merged,
+      ),
+    ]);
+    host.afterFirstRead = () => host.applyRemote('peer', [
+          Change(
+            collection: tagsCollection,
+            entityId: 'garden',
+            tombstone: Hlc(device.wall.nowMs + 1, 0, 'f' * 32),
+          ),
+        ]);
+
+    final changes = await host.visibleChangesStampedByDeviceAfter(0);
+
+    expect([for (final change in changes) ...change.fields.keys], isEmpty);
   });
 
   group('what the device holds now for a set of changes', () {
