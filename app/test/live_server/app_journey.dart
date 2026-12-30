@@ -19,3 +19,21 @@ const String offlineOutcome = 'Passport renewed';
 
 /// Made on the other device while the app is open.
 const String otherDeviceCapture = 'Book the train';
+
+/// What the app and the other device make in each of the Mac's folder sync runs
+/// (issue #1662). `second_folder_device_test.dart` is the other device.
+const Map<String, ({String fromApp, String fromOtherDevice})>
+    folderRunCaptures = {
+  'folder': (
+    fromApp: 'Renew the library card',
+    fromOtherDevice: 'Descale the kettle',
+  ),
+  'folder-reopened': (
+    fromApp: 'Order printer ink',
+    fromOtherDevice: 'Water the ferns',
+  ),
+  'folder-moved': (
+    fromApp: 'Return the ladder',
+    fromOtherDevice: 'Sharpen the shears',
+  ),
+};

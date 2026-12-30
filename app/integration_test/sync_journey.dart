@@ -99,15 +99,14 @@ Future<void> _expectSetUp(WidgetTester tester) async {
   await goBack(tester);
 }
 
-/// Waits until the drawer's indicator says synced, and leaves the Inbox open.
-Future<void> _waitForHealthySync(WidgetTester tester) async {
+/// Waits until the drawer's indicator says [status], and leaves the Inbox open.
+Future<void> waitForSyncStatus(WidgetTester tester, SyncStatus status) async {
   await tapWhenReady(tester, find.byTooltip('Open navigation menu'));
   await waitFor(
     tester,
     find.byWidgetPredicate(
       (widget) =>
-          widget is SyncIndicator &&
-          widget.indication?.status == SyncStatus.synced,
+          widget is SyncIndicator && widget.indication?.status == status,
     ),
     timeout: _serverWork,
   );
@@ -170,7 +169,7 @@ Future<void> _found(WidgetTester tester) async {
   await _leaveEnrolment(tester);
 
   await _expectSetUp(tester);
-  await _waitForHealthySync(tester);
+  await waitForSyncStatus(tester, SyncStatus.synced);
 }
 
 Future<void> _offline(WidgetTester tester) async {
@@ -197,7 +196,7 @@ Future<void> _online(WidgetTester tester) async {
   await _expectOn(tester, 'Now', [firstOutcome, offlineOutcome]);
   await _expectOn(tester, 'Inbox', [firstCapture, offlineCapture]);
   await _expectSetUp(tester);
-  await _waitForHealthySync(tester);
+  await waitForSyncStatus(tester, SyncStatus.synced);
 
   // The script now brings in the other device. Nothing is relaunched or
   // reopened here: what that device makes has to arrive by itself.
@@ -222,7 +221,7 @@ Future<void> _join(WidgetTester tester) async {
   await _leaveEnrolment(tester);
 
   await _expectSetUp(tester);
-  await _waitForHealthySync(tester);
+  await waitForSyncStatus(tester, SyncStatus.synced);
   await _expectOn(
       tester, 'Inbox', [firstCapture, offlineCapture, otherDeviceCapture]);
   await _expectOn(tester, 'Next', [firstOutcome, offlineOutcome]);
