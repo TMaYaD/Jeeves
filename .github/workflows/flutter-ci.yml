@@ -16,6 +16,8 @@ on:
       - "infra/ci/linux-sync-check.sh"
       - "infra/ci/linux-with-keyring.sh"
       - "infra/ci/linux-notifications-check.sh"
+      - "infra/ci/linux-bundle-check.sh"
+      - "infra/linux/**"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
@@ -51,6 +53,8 @@ on:
       - "infra/ci/linux-sync-check.sh"
       - "infra/ci/linux-with-keyring.sh"
       - "infra/ci/linux-notifications-check.sh"
+      - "infra/ci/linux-bundle-check.sh"
+      - "infra/linux/**"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
@@ -250,6 +254,8 @@ jobs:
               - 'app/lib/services/linux_keyring.dart'
               - 'app/lib/services/platform_device_name_io.dart'
               - 'infra/ci/linux-notifications-check.sh'
+              - 'infra/ci/linux-bundle-check.sh'
+              - 'infra/linux/**'
               - 'app/integration_test/**'
               - 'app/pubspec.yaml'
               - 'app/pubspec.lock'
@@ -920,6 +926,15 @@ jobs:
       - name: Build the app
         working-directory: app
         run: flutter build linux --debug
+
+      # The release build the tarball is made from. It comes before any other
+      # release build of this job, because all of them write the same folder.
+      - name: Package the release build
+        run: make linux-bundle
+
+      # A machine without Flutter, holding only the tarball and the check.
+      - name: Run the packaged app without Flutter
+        run: ./infra/ci/linux-bundle-check.sh app/build/linux/jeeves-linux-x64.tar.gz
 
       - name: Install a display, a window manager and a session bus
         run: sudo apt-get install -y xvfb openbox wmctrl dbus
