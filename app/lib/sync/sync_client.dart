@@ -2180,6 +2180,7 @@ class SyncClient {
       _chainSuccessorReplayRetryRequired = false;
       for (final author in await _authorsWithInterruptedChainReplay()) {
         affected.addAll(await _releaseChainSuccessors(author));
+        await _closeUnreleasableReplays(author);
       }
     }
     // A verdict-changing event (a resolved control fork, a late control op, a
@@ -3743,11 +3744,69 @@ class SyncClient {
         .write(const QuarantinedOpsCompanion(releaseStartedAt: Value(null)));
   }
 
+  /// Finish with the marked rows that can no longer be released: those at or
+  /// below the effective chain head. The head never moves back, so the scan,
+  /// which looks only just past it, never looks at them again (#1134).
+  ///
+  /// A row carrying *take upstream* is also stamped released. Unmarked but not
+  /// released, the recovery later in the same pull would merge it without
+  /// writing it to the log. Released, it is merged only if the log holds its
+  /// bytes. A row with no answer only loses the marker: it stays held, and the
+  /// User can still answer for it.
+  ///
+  /// Where the log holds other bytes at the row's position, the author signed
+  /// two changes for it, and `author_chain_fork` names the one left out.
+  ///
+  /// Not part of [_releaseChainSuccessors]: a scan can run while a prune is
+  /// still being judged ([_provisionalPrune]), which raises the effective head
+  /// and can yet be refused. The pull tail judges none.
+  Future<void> _closeUnreleasableReplays(String authorMemberId) async {
+    // One transaction over the head, the rows and the writes: a decision
+    // commits its hole and its marker together, so its row is above the head
+    // read here.
+    await _db.transaction(() async {
+      final head = await effectiveChainHeadSeq(authorMemberId);
+      final rows = await (_db.select(_db.quarantinedOps)
+            ..where((row) =>
+                row.workspaceId.equals(workspaceId) &
+                row.authorMemberId.equals(authorMemberId) &
+                row.releasedAt.isNull() &
+                row.releaseStartedAt.isNotNull() &
+                row.authorSeq.isSmallerOrEqualValue(head)))
+          .get();
+      if (rows.isEmpty) return;
+      var releasedAny = false;
+      for (final row in rows) {
+        final answered = row.resolution == AlarmResolution.tookUpstream.code;
+        releasedAny |= answered;
+        await (_db.update(_db.quarantinedOps)..where((r) => r.id.equals(row.id)))
+            .write(QuarantinedOpsCompanion(
+          releaseStartedAt: const Value(null),
+          releasedAt: answered ? Value(_now()) : const Value.absent(),
+        ));
+      }
+      if (releasedAny) await _settleAuthorAlarms(authorMemberId, _now());
+      // After the settlement, which would otherwise close this alarm at once.
+      for (final row in rows) {
+        final stored = await _storedAtAuthorSeq(authorMemberId, row.authorSeq!);
+        if (stored == null || sameBytes(stored.envelope, row.envelope)) continue;
+        await _raiseAlarm(
+          IntegrityAlarmKind.authorChainFork,
+          authorMemberId: authorMemberId,
+          detail: 'author_seq ${row.authorSeq} is taken by a second change the '
+              'author signed, so the held change can no longer be released',
+          quarantineOpRowId: row.id,
+        );
+      }
+    });
+  }
+
   /// Whether any row is mid-interrupted-replay — the restart-safe half of the
   /// chain-successor re-arm, counterpart to [_hasOpsAwaitingEpoch].
   ///
   /// A row released to a claimant by a rolled-back replay reads
-  /// `released_at IS NULL AND release_started_at IS NOT NULL`. A standing fork
+  /// `released_at IS NULL AND release_started_at IS NOT NULL`, until it is
+  /// released or its position is taken ([_closeUnreleasableReplays]). A standing fork
   /// never carries `release_started_at`, so this stays false for it and the
   /// re-arm reintroduces none of the churn AC-4 forbids. The `LIMIT 1` gates a
   /// pull that interrupted nothing out of the scan entirely.
@@ -5906,16 +5965,17 @@ class SyncClient {
   /// refusal the User can undo by restoring the Grant, so it is re-asked
   /// rather than taken as recorded.
   ///
-  /// **A released change the log does not hold is finished too.** The release
-  /// put the change through the ordinary receive path, and the log is where
-  /// that path writes it; a change that is not there was refused at the slot it
-  /// would have taken, and the receive path said so under its own name
-  /// ([IntegrityAlarmKind.authorChainSlotCollision]). Such a change can never
+  /// **A released change the log does not hold is finished too.** Either the
+  /// release put the change through the ordinary receive path and it was
+  /// refused at the slot it would have taken, under its own name
+  /// ([IntegrityAlarmKind.authorChainSlotCollision]), or the log gave its
+  /// position to other bytes before the release reached it, and
+  /// [_closeUnreleasableReplays] released it. Such a change can never
   /// reach the domain store — the held-change path refuses to merge what the
   /// log does not hold, because a rebuild from the log would not reproduce it
   /// — so no projection is owed for it, and the accusation the decision was
-  /// holding open must not wait for one that cannot happen. The slot-collision
-  /// alarm stands in its own right.
+  /// holding open must not wait for one that cannot happen. The alarm that
+  /// names why stands in its own right.
   ///
   /// A change that is **still held** and not in the log is not finished: the
   /// release is still owed, and until it is made the change may yet reach the

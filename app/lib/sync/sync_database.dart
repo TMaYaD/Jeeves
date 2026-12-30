@@ -172,7 +172,8 @@ class QuarantinedOps extends Table {
   TextColumn get authorMemberId => text().nullable()();
   IntColumn get authorSeq => integer().nullable()();
 
-  /// When a quarantined op became chain-valid and was re-admitted.
+  /// When a quarantined op became chain-valid and was re-admitted, or when an
+  /// answered release was closed because the row's position had been taken.
   ///
   /// Rows are kept rather than deleted: a hostile reorder that healed is still
   /// something the user gets to inspect, and the timestamp is what separates
