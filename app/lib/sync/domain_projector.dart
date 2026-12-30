@@ -173,11 +173,9 @@ class DomainProjector {
               live.isEmpty ||
               (!codec.canBuildRowFrom(live.keys) &&
                   await view.hasTombstone(entity.entityId));
-          // A late edit to a retired id neither clears nor removes the row its
-          // successor now holds on the same pair.
+          // A retired id neither clears nor removes the row its successor now
+          // holds on the same pair.
           if (deleted &&
-              live != null &&
-              live.isNotEmpty &&
               await _heldBySuccessor(
                   codec, entity.entityId, view, awaitingMerge)) {
             continue;
