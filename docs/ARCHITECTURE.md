@@ -22,19 +22,21 @@ that way is a correctness requirement rather than a nicety
 ([ADR-0040](adr/0040-local-durability-is-independent-of-sync.md)).
 
 The fleet is one Android phone. macOS runs the app over the native store, kept
-in Application Support, with notifications but not the ongoing Focus one,
+in Application Support, with notifications,
 and syncs as Android does; CD
 publishes its builds ([`RELEASES.md`](RELEASES.md#mac-builds)). Web compiles and
 carries no storage adapter. Windows runs the app over the native store, kept in
-AppData, syncing as Android does, with notifications but not the ongoing Focus
-one, and without location. A notification button on a closed Jeeves starts it, as
+AppData, syncing as Android does, with notifications and without location. A notification button on a closed Jeeves starts it, as
 on the Mac, and a PC off for more than 5 minutes past a reminder's time misses it.
 [`windows_toasts.dart`](../app/lib/services/windows_toasts.dart) holds the
 identity that must not change and the record of what each notification is for.
-Linux runs it too, kept in the XDG data folder, with notifications but not the ongoing Focus
-one, without location, and syncs as Android does. There Jeeves
+Linux runs it too, kept in the XDG data folder, with notifications,
+without location, and syncs as Android does. There Jeeves
 [holds the schedule itself](../app/lib/services/running_app_notification_schedule.dart)
 and [speaks to the desktop over D-Bus](../app/lib/services/linux_notification_client_io.dart).
+In place of the ongoing Focus notification, a computer shows the running Sprint
+in the menu bar, on the taskbar or in the tray, through
+[`sprint_indicator_surface.dart`](../app/lib/services/sprint_indicator_surface.dart).
 
 The Mac's Share extension (`app/macos/ShareExtension/`) queues what is shared in
 `~/Library/Application Support/loonyb.in.jeeves.shared/`, and the app moves it
