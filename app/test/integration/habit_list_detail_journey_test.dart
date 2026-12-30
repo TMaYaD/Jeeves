@@ -1001,6 +1001,40 @@ void main() {
     }
   });
 
+  /// From here on the database refuses every [operation].
+  Future<void> refuse(WidgetTester tester, String operation) =>
+      tester.runAsync(
+        () => db.customStatement(
+          'CREATE TRIGGER refuse_write BEFORE $operation '
+          "BEGIN SELECT RAISE(ABORT, 'the database is not writable'); END;",
+        ),
+      );
+
+  testWidgets('notes that do not save are reported after Back, once', (
+    tester,
+  ) async {
+    final id = await seed('Read');
+    await openApp(tester);
+    try {
+      await tester.tap(find.byKey(Key('habit_row_$id')));
+      await _settle(tester);
+      await refuse(tester, 'UPDATE ON habits');
+      await tester.enterText(find.byKey(const Key('habit_notes')), 'Ten pages');
+      await tester.pump();
+      await tester.pageBack();
+      await _settle(tester, 10);
+
+      final message = find.text("Couldn't save the notes. Try again.");
+      expect(find.byKey(Key('habit_row_$id')), findsOneWidget);
+      expect(message, findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await _settle(tester, 10);
+      expect(message, findsNothing);
+    } finally {
+      await closeApp(tester);
+    }
+  });
+
   testWidgets('a titled draft in the wide pane is kept when another Habit is '
       'selected', (tester) async {
     final a = await seed('Alpha');

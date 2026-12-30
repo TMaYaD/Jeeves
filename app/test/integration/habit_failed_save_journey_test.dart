@@ -16,6 +16,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
+import 'package:jeeves/screens/habits/habit_copy.dart';
 import 'package:jeeves/screens/habits/habit_detail_pane.dart';
 
 import '../helpers/fake_location_source.dart';
@@ -131,6 +132,84 @@ void main() {
           "BEGIN SELECT RAISE(ABORT, 'the database is not writable'); END;",
         ),
       );
+
+  /// From here on the database takes writes again.
+  Future<void> allow(WidgetTester tester) => tester.runAsync(
+        () => db.customStatement('DROP TRIGGER refuse_write'),
+      );
+
+  Future<Habit> stored(WidgetTester tester) async =>
+      (await tester.runAsync(() => db.habitDao.habitById(habitId)))!;
+
+  /// Past the life of one message, so a second one queued behind it would be
+  /// on screen.
+  Future<void> outlastMessage(WidgetTester tester) async {
+    await tester.pump(const Duration(seconds: 5));
+    await _settle(tester);
+  }
+
+  Future<void> submitTitle(WidgetTester tester, String title) async {
+    await tester.enterText(find.byKey(const Key('habit_title')), title);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await _settle(tester);
+  }
+
+  Future<void> typeNotesAndLeaveField(WidgetTester tester, String notes) async {
+    await tester.enterText(find.byKey(const Key('habit_notes')), notes);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await _settle(tester);
+  }
+
+  testWidgets('a title that does not save is reported once', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habits');
+
+      await submitTitle(tester, 'Walk both dogs');
+
+      expect(_failedSave('title'), findsOneWidget);
+      expect(find.text('Walk both dogs'), findsOneWidget);
+      expect((await stored(tester)).title, 'Walk the dog');
+      await outlastMessage(tester);
+      expect(_failedSave('title'), findsNothing);
+
+      await allow(tester);
+      await tester.tap(find.byKey(const Key('habit_title')));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await _settle(tester);
+      expect((await stored(tester)).title, 'Walk both dogs');
+      expect(_failedSave('title'), findsNothing);
+    });
+  });
+
+  testWidgets('notes that do not save are reported', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habits');
+
+      await typeNotesAndLeaveField(tester, 'Around the block');
+
+      expect(_failedSave('notes'), findsOneWidget);
+      expect(find.text('Around the block'), findsOneWidget);
+      expect((await stored(tester)).notes, isNull);
+
+      await allow(tester);
+      await tester.tap(find.byKey(const Key('habit_notes')));
+      await _settle(tester);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await _settle(tester);
+      expect((await stored(tester)).notes, 'Around the block');
+    });
+  });
+
+  testWidgets('an empty title keeps its own message', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habits');
+
+      await submitTitle(tester, '');
+
+      expect(find.text(habitTitleEmptyMessage), findsOneWidget);
+      expect(find.textContaining("Couldn't save"), findsNothing);
+    });
+  });
 
   testWidgets('a repeat rule that does not save is reported', (tester) async {
     await withDetail(tester, () async {

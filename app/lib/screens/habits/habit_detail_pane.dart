@@ -122,6 +122,9 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
   late final HabitActions _habitActions;
   // Outlives the pane: a write can fail after the user has left it.
   late ScaffoldMessengerState _messenger;
+  // The failure messages showing or queued, so one failure that was written
+  // twice (submit and focus loss, or focus loss and teardown) is told once.
+  final Set<String> _openFailureMessages = {};
 
   bool get _isDraft => widget.habitId == null;
   String get _today => habitDayKey(ref.read(clockProvider)());
@@ -186,14 +189,20 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     }
   }
 
-  void _reportFailedSave(String field) {
-    if (!_messenger.mounted) return;
-    _messenger.showSnackBar(SnackBar(content: Text(failedSaveMessage(field))));
+  void _reportFailedSave(String field) =>
+      _reportFailure(failedSaveMessage(field));
+
+  void _reportFailure(String message) {
+    if (!_messenger.mounted || !_openFailureMessages.add(message)) return;
+    _messenger
+        .showSnackBar(SnackBar(content: Text(message)))
+        .closed
+        .whenComplete(() => _openFailureMessages.remove(message));
   }
 
-  // Each field's writes run one after another. A failed write is swallowed
-  // here (the caller learns of it through the result) so the queue tail never
-  // completes with an error and later writes still run.
+  // Each field's writes run one after another. A failed write is reported
+  // here, so that a write issued by teardown is reported too, and does not
+  // leave the queue tail with an error: later writes still run.
   /// Returns true when stored, false when refused (empty title), null when the
   /// write threw.
   Future<bool?> _queueTitleWrite(String id, String text) {
@@ -201,7 +210,9 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     final write = _titleWrites.then((_) async {
       try {
         result = await _habitActions.setTitle(id, text);
-      } catch (_) {
+      } catch (e) {
+        debugPrint('HabitDetailPane: saving the title failed: $e');
+        _reportFailedSave('title');
         result = null;
       }
     });
@@ -215,7 +226,9 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
       try {
         await _habitActions.setNotes(id, text);
         stored = true;
-      } catch (_) {
+      } catch (e) {
+        debugPrint('HabitDetailPane: saving the notes failed: $e');
+        _reportFailedSave('notes');
         stored = false;
       }
     });
