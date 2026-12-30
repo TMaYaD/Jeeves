@@ -9,7 +9,7 @@ const MethodChannel calendarChannel = MethodChannel('jeeves/calendar');
 
 /// Reads the Android calendar provider through `CalendarPlugin.kt`.
 ///
-/// Only Android has the handler, so only Android is supported. A call that
+/// Only Android has the handler, so it is available only there. A call that
 /// finds no handler answers with [MissingPluginException], which means "no
 /// calendar here".
 ///
@@ -21,7 +21,8 @@ class _ChannelCalendarSource implements CalendarSource {
   const _ChannelCalendarSource();
 
   @override
-  bool get isSupported => defaultTargetPlatform == TargetPlatform.android;
+  Future<bool> isAvailable() async =>
+      defaultTargetPlatform == TargetPlatform.android;
 
   @override
   Future<bool> requestPermission() async {

@@ -1034,7 +1034,7 @@ class _FocusSessionPlanningSettings extends ConsumerWidget {
           ),
           onTap: () => _pickDefaultTimeEstimate(context, ref, settings),
         ),
-        if (ref.watch(calendarSourceProvider).isSupported)
+        if (ref.watch(calendarAvailableProvider).asData?.value == true)
         SwitchListTile(
           key: const Key('calendar_timeline_toggle'),
           secondary: const Icon(Icons.calendar_today_outlined,

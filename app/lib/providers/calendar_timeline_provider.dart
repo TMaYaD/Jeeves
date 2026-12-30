@@ -24,6 +24,11 @@ const kCalendarOfferDismissedKey = 'calendar_offer_dismissed';
 final calendarSourceProvider =
     Provider<CalendarSource>((ref) => createPlatformCalendarSource());
 
+/// Whether this device has a calendar to read.
+final calendarAvailableProvider = FutureProvider<bool>(
+  (ref) => ref.watch(calendarSourceProvider).isAvailable(),
+);
+
 enum CalendarTimelineStatus {
   /// The switch is off, or the platform has no calendar.
   notConnected,
@@ -208,7 +213,7 @@ final calendarOfferProvider =
 class CalendarOfferNotifier extends AsyncNotifier<bool> {
   @override
   Future<bool> build() async {
-    if (!ref.watch(calendarSourceProvider).isSupported) return false;
+    if (!await ref.watch(calendarAvailableProvider.future)) return false;
     if (await ref.watch(calendarSwitchProvider.future)) return false;
     try {
       final prefs = await SharedPreferences.getInstance();

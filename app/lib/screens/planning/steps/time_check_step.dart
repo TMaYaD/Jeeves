@@ -132,7 +132,7 @@ class _TimeCheckStepState extends ConsumerState<TimeCheckStep> {
         ? null
         : switch (calendar.status) {
       CalendarTimelineStatus.notConnected =>
-        ref.watch(calendarSourceProvider).isSupported
+        ref.watch(calendarAvailableProvider).asData?.value == true
             ? 'No calendar connected. You can show it in Settings, or tell me '
                 'below how much time you have.'
             : 'No calendar connected. Tell me below how much time you have.',

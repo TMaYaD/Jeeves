@@ -27,7 +27,7 @@ class _ControlledCalendarSource implements CalendarSource {
   Completer<bool>? pendingPermission;
 
   @override
-  bool get isSupported => true;
+  Future<bool> isAvailable() async => true;
 
   @override
   Future<bool> requestPermission() {
@@ -225,10 +225,10 @@ void main() {
       expect(await container.read(calendarOfferProvider.future), isFalse);
     });
 
-    test('is hidden where no calendar is supported', () async {
+    test('is hidden where no calendar is available', () async {
       SharedPreferences.setMockInitialValues({});
       final container =
-          containerWithSource(InMemoryCalendarSource(isSupported: false));
+          containerWithSource(InMemoryCalendarSource(available: false));
 
       expect(await container.read(calendarOfferProvider.future), isFalse);
     });

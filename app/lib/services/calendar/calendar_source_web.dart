@@ -5,7 +5,7 @@ class _NoCalendarSource implements CalendarSource {
   const _NoCalendarSource();
 
   @override
-  bool get isSupported => false;
+  Future<bool> isAvailable() async => false;
 
   @override
   Future<bool> requestPermission() async => false;

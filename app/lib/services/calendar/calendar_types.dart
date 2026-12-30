@@ -48,8 +48,10 @@ class CalendarReading {
 /// Reads the device calendar. Read-only by construction: the interface has no
 /// write.
 abstract class CalendarSource {
-  /// False where there is no calendar to read (web): Settings hides the switch.
-  bool get isSupported;
+  /// False where there is no calendar to read: nothing is offered, and
+  /// Settings hides the switch. Asked, because on some platforms it depends on
+  /// what is installed.
+  Future<bool> isAvailable();
 
   /// Ask the user for permission to read the calendar. True when granted.
   Future<bool> requestPermission();
