@@ -131,8 +131,9 @@ enum _HoleDecision {
   /// asks again — the chain may have moved since the round before.
   blocked,
 
-  /// Two byte-different signed changes are held at that position. Nothing is
-  /// recorded, the fork is accused, and the decision stops there.
+  /// A held change conflicts: two byte-different signed changes are held at the
+  /// successor's position, or one just past the head does not follow the log.
+  /// Nothing is recorded, the fork is accused, and the decision stops there.
   contested,
 }
 
@@ -6170,6 +6171,11 @@ class SyncClient {
   /// moved says the answer is about a question that has changed, and the
   /// answer is refused rather than deciding a gap the User never saw.
   ///
+  /// **A held change just past the head that does not follow the log is not
+  /// part of this answer.** The bridge stops before recording anything, and the
+  /// held change is neither merged nor answered: `author_chain_fork` is raised
+  /// and both alarms stand until the User rejects it.
+  ///
   /// **The decision waits for a release scan that is already running.** The
   /// scan refuses to run twice for one author and returns nothing when it
   /// does, and nothing is not a verdict — it says the question was not asked.
@@ -6398,7 +6404,9 @@ class SyncClient {
   /// against, so it is never chosen by the order the server served things in:
   /// two byte-different signed changes held at that position record nothing,
   /// `author_chain_fork` is raised against the second one, and the decision
-  /// stops there.
+  /// stops there. The same holds for a held change just past the head that the
+  /// chain verdict refuses: it conflicts with the log, so no range is accepted
+  /// over it and the answer does not merge it. The User rejects it first.
   ///
   /// **The answer covers the gaps that belonged to it, and no others.**
   /// [eligibleRowIds] is the set of rows that were held when the User's answer
@@ -6432,6 +6440,32 @@ class SyncClient {
       _runQuarantineExclusive(() async {
         final head = await effectiveChainHeadSeq(authorMemberId);
         final held = await _unreleasedGapRows(authorMemberId);
+        // **A held change just past the head is judged before any range is.**
+        // The position is not missing. If the change does not follow the log it
+        // is for the User to answer on the fork alarm; if it does, the next
+        // release scan admits it. This runs before the search for a successor,
+        // because with none the answer would go on to merge the held change. An
+        // answered row is not asked about again.
+        var waitingForRelease = false;
+        for (final row in held) {
+          if (row.authorSeq != head + 1 || row.resolution != null) continue;
+          final header = await _admissibleHeader(row);
+          if (header == null) continue;
+          final verdict = await _chainVerdictFor(header, row.envelope);
+          if (!verdict.isRefusal) {
+            waitingForRelease = true;
+            continue;
+          }
+          await _raiseAlarm(
+            IntegrityAlarmKind.authorChainFork,
+            authorMemberId: authorMemberId,
+            detail: 'author_seq ${head + 1} is held and does not follow the '
+                'log, so no hole was accepted',
+            quarantineOpRowId: row.id,
+          );
+          return _HoleDecision.contested;
+        }
+        if (waitingForRelease) return _HoleDecision.blocked;
         // **A change the User refused for good does not choose the successor.**
         // It is never applied, so its position is not a gap this answer can
         // close, and letting it choose would put the answer back in front of
@@ -6476,28 +6510,8 @@ class SyncClient {
         ];
         final candidates = <({QuarantineRow row, OpHeader header})>[];
         for (final row in heldAtPosition) {
-          if (row.seq == null) continue;
-          try {
-            final header =
-                OpHeader.parse(splitEnvelope(row.envelope).header);
-            // **A candidate is a change this device could admit.** The hole's
-            // range comes from the row's position and its hash from the signed
-            // header, and the change it releases goes through the ordinary
-            // receive path, so the header has to name this Workspace and this
-            // author's chain at the row's position. A row that disagrees is
-            // not a successor of anything: the hole it would define describes
-            // a range the change does not occupy, and the release would
-            // refuse the change anyway.
-            if (header.workspaceId != workspaceId) continue;
-            if (header.authorSeq != row.authorSeq) continue;
-            await verifyEnvelope(
-              row.envelope,
-              directory.publicKeyFor(header.authorMemberId, header.authorKeyId),
-            );
-            candidates.add((row: row, header: header));
-          } on SyncRejection {
-            continue;
-          }
+          final header = await _admissibleHeader(row);
+          if (header != null) candidates.add((row: row, header: header));
         }
         if (candidates.isEmpty) return _HoleDecision.nothingHeld;
         final defining = candidates.first;
@@ -6601,6 +6615,31 @@ class SyncClient {
         });
         return _HoleDecision.recorded;
       });
+
+  /// The signed header of a held [row] that is a change this device could
+  /// admit, or null when it is not one.
+  ///
+  /// A hole's range comes from the row's position and its hash from the signed
+  /// header, and the change it releases goes through the ordinary receive path,
+  /// so the header has to name this Workspace and this author's chain at the
+  /// row's position. A row that disagrees is not a successor of anything: the
+  /// hole it would define describes a range the change does not occupy, and the
+  /// release would refuse the change anyway.
+  Future<OpHeader?> _admissibleHeader(QuarantineRow row) async {
+    if (row.seq == null) return null;
+    try {
+      final header = OpHeader.parse(splitEnvelope(row.envelope).header);
+      if (header.workspaceId != workspaceId) return null;
+      if (header.authorSeq != row.authorSeq) return null;
+      await verifyEnvelope(
+        row.envelope,
+        directory.publicKeyFor(header.authorMemberId, header.authorKeyId),
+      );
+      return header;
+    } on SyncRejection {
+      return null;
+    }
+  }
 
   /// The lowest position the client holds a change for that this answer does
   /// not cover.

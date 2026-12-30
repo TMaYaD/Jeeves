@@ -1926,6 +1926,105 @@ void main() {
       );
     });
 
+    test('a gap answer leaves a change that does not follow the log undecided',
+        () async {
+      final first = await _op(workspace, peer, 'one');
+      await peerSession.postOps(workspace.workspaceId, [first]);
+      await a.sync();
+
+      final two = await _op(workspace, peer, 'two'); // delivered below
+      peer.nextAuthorSeq = firstPeerContentAuthorSeq + 2;
+      peer.lastEnvelopeHash =
+          Uint8List.fromList(List<int>.filled(prevAuthorHashBytes, 0x7f));
+      final three = await _op(workspace, peer, 'three');
+      final four = await _op(workspace, peer, 'four');
+      for (final envelope in [three, four, two]) {
+        workspace.server.injectUnchecked(workspace.workspaceId, envelope);
+        await a.sync();
+      }
+
+      final logged = (await a.loggedOps()).length;
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+
+      for (var answer = 0; answer < 2; answer++) {
+        await a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
+
+        expect(
+          await a.client.acceptedChainHoles(authorMemberId: peer.memberId),
+          isEmpty,
+        );
+        expect(await a.loggedOps(), hasLength(logged));
+        expect(await _doc(a, workspace), {'step': 'two'});
+        final rows = await a.client.quarantined();
+        for (final envelope in [three, four]) {
+          final row =
+              rows.singleWhere((r) => sameBytes(r.envelope, envelope));
+          expect(row.releasedAt, isNull);
+          expect(row.resolution, isNull);
+        }
+        final alarms = await a.alarmsByKind();
+        expect(
+          alarms[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt,
+          isNull,
+        );
+        expect(
+          alarms[IntegrityAlarmKind.authorChainFork.code]!.resolvedAt,
+          isNull,
+        );
+      }
+
+      final fork =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!;
+      await a.client.resolveAlarm(fork.id, AlarmResolution.rejectedPermanently);
+      final standing =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      await a.client.resolveAlarm(standing.id, AlarmResolution.tookUpstream);
+
+      final hole = (await a.client
+              .acceptedChainHoles(authorMemberId: peer.memberId))
+          .single;
+      expect(hole.firstMissingAuthorSeq, firstPeerContentAuthorSeq + 2);
+      expect(hole.lastMissingAuthorSeq, firstPeerContentAuthorSeq + 2);
+      expect(
+        (await a.loggedOps())
+            .singleWhere(
+                (row) => row.authorSeq == firstPeerContentAuthorSeq + 3)
+            .appliedAt,
+        isNotNull,
+      );
+      expect(await _doc(a, workspace), {'step': 'four'});
+      expect((await a.client.health()).clean, isTrue);
+    });
+
+    test('a gap answer does not merge a lone change that does not follow the log',
+        () async {
+      final claimant = await forkAtTheHead();
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+
+      await a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
+
+      expect(
+        await a.client.acceptedChainHoles(authorMemberId: peer.memberId),
+        isEmpty,
+      );
+      expect(await _doc(a, workspace), {'step': 'two'});
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, claimant));
+      expect(row.releasedAt, isNull);
+      expect(row.resolution, isNull);
+      final alarms = await a.alarmsByKind();
+      expect(
+        alarms[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt,
+        isNull,
+      );
+      expect(
+        alarms[IntegrityAlarmKind.authorChainFork.code]!.resolvedAt,
+        isNull,
+      );
+    });
+
     test('rejecting a fork leaves an unrelated future gap undecided', () async {
       final claimant = await forkAtTheHead(alsoHeld: true);
 
