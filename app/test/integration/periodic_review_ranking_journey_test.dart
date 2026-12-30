@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/providers/focus_settings_provider.dart';
 import 'package:jeeves/providers/periodic_review_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/screens/periodic_review/periodic_review_screen.dart';
@@ -30,6 +31,9 @@ void main() {
     db = GtdDatabase(NativeDatabase(File('${storeDirectory.path}/review.sqlite')));
     container = createPeriodicReviewTestContainer(db);
     await container.read(syncedPreferencesProvider.future);
+    await container
+        .read(focusSettingsProvider.notifier)
+        .setSprintDurationMinutes(15);
     final now = DateTime.now().toUtc();
     final baseCreatedAt = DateTime.utc(2026, 1, 1);
 
@@ -110,7 +114,7 @@ void main() {
     ));
     await settleWithRealAsync(tester);
     for (final key in const [null, Key('periodic_review_next_step')]) {
-      final finder = key == null ? find.text('15 min') : find.byKey(key);
+      final finder = key == null ? find.text('15m') : find.byKey(key);
       await tester.ensureVisible(finder);
       await tester.runAsync(() async {
         await tester.tap(finder);

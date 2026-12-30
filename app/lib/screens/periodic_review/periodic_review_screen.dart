@@ -31,6 +31,7 @@ import '../../models/clarify_tally.dart';
 import '../../models/ritual.dart';
 import '../../providers/ceremony_in_progress_provider.dart';
 import '../../providers/ceremony_item_costs_provider.dart';
+import '../../providers/focus_settings_provider.dart';
 import '../../providers/periodic_review_provider.dart';
 import '../../providers/periodic_review_ranker.dart';
 import '../../providers/periodic_review_settings_provider.dart';
@@ -62,7 +63,9 @@ class _PeriodicReviewScreenState
   late final CeremonyInProgressNotifier _ceremonyNotifier;
   late final PeriodicReviewNotifier _reviewNotifier;
   late final AppLifecycleListener _lifecycleListener;
-  int? _budgetMinutes;
+  /// The session length chosen on the intro, in Sprint lengths; null is
+  /// Everything.
+  int? _budgetSprintCount;
   bool _starting = false;
   String? _startError;
 
@@ -267,7 +270,19 @@ class _PeriodicReviewScreenState
           )
         : const IntroEstimateLoading();
 
-    final budgets = weeklyReviewBudgetOptions(itemsCost);
+    final sprintDurationMinutes =
+        ref.watch(focusSettingsProvider).sprintDurationMinutes;
+    final sprintCounts = weeklyReviewBudgetSprintCounts(
+      itemsCost,
+      sprintDurationMinutes: sprintDurationMinutes,
+    );
+    // A choice that is no longer offered falls back to Everything.
+    final selectedSprintCount = sprintCounts.contains(_budgetSprintCount)
+        ? _budgetSprintCount
+        : null;
+    final budgetMinutes = selectedSprintCount == null
+        ? null
+        : selectedSprintCount * sprintDurationMinutes;
     final continuing = ref.watch(periodicReviewOpenSinceProvider) != null;
     final intro = CeremonyIntroBody(
       accentColor: _accent,
@@ -284,13 +299,13 @@ class _PeriodicReviewScreenState
       // Explicit empty subtitle: the intro is not a numbered step, so the
       // wizard suppresses the "Step N of M" fallback here.
       subtitle: '',
-      body: budgets.isEmpty && _startError == null
+      body: sprintCounts.isEmpty && _startError == null
           ? intro
           : ListView(
               padding: const EdgeInsets.symmetric(vertical: 24),
               children: [
                 intro,
-                if (allLoaded && budgets.isNotEmpty && !state.sessionStarted) ...[
+                if (allLoaded && sprintCounts.isNotEmpty && !state.sessionStarted) ...[
                   const SizedBox(height: 24),
                   const Center(child: Text('Time for this session')),
                   const SizedBox(height: 12),
@@ -301,20 +316,25 @@ class _PeriodicReviewScreenState
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        for (final minutes in budgets)
+                        for (final sprintCount in sprintCounts)
                           ClarifyEstimateChip(
-                            label: minutes == 60 ? '1 hour' : '$minutes min',
-                            selected: _budgetMinutes == minutes,
+                            label: formatMinutesLabel(
+                                sprintCount * sprintDurationMinutes),
+                            selected: selectedSprintCount == sprintCount,
                             onTap: () {
-                              if (!_starting) setState(() => _budgetMinutes = minutes);
+                              if (!_starting) {
+                                setState(() => _budgetSprintCount = sprintCount);
+                              }
                             },
                           ),
                         ClarifyEstimateChip(
                           label: 'Everything (${formatMinutesLabel(introDisplayMinutes(
                               ceremonyCostMinutesRoundedUp(itemsCost)))})',
-                          selected: _budgetMinutes == null,
+                          selected: selectedSprintCount == null,
                           onTap: () {
-                            if (!_starting) setState(() => _budgetMinutes = null);
+                            if (!_starting) {
+                              setState(() => _budgetSprintCount = null);
+                            }
                           },
                         ),
                       ],
@@ -335,7 +355,7 @@ class _PeriodicReviewScreenState
         onNext: _starting ? null : () async {
           setState(() { _starting = true; _startError = null; });
           try {
-            await notifier.startSession(budgetMinutes: _budgetMinutes);
+            await notifier.startSession(budgetMinutes: budgetMinutes);
           } catch (error) {
             if (mounted) setState(() => _startError = error.toString());
           } finally {

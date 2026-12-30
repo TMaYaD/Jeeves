@@ -73,23 +73,45 @@ void main() {
       ['never', 'older-clarified', 'older-created', 'a', 'z']);
   });
 
-  test('time options appear only below the full estimate', () {
-    expect(weeklyReviewBudgetOptions(Duration.zero), isEmpty);
-    expect(weeklyReviewBudgetOptions(const Duration(minutes: 15)), isEmpty);
-    expect(
-        weeklyReviewBudgetOptions(const Duration(minutes: 15, seconds: 30)),
-        [15]);
-    expect(weeklyReviewBudgetOptions(const Duration(minutes: 30)), [15]);
-    expect(
-        weeklyReviewBudgetOptions(const Duration(minutes: 30, seconds: 30)),
-        [15, 30]);
-    expect(weeklyReviewBudgetOptions(const Duration(minutes: 60)), [15, 30]);
-    expect(
-        weeklyReviewBudgetOptions(const Duration(minutes: 60, seconds: 30)),
-        [15, 30, 60]);
+  test('a Sprint length is offered only below the full estimate', () {
+    List<int> counts(Duration totalCost, {int sprintDurationMinutes = 20}) =>
+        weeklyReviewBudgetSprintCounts(totalCost,
+            sprintDurationMinutes: sprintDurationMinutes);
+
+    expect(counts(Duration.zero), isEmpty);
+    expect(counts(const Duration(minutes: 20)), isEmpty);
+    expect(counts(const Duration(minutes: 20, seconds: 30)), [1]);
+    expect(counts(const Duration(minutes: 40)), [1]);
+    expect(counts(const Duration(minutes: 60)), [1, 2]);
+    expect(counts(const Duration(minutes: 60, seconds: 30)), [1, 2, 3]);
+    expect(counts(const Duration(minutes: 75), sprintDurationMinutes: 25),
+        [1, 2]);
+    expect(counts(const Duration(hours: 2), sprintDurationMinutes: 25),
+        [1, 2, 3]);
   });
 
   group('fillWeeklyReviewBudget', () {
+    test('a 20-minute budget holds the first 10 of 30 Captures', () {
+      final ranked = [
+        for (var index = 0; index < 30; index++)
+          candidate('c$index', step: PeriodicReviewStepKind.inbox),
+      ];
+      final filled = fillWeeklyReviewBudget(
+          ranked, const Duration(minutes: 20), CeremonyItemCosts.defaults);
+      expect(filled.map((c) => c.id),
+          [for (var index = 0; index < 10; index++) 'c$index']);
+    });
+
+    test('a 20-minute budget holds the first 40 of 100 Outcomes', () {
+      final ranked = [
+        for (var index = 0; index < 100; index++) candidate('o$index'),
+      ];
+      final filled = fillWeeklyReviewBudget(
+          ranked, const Duration(minutes: 20), CeremonyItemCosts.defaults);
+      expect(filled.map((c) => c.id),
+          [for (var index = 0; index < 40; index++) 'o$index']);
+    });
+
     test('30 Captures in 30 minutes hold the first 15', () {
       final ranked = [
         for (var index = 0; index < 30; index++)
