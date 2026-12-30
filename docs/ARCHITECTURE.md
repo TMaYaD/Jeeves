@@ -26,7 +26,7 @@ in Application Support, with notifications,
 and syncs as Android does; CD
 publishes its builds ([`RELEASES.md`](RELEASES.md#mac-builds)). Web compiles and
 carries no storage adapter. Windows runs the app over the native store, kept in
-AppData, syncing as Android does, with notifications and without location. A notification button on a closed Jeeves starts it, as
+AppData, syncing as Android does, with notifications and without location. An installed copy (MSIX) keeps that data in its package folder, and uninstalling removes it. A notification button on a closed Jeeves starts it, as
 on the Mac, and a PC off for more than 5 minutes past a reminder's time misses it.
 [`windows_toasts.dart`](../app/lib/services/windows_toasts.dart) holds the
 identity that must not change and the record of what each notification is for.

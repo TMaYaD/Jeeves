@@ -1,6 +1,6 @@
 # Releases
 
-How the Jeeves **app** versions and tags builds. Distribution channel wiring (Firebase App Distribution groups, Play Store tracks) is **not** covered here yet — see follow-up work. CD builds the Mac app without an Apple certificate ([Mac builds](#mac-builds)); signing it is done by hand ([Mac app](#mac-app-a-distributable-build)).
+How the Jeeves **app** versions and tags builds. Distribution channel wiring (Firebase App Distribution groups, Play Store tracks) is **not** covered here yet — see follow-up work. CD builds the Mac app without an Apple certificate ([Mac builds](#mac-builds)); signing it is done by hand ([Mac app](#mac-app-a-distributable-build)). The Windows installer is built and signed by hand ([Windows app](#windows-app-a-distributable-build)); CD does not publish it.
 
 ## Server releases
 
@@ -310,6 +310,34 @@ To give a packaged build its version, pass the Flutter build flags:
 ```sh
 make linux-bundle FLUTTER_BUILD_FLAGS="--build-name=1.2.3 --build-number=42"
 ```
+
+## Windows app: a distributable build
+
+`make windows-installer` ([`windows_installer.ps1`](../tools/windows_installer.ps1))
+builds `Jeeves.msix` and its public certificate, `Jeeves.cer`;
+[the README](../README.md#install-jeeves-on-windows) says how to install them. Its
+version is `pubspec.yaml`'s three numbers followed by the number of commits, so a
+build from later on `main` installs over an earlier one and keeps its data.
+
+**The test certificate.** The script makes one per developer, in their Windows
+certificate store, with a private key that cannot be exported. It lasts a year.
+Its replacement must be trusted again on each PC, but the app and its data stay.
+
+**A trusted certificate.** Nobody has signed with one yet. Once it is in
+`Cert:\CurrentUser\My`, run `make setup`, then in PowerShell:
+
+```powershell
+tools/windows_installer.ps1 -Thumbprint <thumbprint>
+```
+
+Add a timestamp server (`signtool sign`'s `/tr` and `/td SHA256`) to the script,
+so the signature outlasts the certificate. Windows knows an app by its name and
+its publisher, which is the certificate's subject. A subject other than
+`CN=loonyb.in` therefore makes a **different app**: users sync, uninstall and
+install again.
+
+Never sign with the `msix` package's own test certificate, whose private key is
+public, and never commit a key.
 
 ## Not yet wired
 
