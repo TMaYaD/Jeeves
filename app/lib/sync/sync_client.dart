@@ -5872,6 +5872,10 @@ class SyncClient {
   /// stood then, and a new accusation is a new question. The row keeps the
   /// answer only until the next time the accusation stands again.
   ///
+  /// While the accusation stands it keeps naming the first quarantine row it
+  /// named. A resolved one that stands again names [quarantineOpRowId], the row
+  /// the new question is about, and falls back to the old row when it is null.
+  ///
   /// [repostFromAuthorSeq] is the author's chain position this device's writes
   /// would be reposted from, for the rollback alarm where the server lost
   /// writes it had acknowledged. Null for every other alarm, and null for the
@@ -5902,7 +5906,9 @@ class SyncClient {
         occurrenceCount: Value(alarm.occurrenceCount + 1),
         lastDetectedAt: Value(now),
         resolvedAt: const Value(null),
-        quarantineOpRowId: Value(alarm.quarantineOpRowId ?? quarantineOpRowId),
+        quarantineOpRowId: Value(alarm.resolvedAt == null
+            ? alarm.quarantineOpRowId ?? quarantineOpRowId
+            : quarantineOpRowId ?? alarm.quarantineOpRowId),
         resolution: const Value(null),
         resolutionDecidedAt: const Value(null),
         repostFromAuthorSeq: Value(repostFromAuthorSeq),

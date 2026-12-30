@@ -1871,6 +1871,61 @@ void main() {
       expect((await a.client.health()).actionableAlarmCount, 0);
     });
 
+    test('a second fork from the same device can be answered', () async {
+      await forkAtTheHead();
+      final firstFork =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!;
+      await a.client
+          .resolveAlarm(firstFork.id, AlarmResolution.rejectedPermanently);
+
+      // The device's real change at the next position lands.
+      peer.nextAuthorSeq = firstPeerContentAuthorSeq + 2;
+      peer.lastEnvelopeHash = envelopeHash(
+        (await a.loggedOps())
+            .singleWhere(
+                (row) => row.authorSeq == firstPeerContentAuthorSeq + 1)
+            .envelope,
+      );
+      final three = await _op(workspace, peer, 'three');
+      workspace.server.injectUnchecked(workspace.workspaceId, three);
+      await a.sync();
+
+      // A second conflicting change, met the same way as the first.
+      peer.nextAuthorSeq = firstPeerContentAuthorSeq + 4;
+      peer.lastEnvelopeHash =
+          Uint8List.fromList(List<int>.filled(prevAuthorHashBytes, 0x7d));
+      final second = await _op(workspace, peer, 'forged again');
+      workspace.server.injectUnchecked(workspace.workspaceId, second);
+      await a.sync();
+      peer.nextAuthorSeq = firstPeerContentAuthorSeq + 3;
+      peer.lastEnvelopeHash = envelopeHash(three);
+      final four = await _op(workspace, peer, 'four');
+      workspace.server.injectUnchecked(workspace.workspaceId, four);
+      await a.sync();
+
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, second));
+      final fork =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!;
+      expect(fork.resolvedAt, isNull);
+      expect(fork.quarantineOpRowId, row.id);
+
+      await a.client.resolveAlarm(fork.id, AlarmResolution.rejectedPermanently);
+
+      final answered = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, second));
+      expect(answered.resolution, AlarmResolution.rejectedPermanently.code);
+      final alarms = await a.alarmsByKind();
+      expect(
+        alarms[IntegrityAlarmKind.authorChainFork.code]!.resolvedAt,
+        isNotNull,
+      );
+      expect(
+        alarms[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt,
+        isNotNull,
+      );
+    });
+
     test('rejecting a fork leaves an unrelated future gap undecided', () async {
       final claimant = await forkAtTheHead(alsoHeld: true);
 
