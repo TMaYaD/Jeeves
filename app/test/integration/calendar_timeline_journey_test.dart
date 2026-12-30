@@ -500,6 +500,51 @@ void main() {
     }
   });
 
+  testWidgets('with no calendar source, neither step points to Settings', (
+    tester,
+  ) async {
+    await setUpApp(prefs: {}, isSupported: false);
+    try {
+      await openStep(tester, 4);
+      expect(
+        find.text(
+          'No calendar connected. Tell me below how much time you have.',
+        ),
+        findsOneWidget,
+      );
+
+      container.read(focusSessionPlanningProvider.notifier).goToStep(6);
+      await _pumpFrames(tester);
+      expect(find.text('No calendar connected.'), findsOneWidget);
+    } finally {
+      await teardownApp(tester);
+    }
+  });
+
+  testWidgets('with a calendar source switched off, both steps point to '
+      'Settings', (tester) async {
+    await setUpApp(prefs: {kCalendarOfferDismissedKey: true});
+    try {
+      await openStep(tester, 4);
+      expect(
+        find.text(
+          'No calendar connected. You can show it in Settings, or tell me '
+          'below how much time you have.',
+        ),
+        findsOneWidget,
+      );
+
+      container.read(focusSessionPlanningProvider.notifier).goToStep(6);
+      await _pumpFrames(tester);
+      expect(
+        find.text('No calendar connected. You can show it in Settings.'),
+        findsOneWidget,
+      );
+    } finally {
+      await teardownApp(tester);
+    }
+  });
+
   testWidgets('with no calendar the Time check still asks for the time',
       (tester) async {
     await setUpApp(prefs: {});

@@ -837,7 +837,9 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
   Widget _calendarStatus(CalendarTimelineState calendar) {
     final (text, retry) = switch (calendar.status) {
       CalendarTimelineStatus.notConnected => (
-          'No calendar connected. You can show it in Settings.',
+          ref.watch(calendarSourceProvider).isSupported
+              ? 'No calendar connected. You can show it in Settings.'
+              : 'No calendar connected.',
           false
         ),
       CalendarTimelineStatus.loading => ('Reading your calendar…', false),

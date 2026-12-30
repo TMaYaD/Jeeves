@@ -13,6 +13,8 @@ const MethodChannel calendarChannel = MethodChannel('jeeves/calendar');
 /// finds no handler answers with [MissingPluginException], which means "no
 /// calendar here".
 ///
+/// Windows has no source: https://github.com/TMaYaD/Jeeves/issues/1497
+///
 /// Nothing is logged. A failure is mapped to a [CalendarReadFailure] and its
 /// message dropped, because a platform error message can carry event fields.
 class _ChannelCalendarSource implements CalendarSource {

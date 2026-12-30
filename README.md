@@ -106,7 +106,8 @@ The first build needs the internet. Jeeves then works offline, without an
 account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. To sync, create an
 account or sign in with email and password; an account made with a Solana wallet
 cannot sign in on Windows. Reminders appear as Windows notifications. Import and
-export are not supported on Windows yet.
+export are not supported on Windows yet. Jeeves cannot show your calendar on
+Windows ([why](https://github.com/TMaYaD/Jeeves/issues/1497)).
 
 ## Running on Linux
 
