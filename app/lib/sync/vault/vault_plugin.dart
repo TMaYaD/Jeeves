@@ -33,14 +33,23 @@ import 'vault_folder.dart';
 import 'vault_health.dart';
 
 class VaultPlugin implements SyncPlugin {
-  VaultPlugin({required VaultFolder folder, required SyncDatabase sync})
-      : _folder = folder,
-        _sync = sync;
+  VaultPlugin({
+    required VaultFolder folder,
+    required SyncDatabase sync,
+    bool windowsFileNames = false,
+  })  : _folder = folder,
+        _sync = sync,
+        _windowsFileNames = windowsFileNames;
 
   static const String pluginId = 'vault';
 
   final VaultFolder _folder;
   final SyncDatabase _sync;
+
+  /// Whether the folder is on Windows, where a recorded page name the file
+  /// system cannot hold counts as unusable: the page's present name is recorded
+  /// in its place, and the other devices follow.
+  final bool _windowsFileNames;
   late SyncHost _host;
   final StreamController<VaultHealth> _health = StreamController.broadcast();
   VaultHealth? _lastHealth;
@@ -1274,7 +1283,10 @@ class VaultPlugin implements SyncPlugin {
         await _host.mergedEntity(vaultOutcomePageNamesCollection, outcomeId);
     if (record.tombstone != null) return null;
     final stem = record.fields['file_stem']?.value;
-    return isUsableOutcomePageStem(stem) ? stem! as String : null;
+    if (!isUsableOutcomePageStem(stem)) return null;
+    final named = stem! as String;
+    if (_windowsFileNames && !isWindowsFileStem(named)) return null;
+    return named;
   }
 
   /// All of a name record that a sheet's bytes carry: a later clock on the
@@ -1456,11 +1468,13 @@ class VaultPlugin implements SyncPlugin {
 
   String _slug(Object? title) {
     final raw = title is String ? title.toLowerCase() : '';
-    final slug = raw
+    var slug = raw
         .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
         .replaceAll(RegExp(r'^-+|-+$'), '');
     if (slug.isEmpty) return 'untitled';
-    return slug.length > 60 ? slug.substring(0, 60) : slug;
+    if (slug.length > 60) slug = slug.substring(0, 60);
+    // On every system, so that all devices derive the same name.
+    return isWindowsFileStem(slug) ? slug : '$slug-page';
   }
 
   // --- base copies -----------------------------------------------------------

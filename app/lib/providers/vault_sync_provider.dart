@@ -223,7 +223,11 @@ final vaultPluginProvider = FutureProvider<VaultPlugin?>((ref) async {
   if (stopped) return null;
 
   final folder = ref.watch(vaultFolderFactoryProvider)(reference);
-  final plugin = VaultPlugin(folder: folder, sync: sync);
+  final plugin = VaultPlugin(
+    folder: folder,
+    sync: sync,
+    windowsFileNames: defaultTargetPlatform == TargetPlatform.windows,
+  );
   final attachment = _VaultAttachment(host: host, plugin: plugin);
   // Registered before the attach is awaited: a vault that is turned off while
   // its first scan is running still takes its plugin back off the host, and a

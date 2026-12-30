@@ -304,6 +304,67 @@ void main() {
   setUp(() => root = Directory.systemTemp.createTempSync('vault-behaviour'));
   tearDown(() => root.deleteSync(recursive: true));
 
+  for (final windows in [true, false]) {
+    test('a page name Windows cannot hold is '
+        '${windows ? 'replaced on a PC' : 'kept elsewhere'}', () async {
+      final device = HostDevice.open('a');
+      addTearDown(device.close);
+      final host = await device.startHost();
+      final directory = Directory('${root.path}/vault')
+        ..createSync(recursive: true);
+      final folder = DirectoryVaultFolder(directory);
+      final plugin = VaultPlugin(
+          folder: folder, sync: device.sync, windowsFileNames: windows);
+      await host.attach(plugin);
+
+      await device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+      await host.deliverAll();
+      await plugin.rescan();
+      expect(await folder.listMarkdownFiles('Outcomes'),
+          ['Outcomes/call-sam.md']);
+
+      // Renamed on another device.
+      await host.applyRemote('test', [
+        Change(
+          collection: vaultOutcomePageNamesCollection,
+          entityId: _outcomeId,
+          fields: {'file_stem': ClockedValue('Call: Sam', host.mintClock())},
+        ),
+      ]);
+      await host.deliverAll();
+      await plugin.rescan();
+
+      final stem = windows ? 'call-sam' : 'Call: Sam';
+      expect(await folder.listMarkdownFiles('Outcomes'), ['Outcomes/$stem.md']);
+      final record = await host.mergedEntity(
+          vaultOutcomePageNamesCollection, _outcomeId);
+      expect(record.fields['file_stem']?.value, stem);
+    }, skip: !windows && Platform.isWindows ? 'NTFS cannot hold it' : false);
+  }
+
+  test('an Outcome titled with a Windows device name gets a page of its own',
+      () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final folder = DirectoryVaultFolder(directory);
+    final plugin = VaultPlugin(folder: folder, sync: device.sync);
+    await host.attach(plugin);
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Con', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+    final page = await folder.read('Outcomes/con-page.md');
+    await plugin.rescan();
+
+    expect(await folder.listMarkdownFiles('Outcomes'),
+        ['Outcomes/con-page.md']);
+    expect(await folder.read('Outcomes/con-page.md'), page);
+  });
+
   test('the same batch delivered twice changes nothing', () async {
     final device = HostDevice.open('a');
     addTearDown(device.close);

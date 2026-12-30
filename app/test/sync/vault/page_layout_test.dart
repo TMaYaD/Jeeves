@@ -190,4 +190,18 @@ void main() {
           isNull);
     });
   });
+
+  group('isWindowsFileStem', () {
+    test('accepts names Windows can hold', () {
+      for (final stem in ['call-sam', 'console', 'Call Sam']) {
+        expect(isWindowsFileStem(stem), isTrue, reason: stem);
+      }
+    });
+
+    test('refuses characters and device names Windows cannot hold', () {
+      for (final stem in ['a:b', 'what?', 'a\tb', 'con', 'NUL', 'com1.x']) {
+        expect(isWindowsFileStem(stem), isFalse, reason: stem);
+      }
+    });
+  });
 }
