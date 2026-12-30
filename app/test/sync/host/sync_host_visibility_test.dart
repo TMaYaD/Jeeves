@@ -10,10 +10,11 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/collection_codecs.dart'
-    show todosCollection, vaultOutcomePageNamesCollection;
+    show todosCollection, userPreferencesCollection, vaultOutcomePageNamesCollection;
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/host/sync_host.dart';
+import 'package:jeeves/sync/host/sync_host_service.dart';
 
 import 'host_harness.dart';
 
@@ -234,6 +235,151 @@ void main() {
     final merged = await host.mergedEntity(_probeCollection, 'edited-after');
     expect(merged.tombstone, isNull, reason: 'the merged entity is unchanged');
     expect(merged.fields.keys.toSet(), {'title', 'notes', 'at-the-deletion'});
+  });
+
+  group('what the device holds now for a set of changes', () {
+    Change write(String id, Map<String, (Object?, Hlc)> fields, {Hlc? tombstone}) =>
+        Change(
+          collection: _probeCollection,
+          entityId: id,
+          fields: {
+            for (final MapEntry(:key, value: (value, clock)) in fields.entries)
+              key: ClockedValue(value, clock),
+          },
+          tombstone: tombstone,
+        );
+
+    Future<SyncHostService> open() async {
+      final device = HostDevice.open('a');
+      addTearDown(device.close);
+      return device.startHost();
+    }
+
+    Future<Change> current(SyncHost host, Change change) async =>
+        (await host.currentValues([change])).single;
+
+    test('a creation whose entity was deleted is the deletion and no field', () async {
+      final host = await open();
+      final created = host.mintClock();
+      final deletion = host.mintClock();
+      final creation = write('deleted', {'title': ('Secret', created)});
+      await host.applyRemote('peer', [creation]);
+      await host.applyRemote('peer', [write('deleted', {}, tombstone: deletion)]);
+
+      final now = await current(host, creation);
+
+      expect(now.fields, isEmpty);
+      expect(now.tombstone, deletion);
+    });
+
+    test('an overwritten field has the newer value, and no field is added', () async {
+      final host = await open();
+      final older = host.mintClock();
+      final newer = host.mintClock();
+      final creation = write('edited', {'title': ('Old', older)});
+      await host.applyRemote('peer', [creation]);
+      await host.applyRemote('peer', [
+        write('edited', {'title': ('New', newer), 'notes': ('Added', newer)}),
+      ]);
+
+      final now = await current(host, creation);
+
+      expect(now.fields, {'title': ClockedValue('New', newer)});
+      expect(now.tombstone, isNull);
+    });
+
+    test('a deleted then edited entity: an old change loses its hidden fields, '
+        'and the later edit is unchanged', () async {
+      final host = await open();
+      final older = host.mintClock();
+      final deletion = host.mintClock();
+      final newer = host.mintClock();
+      final creation = write('revived', {'title': ('Secret', older), 'notes': ('Hidden', older)});
+      final edit = write('revived', {'notes': ('Later', newer)});
+      await host.applyRemote('peer', [creation]);
+      await host.applyRemote('peer', [write('revived', {}, tombstone: deletion)]);
+      await host.applyRemote('peer', [edit]);
+
+      final [oldNow, editNow] = await host.currentValues([creation, edit]);
+
+      expect(oldNow.fields, {'notes': ClockedValue('Later', newer)});
+      expect(oldNow.tombstone, deletion);
+      expect(editNow.fields, edit.fields);
+      expect(editNow.tombstone, isNull);
+    });
+
+    test('a deletion with identity fields at its own clock is unchanged', () async {
+      final host = await open();
+      final older = host.mintClock();
+      final deletion = host.mintClock();
+      await host.applyRemote('peer', [write('link', {'todo_id': ('outcome', older)})]);
+      final removal =
+          write('link', {'todo_id': ('outcome', deletion)}, tombstone: deletion);
+      await host.applyRemote('peer', [removal]);
+
+      final now = await current(host, removal);
+
+      expect(now.fields, removal.fields);
+      expect(now.tombstone, deletion);
+    });
+
+    test('a preference merged by greatest timestamp keeps the merged value', () async {
+      final host = await open();
+      Change preference(Hlc clock, {String? value, bool deletes = false}) => Change(
+            collection: userPreferencesCollection,
+            entityId: 'preference-1',
+            fields: {
+              'key': ClockedValue('planning_snoozed_until', clock),
+              if (value != null) 'value': ClockedValue(value, clock),
+            },
+            tombstone: deletes ? clock : null,
+          );
+      final high = preference(host.mintClock(), value: '"2026-01-03T00:00:00Z"');
+      await host.applyRemote('peer', [high]);
+      await host.applyRemote('peer', [preference(host.mintClock(), deletes: true)]);
+      final low = preference(host.mintClock(), value: '"2026-01-02T00:00:00Z"');
+      await host.applyRemote('peer', [low]);
+
+      final now = await current(host, low);
+
+      expect(now.fields['value']!.value, '"2026-01-03T00:00:00Z"');
+    });
+
+    test('an entity the host does not hold is unchanged', () async {
+      final host = await open();
+      final change = write('unknown', {'title': ('Only here', host.mintClock())});
+
+      final now = await current(host, change);
+
+      expect(now.fields, change.fields);
+      expect(now.tombstone, isNull);
+    });
+
+    test('a deletion still waiting to be merged is merged first', () async {
+      final device = HostDevice.open('a');
+      addTearDown(device.close);
+      final host = await device.startHost();
+      final dao = device.domain.todoDao;
+      const id = '3f2d1c4e-5a6b-4c8d-9e0f-1a2b3c4d5e6f';
+      await dao.insertOutcome(id: id, title: 'Pawn the heirloom', userId: 'host-user');
+      await host.drain();
+      final creation = await host.mergedEntity(todosCollection, id);
+      await device.sync.customStatement(
+          'CREATE TRIGGER merge_refused BEFORE INSERT ON row_tombstones '
+          "BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+      device.wall.advance();
+      await dao.deleteOutcome(id);
+      expect(await device.domain.customSelect('SELECT id FROM pending_changes').get(),
+          isNotEmpty);
+      await expectLater(host.currentValues([creation]), throwsA(anything),
+          reason: 'a read that could not merge what is waiting fails');
+      await device.sync.customStatement('DROP TRIGGER merge_refused');
+
+      final now = await current(host, creation);
+
+      expect(now.fields, isEmpty);
+      expect(now.tombstone, isNotNull);
+    });
   });
 
   test('a vault page-name record is read by plugins and never uploaded', () async {
