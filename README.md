@@ -158,6 +158,10 @@ sudo apt install libgtk-3-0t64 libsecret-1-0   # Ubuntu 24.04 or later
 sudo dnf install gtk3 libsecret                # Fedora
 ```
 
+It also opens `libGLESv2.so.2` while it draws its window: a full desktop
+already brings that library, and a bare window manager may not
+(`sudo apt install libgles2`).
+
 Reminders need the desktop's notification service. To sign in you also need a
 keyring: [Running on Linux](#running-on-linux) says which one, and what it
 holds.
