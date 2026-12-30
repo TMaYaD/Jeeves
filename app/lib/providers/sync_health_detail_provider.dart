@@ -183,6 +183,10 @@ final syncHealthDetailProvider =
   /// then: the refused rows wait for it, because the set decides whether a row
   /// offers a decision at all.
   final appliedRefusals = <String, Set<int>>{};
+
+  /// The Workspace's displaced-ID set, waited for in the same way: it decides
+  /// whether a released row reads as applied later.
+  final displacedRefusals = <String, Set<int>>{};
   var localRefusals = const <RefusedItem>[];
   final subscriptions = <StreamSubscription<void>>[];
 
@@ -190,7 +194,7 @@ final syncHealthDetailProvider =
   // suspended async generator on dispose: the body resumes regardless, so a hook
   // registered after the awaits runs against a dead `ref` and throws
   // `UnmountedRefException` instead — leaving the subscriptions the body just
-  // opened uncancelled and the controller unclosed. Three live Drift watches per
+  // opened uncancelled and the controller unclosed. Live Drift watches per
   // Workspace, leaked on every open-and-close of a screen the user did not wait
   // for.
   ref.onDispose(() {
@@ -216,16 +220,19 @@ final syncHealthDetailProvider =
           workspaceId: workspaceId,
           alarms: alarms[workspaceId] ?? const [],
           refusals: refusals[workspaceId] ?? const [],
-          // Null until the Workspace's applied-ID watch has answered: the
-          // refused rows are held until then, because the set decides whether a
-          // row offers a decision, and a row whose change the log has applied
-          // offers none. A Workspace with no refused rows has nothing to hold,
-          // so it does not wait.
-          appliedRefusalRowIds: appliedRefusals.containsKey(workspaceId)
+          // Null until the Workspace's applied-ID and displaced-ID watches
+          // have both answered: the refused rows are held until then, because
+          // the sets decide whether a row offers a decision and whether it
+          // reads as applied later. A Workspace with no refused rows has
+          // nothing to hold, so it does not wait.
+          appliedRefusalRowIds: appliedRefusals.containsKey(workspaceId) &&
+                  displacedRefusals.containsKey(workspaceId)
               ? appliedRefusals[workspaceId]
               : (refusals[workspaceId] ?? const <QuarantineRow>[]).isEmpty
                   ? const <int>{}
                   : null,
+          displacedRefusalRowIds:
+              displacedRefusals[workspaceId] ?? const <int>{},
         ),
       ..._outboxRefusalConditions(localRefusals),
     ]);
@@ -263,6 +270,13 @@ final syncHealthDetailProvider =
     subscriptions.add(client.watchAppliedRefusalRowIds().listen(
       (ids) {
         appliedRefusals[workspaceId] = ids;
+        emit();
+      },
+      onError: fail,
+    ));
+    subscriptions.add(client.watchDisplacedRefusalRowIds().listen(
+      (ids) {
+        displacedRefusals[workspaceId] = ids;
         emit();
       },
       onError: fail,

@@ -385,11 +385,15 @@ class SimWorkspace {
   /// A test that wants an author every device will *accept* uses this; a test that
   /// wants one every device must *refuse* skips it, or passes [grant] false to get
   /// a chained-but-ungranted author.
+  ///
+  /// [prevControlHash] overrides the chain head the registration names, for a
+  /// case where the server's last control op is one the reader never applies.
   Future<FakeSyncServerMemberSession> enrolFixture(
     AuthorFixture device, {
     bool grant = true,
     String role = roleOwner,
     String? workspace,
+    Uint8List? prevControlHash,
   }) async {
     final target = workspace ?? workspaceId;
     final user = server.connectAsUser(userId);
@@ -411,7 +415,8 @@ class SimWorkspace {
         device: device,
         workspaceId: target,
         root: root,
-        prevControlHash: controlChainHead(workspace: target),
+        prevControlHash:
+            prevControlHash ?? controlChainHead(workspace: target),
         wallMs: clock.nowMs,
       );
       // **One** POST, register at index 0 and the Grant at index 1 — the batch shape
