@@ -3,8 +3,9 @@
 # writes <name>.msix and the public <name>.cer to app/build/windows/installer.
 #
 # Without -Thumbprint it signs with a test certificate, which it makes on first
-# use with a private key that cannot be exported. `msix`'s own certificate is
-# never used: its private key is public. See docs/RELEASES.md.
+# use with a private key that cannot be exported, and it reuses no other one.
+# `msix`'s own certificate is never used: its private key is public. See
+# docs/RELEASES.md.
 #
 # Usage, after `make setup` (`make windows-installer` does both):
 #   tools/windows_installer.ps1 [-Thumbprint <certificate in Cert:\CurrentUser\My>]
@@ -47,13 +48,24 @@ $pubspec = Get-Content -Raw (Join-Path $app 'pubspec.yaml')
 if ($pubspec -notmatch '(?m)^version:\s*(\d+\.\d+\.\d+)') { throw 'pubspec.yaml has no version.' }
 $version = "$($Matches[1]).$commitCount"
 
+# A PC is told to trust whoever signed, so without -Thumbprint only the test
+# certificate made here is reused: another one with the same subject, however
+# new, has another name or a key that can leave the PC.
+$testCertificateName = 'Jeeves test signing'
+function Test-CannotBeExported($Certificate) {
+    $key = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($Certificate)
+    $key -is [System.Security.Cryptography.RSACng] -and
+    $key.Key.ExportPolicy -eq [System.Security.Cryptography.CngExportPolicies]::None
+}
+
 if ($Thumbprint) {
     $certificate = Get-Item "Cert:\CurrentUser\My\$Thumbprint"
 }
 else {
     $certificate = Get-ChildItem Cert:\CurrentUser\My |
         Where-Object {
-            $_.Subject -ceq 'CN=loonyb.in' -and $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date)
+            $_.Subject -ceq 'CN=loonyb.in' -and $_.FriendlyName -ceq $testCertificateName -and
+            $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) -and (Test-CannotBeExported $_)
         } |
         Sort-Object NotAfter -Descending |
         Select-Object -First 1
@@ -61,7 +73,7 @@ else {
 if (-not $certificate) {
     Write-Host 'Making a test certificate for CN=loonyb.in in your certificate store.'
     $certificate = New-SelfSignedCertificate -Type Custom -KeyUsage DigitalSignature `
-        -KeyExportPolicy NonExportable -Subject 'CN=loonyb.in' `
+        -KeyExportPolicy NonExportable -Subject 'CN=loonyb.in' -FriendlyName $testCertificateName `
         -CertStoreLocation Cert:\CurrentUser\My `
         -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
 }

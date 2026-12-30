@@ -320,7 +320,8 @@ version is `pubspec.yaml`'s three numbers followed by the number of commits, so 
 build from later on `main` installs over an earlier one and keeps its data.
 
 **The test certificate.** The script makes one per developer, in their Windows
-certificate store, with a private key that cannot be exported. It lasts a year.
+certificate store, with a private key that cannot be exported, and reuses no
+other certificate unless `-Thumbprint` names it. It lasts a year.
 Its replacement must be trusted again on each PC, but the app and its data stay.
 
 **A trusted certificate.** Nobody has signed with one yet. Once it is in
