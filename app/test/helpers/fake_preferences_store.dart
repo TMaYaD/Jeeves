@@ -52,3 +52,31 @@ class RefusingPreferencesStore extends InMemorySharedPreferencesStore {
     return super.setValue(valueType, key, value);
   }
 }
+
+/// The preferences as Windows keeps them: a map in memory, written whole to a
+/// file. A write changes the map before the file, so one that fails stays in
+/// the map, and the next write of any key puts it in the file.
+class CachedFilePreferencesStore extends InMemorySharedPreferencesStore {
+  CachedFilePreferencesStore() : super.empty();
+
+  /// What the file holds: all that a restarted app reads.
+  Map<String, Object> file = {};
+
+  /// How many of the next writes do not reach the file.
+  int failingWrites = 0;
+
+  /// Whether a failing write throws rather than answering false.
+  bool throwing = false;
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    await super.setValue(valueType, key, value);
+    if (failingWrites > 0) {
+      failingWrites--;
+      if (throwing) throw PlatformException(code: 'storage_failed');
+      return false;
+    }
+    file = await getAll();
+    return true;
+  }
+}

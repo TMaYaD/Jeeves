@@ -119,16 +119,37 @@ class WindowsToastPayloadRecord {
     change(changed);
     if (mapEquals(changed, _payloads)) return true;
     final preferences = await SharedPreferences.getInstance();
-    final saved = await preferences.setString(
-      _preferencesKey,
-      jsonEncode({
-        for (final entry in changed.entries) '${entry.key}': entry.value,
-      }),
-    );
+    var saved = false;
+    try {
+      saved = await _write(preferences, changed);
+    } finally {
+      if (!saved) await _undoWrite(preferences);
+    }
     if (!saved) return false;
     _payloads
       ..clear()
       ..addAll(changed);
     return true;
+  }
+
+  Future<bool> _write(
+          SharedPreferences preferences, Map<int, String> payloads) =>
+      preferences.setString(
+        _preferencesKey,
+        jsonEncode({
+          for (final entry in payloads.entries) '${entry.key}': entry.value,
+        }),
+      );
+
+  /// The preferences hold a value in memory before they write it, and the
+  /// next write of any preference puts it on disk. So after a failed save the
+  /// old record is written back. That may fail too, and the old record is
+  /// then the one held in memory; the first failure stays the one reported.
+  Future<void> _undoWrite(SharedPreferences preferences) async {
+    try {
+      await _write(preferences, _payloads);
+    } catch (error) {
+      debugPrint('The Windows toast record was not written back: $error');
+    }
   }
 }

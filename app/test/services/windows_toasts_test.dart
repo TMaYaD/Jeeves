@@ -148,6 +148,44 @@ void main() {
     expect(reopened.payloadOf(2), 'new');
   });
 
+  // The Windows preferences keep a failed write in memory, and the next write
+  // of any other preference puts it in the file.
+  for (final (description, throwing, failingWrites) in [
+    ('a refused save', false, 1),
+    ('a thrown save', true, 1),
+    ('a refused save that cannot be undone on file', false, 2),
+    ('a thrown save that cannot be undone on file', true, 2),
+  ]) {
+    for (final previous in [null, 'old']) {
+      test('$description never reaches the file later, over $previous',
+          () async {
+        final store = CachedFilePreferencesStore()..throwing = throwing;
+        SharedPreferencesStorePlatform.instance = store;
+        SharedPreferences.resetStatic();
+        final record = WindowsToastPayloadRecord();
+        await record.load();
+        await record.put(1, previous);
+
+        store.failingWrites = failingWrites;
+        // The first failure is the one reported.
+        await expectLater(
+            record.put(1, 'refused'),
+            throwsA(
+                throwing ? isA<PlatformException>() : isA<StateError>()));
+        await (await SharedPreferences.getInstance())
+            .setString('unrelated', 'value');
+
+        SharedPreferencesStorePlatform.instance =
+            InMemorySharedPreferencesStore.withData(store.file);
+        SharedPreferences.resetStatic();
+        final reopened = WindowsToastPayloadRecord();
+        await reopened.load();
+
+        expect(reopened.payloadOf(1), previous);
+      });
+    }
+  }
+
   test('a record that cannot be read is empty', () async {
     for (final stored in <Object>[
       'not json',
