@@ -20,8 +20,10 @@
 # removes the package when it ends. The recovery passphrase it prints on a
 # failure belongs to a throwaway account on the runner's own server.
 #
-# Usage, from Git Bash: infra/ci/windows-sync-check.sh <command> <package folder>
-#   <command>         the installed app's command alias
+# Usage, from Git Bash: infra/ci/windows-sync-check.sh <program> <package folder>
+#   <program>         jeeves.exe in the package's install folder. Started from
+#                     there, it has the package's identity and, unlike through a
+#                     command alias, this script's settings
 #   <package folder>  %LOCALAPPDATA%\Packages\<the package's family name>
 #
 # Needs the server already started (infra/ci/sync-server.sh start), flutter and
@@ -32,7 +34,7 @@
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
-  echo "usage: $0 <command> <package folder>" >&2
+  echo "usage: $0 <program> <package folder>" >&2
   exit 2
 fi
 if [ "${CI:-}" != "true" ]; then
@@ -40,7 +42,7 @@ if [ "${CI:-}" != "true" ]; then
   exit 2
 fi
 
-app_command="$(cygpath -u "$1")"
+app_program="$(cygpath -u "$1")"
 package_dir="$(cygpath -u "$2")"
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 app_dir="${script_dir}/../../app"
@@ -113,15 +115,14 @@ open_run() {
   run_output="${work_dir}/run-${launch_count}.out"
   : >"$run_output"
   [ -z "$(jeeves_pid)" ] || fail "Jeeves was already running before the run $1."
-  # `start`, as Git Bash does not run a command alias itself.
   JEEVES_SYNC_RUN="$1" \
     JEEVES_SYNC_OUTPUT="$(cygpath -w "$run_output")" \
     JEEVES_SYNC_EMAIL="$email" \
     JEEVES_SYNC_PASSWORD="$password" \
     JEEVES_SYNC_PASSPHRASE="$passphrase" \
-    cmd //c start "" "$(cygpath -w "$app_command")" \
+    cmd //c start "" "$(cygpath -w "$app_program")" \
     >"${work_dir}/run-${launch_count}.console" 2>&1 </dev/null ||
-    fail "Could not start ${app_command}."
+    fail "Could not start ${app_program}."
   wait_up_to 60 started || fail "No jeeves process within 60 seconds of starting the run $1."
 }
 
@@ -241,16 +242,7 @@ page_rewritten() {
   [ "$now" != "$1" ]
 }
 
-# Matched by name, not tested as a file: an alias is a link of a kind Git Bash
-# cannot follow.
-command_is_there() {
-  local entry
-  for entry in "$(dirname "$app_command")"/*; do
-    [ "${entry##*/}" != "$(basename "$app_command")" ] || return 0
-  done
-  return 1
-}
-command_is_there || fail "No command at ${app_command}."
+[ -f "$app_program" ] || fail "No program at ${app_program}."
 
 echo "CHECK: found an account on the PC"
 open_run found
@@ -259,6 +251,13 @@ passphrase="$(sed -n 's/^SYNC-RUN-PASSPHRASE //p' "$run_output" | tail -1 | tr -
 [ -n "$passphrase" ] || fail "The run printed no recovery passphrase."
 close_app
 echo "OK: created an account, founded it, and the indicator says synced"
+
+echo "CHECK: the app runs as the installed package"
+[ -n "$(find "${package_dir}/LocalCache" -name jeeves_domain.sqlite)" ] ||
+  fail "No store under ${package_dir}."
+[ ! -e "$(cygpath -u "$APPDATA")/loonyb.in" ] ||
+  fail "The app wrote to the real AppData, so it ran without its package."
+echo "OK: its data is in the package folder"
 
 echo "CHECK: a second device joins and sees what was made before there was an account"
 second_device found

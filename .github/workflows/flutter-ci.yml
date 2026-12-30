@@ -975,7 +975,6 @@ jobs:
           ./tools/windows_installer.ps1
           -Target integration_test/windows_sync_journey.dart
           -OutputName JeevesSyncCheck
-          -ExecutionAlias jeeves-sync-check
           -DartDefines JEEVES_DISPOSABLE_STORE=true,JEEVES_API_URL=http://localhost:8000
         shell: powershell
 
@@ -984,14 +983,16 @@ jobs:
           $out = 'app/build/windows/installer'
           Import-Certificate -FilePath "$out/JeevesSyncCheck.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           Add-AppxPackage -Path "$out/JeevesSyncCheck.msix"
-          $family = (Get-AppxPackage -Name loonyb.in.jeeves).PackageFamilyName
-          Add-Content -Path $env:GITHUB_ENV -Value "JEEVES_PACKAGE_DATA=$env:LOCALAPPDATA\Packages\$family" -Encoding Ascii
+          $installed = Get-AppxPackage -Name loonyb.in.jeeves
+          Add-Content -Path $env:GITHUB_ENV -Encoding Ascii -Value @(
+            "JEEVES_APP=$($installed.InstallLocation)\jeeves.exe",
+            "JEEVES_PACKAGE_DATA=$env:LOCALAPPDATA\Packages\$($installed.PackageFamilyName)")
         shell: powershell
 
       - name: Sync and use a vault folder from the app
         run: >-
           ./infra/ci/windows-sync-check.sh
-          "$LOCALAPPDATA/Microsoft/WindowsApps/jeeves-sync-check.exe"
+          "$JEEVES_APP"
           "$JEEVES_PACKAGE_DATA"
         shell: bash
 
