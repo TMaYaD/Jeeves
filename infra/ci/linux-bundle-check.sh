@@ -175,7 +175,9 @@ print_output() {
 }
 
 check_no_exception() {
-  if grep -nE "Unhandled exception|EXCEPTION CAUGHT BY|MissingPluginException" "$app_output"; then
+  # An uncaught Dart error reaches the log as "Unhandled Exception:", with a
+  # capital E; the other Linux checks search both spellings, and so does this.
+  if grep -nE "Unhandled [Ee]xception|EXCEPTION CAUGHT BY|MissingPluginException" "$app_output"; then
     fail "The app raised an exception."
   fi
 }
