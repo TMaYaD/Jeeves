@@ -39,6 +39,7 @@ on:
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
       - "infra/ci/windows-toast-launch-check.ps1"
+      - "infra/ci/windows-sprint-indicator-check.ps1"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -77,6 +78,7 @@ on:
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
       - "infra/ci/windows-toast-launch-check.ps1"
+      - "infra/ci/windows-sprint-indicator-check.ps1"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -250,6 +252,9 @@ jobs:
               - 'app/test/live_server/**'
               - 'infra/ci/sync-server.sh'
               - 'infra/ci/windows-toast-launch-check.ps1'
+              - 'infra/ci/windows-sprint-indicator-check.ps1'
+              - 'app/lib/services/sprint_indicator*.dart'
+              - 'app/lib/providers/sprint_indicator_host.dart'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
             # What can break the Linux app: as for the Windows app.
@@ -884,6 +889,14 @@ jobs:
       # A toast button pressed on a closed app, and on a running one.
       - name: Press toast buttons
         run: ./infra/ci/windows-toast-launch-check.ps1
+
+      - name: Build the app that shows a Sprint
+        working-directory: app
+        run: flutter build windows --debug -t integration_test/sprint_indicator_launch.dart
+
+      # The running Sprint's icon in the real tray, pressed (#1487).
+      - name: Press the running Sprint in the tray
+        run: ./infra/ci/windows-sprint-indicator-check.ps1
 
       # Windows drops a toast without telling the app; its own log says why.
       - name: Say what Windows did with the toasts
