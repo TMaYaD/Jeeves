@@ -105,10 +105,16 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
   String _flashFacts = '';
   bool _titleSeeded = false;
   bool _draftWritten = false;
+  // True once the user has left the draft. Leaving is one attempt to write it:
+  // a later one could store the Habit after the user was told it was not.
+  bool _draftLeft = false;
   // True while the draft is being created: its editors are locked so an edit
   // cannot land after the snapshot and be lost.
   bool _creating = false;
   bool _disposing = false;
+  // True while a Pause, Resume, Archive or Restore is being written. A second
+  // tap would be refused by the store and reported as a failure.
+  bool _stateWriteRunning = false;
   // The last title and notes known to be stored; teardown flushes a field only
   // when it differs, so an untouched field cannot overwrite a newer stored one.
   // Updated when a write is issued (not when it lands), so a later edit back to
@@ -122,6 +128,9 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
   late final HabitActions _habitActions;
   // Outlives the pane: a write can fail after the user has left it.
   late ScaffoldMessengerState _messenger;
+  // The failure messages showing or queued, so one failure that was written
+  // twice (submit and focus loss, or focus loss and teardown) is told once.
+  final Set<String> _openFailureMessages = {};
 
   bool get _isDraft => widget.habitId == null;
   String get _today => habitDayKey(ref.read(clockProvider)());
@@ -155,6 +164,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     // A focused field is not committed by its focus listener on teardown, and
     // a titled draft left in the wide pane has no Back to save it: write both.
     if (_isDraft) {
+      _draftLeft = true;
       unawaited(_writeDraft());
     } else if (_titleSeeded) {
       final id = widget.habitId!;
@@ -186,14 +196,20 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     }
   }
 
-  void _reportFailedSave(String field) {
-    if (!_messenger.mounted) return;
-    _messenger.showSnackBar(SnackBar(content: Text(failedSaveMessage(field))));
+  void _reportFailedSave(String field) =>
+      _reportFailure(failedSaveMessage(field));
+
+  void _reportFailure(String message) {
+    if (!_messenger.mounted || !_openFailureMessages.add(message)) return;
+    _messenger
+        .showSnackBar(SnackBar(content: Text(message)))
+        .closed
+        .whenComplete(() => _openFailureMessages.remove(message));
   }
 
-  // Each field's writes run one after another. A failed write is swallowed
-  // here (the caller learns of it through the result) so the queue tail never
-  // completes with an error and later writes still run.
+  // Each field's writes run one after another. A failed write is reported
+  // here, so that a write issued by teardown is reported too, and does not
+  // leave the queue tail with an error: later writes still run.
   /// Returns true when stored, false when refused (empty title), null when the
   /// write threw.
   Future<bool?> _queueTitleWrite(String id, String text) {
@@ -201,7 +217,9 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     final write = _titleWrites.then((_) async {
       try {
         result = await _habitActions.setTitle(id, text);
-      } catch (_) {
+      } catch (e) {
+        debugPrint('HabitDetailPane: saving the title failed: $e');
+        _reportFailedSave('title');
         result = null;
       }
     });
@@ -215,7 +233,9 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
       try {
         await _habitActions.setNotes(id, text);
         stored = true;
-      } catch (_) {
+      } catch (e) {
+        debugPrint('HabitDetailPane: saving the notes failed: $e');
+        _reportFailedSave('notes');
         stored = false;
       }
     });
@@ -255,7 +275,8 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
   }
 
   /// Writes the draft once, in one transaction. Returns the new Habit's id,
-  /// or null when the title is empty or the draft was already written.
+  /// or null when the title is empty, the draft was already written, or the
+  /// write failed and was reported.
   Future<String?> _writeDraft() async {
     final title = _titleController.text.trim();
     if (title.isEmpty || _draftWritten) return null;
@@ -283,10 +304,13 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
           pin: _draft.pin,
         ),
       );
-    } catch (_) {
-      _draftWritten = false;
+    } catch (e) {
+      debugPrint('HabitDetailPane: saving the new Habit failed: $e');
+      _reportFailedSave('new Habit');
+      // A draft still on screen can be submitted again.
+      if (!_draftLeft) _draftWritten = false;
       if (mounted && !_disposing) setState(() => _creating = false);
-      rethrow;
+      return null;
     }
   }
 
@@ -307,7 +331,10 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
     if (widget.embedded) return body;
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop && _isDraft) unawaited(_writeDraft());
+        if (didPop && _isDraft) {
+          _draftLeft = true;
+          unawaited(_writeDraft());
+        }
       },
       child: Scaffold(
         appBar: AppBar(
@@ -751,6 +778,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
             ref.read(draftHabitLabelsProvider.notifier).add(tag),
         onRemove: (ref, tag) =>
             ref.read(draftHabitLabelsProvider.notifier).remove(tag),
+        onCreateFailed: (ref) => _reportFailedLabels(ref.context),
       );
       return;
     }
@@ -762,9 +790,46 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
             in ref.watch(habitTagsProvider(habit.id)).value ?? const <Tag>[])
           if (habitLabelTagTypes.contains(t.type)) t,
       ],
-      onAssign: (ref, tag) => _habitActions.assignLabel(habit.id, tag.id),
-      onRemove: (ref, tag) => _habitActions.unassignLabel(habit.id, tag.id),
+      onAssign: (ref, tag) => _saveLabelOrReport(
+        ref.context,
+        () => _habitActions.assignLabel(habit.id, tag.id),
+      ),
+      onRemove: (ref, tag) => _saveLabelOrReport(
+        ref.context,
+        () => _habitActions.unassignLabel(habit.id, tag.id),
+      ),
+      onCreateFailed: (ref) => _reportFailedLabels(ref.context),
     );
+  }
+
+  /// Runs one Label write of a saved Habit, chosen in the sheet at
+  /// [sheetContext].
+  Future<void> _saveLabelOrReport(
+    BuildContext sheetContext,
+    Future<void> Function() write,
+  ) async {
+    try {
+      await write();
+    } catch (e) {
+      debugPrint('HabitDetailPane: saving the Labels failed: $e');
+      _reportFailedLabels(sheetContext.mounted ? sheetContext : null);
+    }
+  }
+
+  /// Closes the Label sheet, and a colour picker opened over it, since either
+  /// would hide the message, then reports. Nothing is popped once the sheet is
+  /// closing, so a second failure cannot pop the pane itself. [sheetContext]
+  /// is null once the sheet is gone.
+  void _reportFailedLabels(BuildContext? sheetContext) {
+    if (sheetContext != null && sheetContext.mounted) {
+      final sheet = ModalRoute.of(sheetContext);
+      if (sheet != null && sheet.isActive) {
+        Navigator.of(sheetContext)
+          ..popUntil((route) => route == sheet)
+          ..pop();
+      }
+    }
+    _reportFailedSave('Labels');
   }
 
   /// Opens the picker for the Habit's Place (issue #1075).
@@ -877,11 +942,22 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
 
   List<Widget> _actions(BuildContext context, Habit habit, HabitState state) {
     Future<void> run(
+      String action,
       Future<void> Function() write,
       HabitFlash? flash,
       String facts,
     ) async {
-      await write();
+      if (_stateWriteRunning) return;
+      _stateWriteRunning = true;
+      try {
+        await write();
+      } catch (e) {
+        debugPrint('HabitDetailPane: could not $action: $e');
+        _reportFailure(failedActionMessage(action));
+        return;
+      } finally {
+        _stateWriteRunning = false;
+      }
       if (!mounted) return;
       setState(() {
         _flash = flash;
@@ -900,12 +976,16 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
               OutlinedButton(
                 key: const Key('habit_pause'),
                 onPressed: () async {
+                  // Before the sheet: a choice made in it would otherwise be
+                  // written after the write now running.
+                  if (_stateWriteRunning) return;
                   final choice = await showPauseSheet(
                     context,
                     today: habitDateFromDayKey(_today)!,
                   );
                   if (choice == null) return;
                   await run(
+                    'pause the Habit',
                     () => _habitActions.pause(habit.id, resumesOn: choice.resumesOn),
                     HabitFlash.paused,
                     choice.resumesOn == null
@@ -919,6 +999,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
               OutlinedButton(
                 key: const Key('habit_resume'),
                 onPressed: () => run(
+                  'resume the Habit',
                   () => _habitActions.resume(habit.id),
                   null,
                   '',
@@ -929,6 +1010,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
               OutlinedButton(
                 key: const Key('habit_archive'),
                 onPressed: () => run(
+                  'archive the Habit',
                   () => _habitActions.archive(habit.id),
                   HabitFlash.archived,
                   'Its Check-ins are kept. Restore it any time.',
@@ -939,6 +1021,7 @@ class _HabitDetailPaneState extends ConsumerState<HabitDetailPane> {
               OutlinedButton(
                 key: const Key('habit_restore'),
                 onPressed: () => run(
+                  'restore the Habit',
                   () => _habitActions.restore(habit.id),
                   null,
                   '',
