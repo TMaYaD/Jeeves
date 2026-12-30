@@ -78,10 +78,12 @@ Future<void> _import(WidgetTester tester) async {
 }
 
 /// From anywhere with a drawer, to the folder sync screen. [expectOnTile] looks
-/// at Settings' row on the way.
+/// at Settings' row on the way. [shows] is what the screen is waited for: with a
+/// folder it cannot read, there is no introduction on it.
 Future<void> _openFolderSync(
   WidgetTester tester, {
   String? expectOnTile,
+  String shows = 'folder_sync_intro',
 }) async {
   await openFromDrawer(tester, 'Settings');
   final tile = find.byKey(const Key('folder_sync_tile'));
@@ -93,7 +95,7 @@ Future<void> _openFolderSync(
     );
   }
   await tapWhenReady(tester, tile);
-  await waitFor(tester, find.byKey(const Key('folder_sync_intro')));
+  await waitFor(tester, find.byKey(Key(shows)));
 }
 
 /// From the folder sync screen back to the list.
@@ -120,7 +122,8 @@ Future<void> _exchangeThroughFolder(WidgetTester tester, String run) async {
   await say('SYNC-RUN-READY');
 
   // The list of members is not live: the screen is opened again to read it.
-  final pair = find.widgetWithText(TextButton, 'Pair');
+  // Its rows can be below the window, where tapping scrolls to them.
+  final pair = find.widgetWithText(TextButton, 'Pair', skipOffstage: false);
   final deadline = DateTime.now().add(const Duration(minutes: 5));
   while (pair.evaluate().isEmpty) {
     if (DateTime.now().isAfter(deadline)) fail('No device to pair with');
@@ -177,7 +180,11 @@ Future<void> _folderMoved(WidgetTester tester) async {
   await waitFor(tester, titleBar('Inbox'));
   await addCapture(tester, folderRunCaptures['folder-moved']!.fromApp);
   await waitForSyncStatus(tester, SyncStatus.error);
-  await _openFolderSync(tester, expectOnTile: 'Folder sync needs attention');
+  await _openFolderSync(
+    tester,
+    expectOnTile: 'Folder sync needs attention',
+    shows: 'folder_sync_unreadable',
+  );
   await tapKey(tester, 'folder_sync_choose_again');
   // The script now chooses the folder where it has been moved to.
   await say('SYNC-RUN-CHOOSE');
