@@ -13,4 +13,8 @@ library;
 /// [field] is the field as the user sees it — the chip's own label, or the
 /// card's field name.
 String failedSaveMessage(String field) =>
-    "Couldn't save the $field. Try again.";
+    failedActionMessage('save the $field');
+
+/// The message shown when [action], a write the user asked for by name, did
+/// not land: "pause the Habit", say.
+String failedActionMessage(String action) => "Couldn't $action. Try again.";

@@ -106,7 +106,8 @@ The first build needs the internet. Jeeves then works offline, without an
 account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. To sync, create an
 account or sign in with email and password; an account made with a Solana wallet
 cannot sign in on Windows. Reminders appear as Windows notifications. Import and
-export are not supported on Windows yet.
+export are not supported on Windows yet. Jeeves cannot show your calendar on
+Windows ([why](https://github.com/TMaYaD/Jeeves/issues/1497)).
 
 ## Running on Linux
 
@@ -143,6 +144,44 @@ a machine signed in to a real account.
 
 Only one copy runs at a time: close Jeeves before `make linux`, or the open
 window comes forward and the command ends.
+
+### Install Jeeves on Linux
+
+`make linux-bundle` packages the release build as
+`app/build/linux/jeeves-linux-x64.tar.gz` (`-arm64` on an ARM machine). It runs
+on a desktop without Flutter, and it is a release build: it uses the live
+server, so it signs in to your real account.
+
+It needs GTK 3 and libsecret:
+
+```sh
+sudo apt install libgtk-3-0t64 libsecret-1-0   # Ubuntu 24.04 or later
+sudo dnf install gtk3 libsecret                # Fedora
+```
+
+It also opens `libGLESv2.so.2` while it draws its window: a full desktop
+already brings that library, and a bare window manager may not
+(`sudo apt install libgles2`).
+
+Reminders need the desktop's notification service. To sign in you also need a
+keyring: [Running on Linux](#running-on-linux) says which one, and what it
+holds.
+
+The tarball runs on the distribution release it was built on, or a newer one.
+
+1. Unpack it where Jeeves will stay — `tar -xzf jeeves-linux-x64.tar.gz` makes
+   a `jeeves` folder.
+2. Run `jeeves/jeeves`.
+3. Run `jeeves/add-to-launcher.sh` once. Jeeves is then in your application
+   launcher, with its icon.
+
+To update, quit Jeeves, delete the `jeeves` folder and unpack the new tarball
+in the same place; your data is not in that folder. Run `add-to-launcher.sh`
+again if you unpacked it somewhere else.
+
+To remove Jeeves, delete the `jeeves` folder and
+`~/.local/share/applications/loonyb.in.jeeves.desktop`. Your data stays in
+`~/.local/share/loonyb.in.jeeves` until you delete it.
 
 ## Testing Builds on Android
 

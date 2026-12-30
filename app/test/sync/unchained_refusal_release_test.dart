@@ -18,6 +18,8 @@
 ///  * The re-examination grants nothing: the pipeline's own verdict decides,
 ///    so a forged envelope naming a known key is still refused, with the real
 ///    reason.
+///  * A row whose change can never apply (pruned, or its place in the log
+///    taken) is released, with no second refusal.
 @TestOn('!browser')
 library;
 
@@ -31,6 +33,7 @@ import 'package:jeeves/sync/control_payload.dart';
 import 'package:jeeves/sync/envelope.dart';
 import 'package:jeeves/sync/host/merge_state.dart';
 import 'package:jeeves/sync/hlc.dart';
+import 'package:jeeves/sync/prune_payload.dart';
 import 'package:jeeves/sync/sync_client.dart';
 import 'package:jeeves/sync/sync_database.dart';
 
@@ -113,6 +116,42 @@ Future<List<QuarantineRow>> _rowsFor(
         .where((row) => row.authorMemberId == authorMemberId)
         .toList();
 
+/// B relaunched by a build that does not restore the directory of other
+/// devices' keys.
+Future<SyncClient> _broken(SimDevice device) => device.reopenSyncStore(
+      attachTransport: true,
+      restoreChainedMembers: false,
+    );
+
+/// B relaunched by a current build, which knows its peers' keys again.
+Future<SyncClient> _fixed(SimDevice device) =>
+    device.reopenSyncStore(attachTransport: true);
+
+/// Enrol one more author and pull, so the directory holds one more key and the
+/// scan over unknown-key refusals runs again.
+Future<void> _learnAnotherKey(
+  SimWorkspace workspace,
+  SyncClient client, {
+  Uint8List? prevControlHash,
+}) async {
+  final fixture = await AuthorFixture.create(
+    seed: Uint8List.fromList(List<int>.filled(32, 0x21)),
+  );
+  await workspace.enrolFixture(fixture, prevControlHash: prevControlHash);
+  await client.pull();
+  expect(
+    client.directory.hasSigningKeyFor(fixture.memberId, fixture.signer.keyId),
+    isTrue,
+    reason: 'the case needs the set of known keys to have grown',
+  );
+}
+
+Future<List<IntegrityAlarmRow>> _slotCollisions(SyncClient client) async =>
+    (await client.integrityAlarms())
+        .where((alarm) =>
+            alarm.kind == IntegrityAlarmKind.authorChainSlotCollision.code)
+        .toList();
+
 void main() {
   group('a held member_not_chained_to_root row heals once the key is known', () {
     test('a change refused while the directory was empty is applied after the '
@@ -186,6 +225,7 @@ void main() {
           reason: 'the row keeps the reason it was filed under');
       expect(released.releasedAt, isNotNull,
           reason: 'the release is recorded on the row itself');
+      expect(await fixedClient.watchDisplacedRefusalRowIds().first, isEmpty);
     });
 
     test('a row whose op is logged and refused keeps its refusal', () async {
@@ -625,6 +665,223 @@ void main() {
           .toList();
       expect(gapRows, hasLength(1));
       expect(gapRows.single.releasedAt, isNotNull);
+    });
+  });
+
+  group('a change that can never apply reaches a final state', () {
+    test('a pruned original re-served is released', () async {
+      final workspace = await _pair();
+      final a = workspace.a;
+      final b = workspace.b;
+
+      final brokenClient = await _broken(b);
+      await _write(a, _firstDocId);
+      await a.sync();
+      final original = workspace.server.storedOps.lastWhere(
+        (op) => op.header?.authorMemberId == a.identity.memberId,
+      );
+      await brokenClient.pull();
+      final refused = (await _rowsFor(brokenClient, a.identity.memberId,
+              includeReleased: false))
+          .single;
+
+      // A verified prune attests the refused change while it is still held.
+      await brokenClient.capturePrune(PrunePayload(
+        compactionOpId: '33333333-3333-4333-8333-333333333333',
+        targets: [
+          PruneTarget(
+            seq: original.seq,
+            authorMemberId: a.identity.memberId,
+            authorSeq: original.header!.authorSeq,
+            envelopeHash: envelopeHash(original.envelope),
+          ),
+        ],
+      ));
+      workspace.server.injectUnchecked(
+        workspace.workspaceId,
+        (await brokenClient.authoredEnvelopes()).last,
+      );
+      await brokenClient.pull();
+      expect(
+        await brokenClient.prunedAttestations(
+            authorMemberId: a.identity.memberId),
+        hasLength(1),
+      );
+
+      final fixedClient = await _fixed(b);
+      await fixedClient.pull();
+
+      final rows = await _rowsFor(fixedClient, a.identity.memberId);
+      expect(rows.map((row) => row.id), [refused.id],
+          reason: 'no second refusal is filed');
+      expect(rows.single.releasedAt, isNotNull);
+      final logged = b.syncStore.select(b.syncStore.opLog)
+        ..where((row) => row.seq.equals(original.seq));
+      expect(await logged.get(), isEmpty);
+      expect(await fixedClient.watchDisplacedRefusalRowIds().first, isEmpty,
+          reason: 'the content arrived, in the compaction');
+      expect(
+        (await fixedClient.integrityAlarms())
+            .where((alarm) => alarm.resolvedAt == null),
+        isEmpty,
+      );
+    });
+
+    test('a content change whose seq holds other bytes is released', () async {
+      final workspace = await _pair();
+      final a = workspace.a;
+      final b = workspace.b;
+
+      final brokenClient = await _broken(b);
+      await _write(a, _firstDocId);
+      await a.sync();
+      final original = workspace.server.storedOps.lastWhere(
+        (op) => op.header?.authorMemberId == a.identity.memberId,
+      );
+
+      // The server hands the same seq to a change of B's own.
+      await brokenClient.capture(
+        collection: _collection,
+        entityId: _secondDocId,
+        fields: {'body': 'from B'},
+      );
+      final other = (await brokenClient.authoredEnvelopes()).last;
+      workspace.server.injectUnchecked(
+        workspace.workspaceId,
+        other,
+        atSeq: original.seq,
+      );
+      await brokenClient.pull();
+
+      final refused = (await _rowsFor(brokenClient, a.identity.memberId,
+              includeReleased: false))
+          .single;
+      final slot = b.syncStore.select(b.syncStore.opLog)
+        ..where((row) => row.seq.equals(original.seq));
+      expect((await slot.getSingle()).envelope, other);
+
+      final fixedClient = await _fixed(b);
+      await fixedClient.pull();
+
+      final rows = await _rowsFor(fixedClient, a.identity.memberId);
+      expect(rows.map((row) => row.id), [refused.id]);
+      expect(rows.single.releasedAt, isNotNull);
+      expect(await _entity(b, _firstDocId), isNull);
+      expect(
+        await fixedClient.watchDisplacedRefusalRowIds().first,
+        {refused.id},
+      );
+      var alarm = (await _slotCollisions(fixedClient)).single;
+      expect(alarm.occurrenceCount, 1);
+      expect(alarm.resolvedAt, isNull);
+
+      await _learnAnotherKey(workspace, fixedClient);
+      alarm = (await _slotCollisions(fixedClient)).single;
+      expect(alarm.occurrenceCount, 1,
+          reason: 'the released row is not re-received');
+    });
+
+    test('a control change whose chain position holds other bytes is released',
+        () async {
+      final workspace = await _pair();
+      final b = workspace.b;
+      final peer = await AuthorFixture.create(
+        seed: Uint8List.fromList(List<int>.filled(32, 0x7e)),
+      );
+      await workspace.enrolFixture(peer);
+      await b.sync();
+
+      final brokenClient = await _broken(b);
+      // Two changes claiming one position in the peer's chain.
+      final content = await peer.nextEnvelope(
+        workspace.workspaceId,
+        advance: false,
+        payloadJson: jsonEncode({
+          'collection': _collection,
+          'id': _firstDocId,
+          'fields': {
+            'body': {'v': 'from the peer'},
+          },
+          'hlc': [workspace.clock.nowMs, 0, memberIdToHex(peer.memberId)],
+        }),
+      );
+      final headBeforeGrant = workspace.controlChainHead();
+      final grant = await grantEnvelope(
+        device: peer,
+        workspaceId: workspace.workspaceId,
+        root: await workspace.recoverRoot(),
+        prevControlHash: headBeforeGrant,
+        memberId: peer.memberId,
+        wallMs: workspace.clock.nowMs,
+      );
+      workspace.server.injectUnchecked(workspace.workspaceId, content);
+      final grantSeq =
+          workspace.server.injectUnchecked(workspace.workspaceId, grant);
+      await brokenClient.pull();
+      final held = await _rowsFor(brokenClient, peer.memberId,
+          includeReleased: false);
+      expect(held, hasLength(2));
+      final grantRow = held.singleWhere((row) => row.seq == grantSeq);
+      final appliedGrantsBefore =
+          (await _appliedOfType(b, controlTypeGrant)).length;
+
+      final fixedClient = await _fixed(b);
+      await fixedClient.pull();
+
+      expect(await _entity(b, _firstDocId), isNotNull);
+      final rows = await _rowsFor(fixedClient, peer.memberId);
+      expect(rows.map((row) => row.id), held.map((row) => row.id));
+      expect(rows.every((row) => row.releasedAt != null), isTrue);
+      expect(rows.map((row) => row.id), contains(grantRow.id));
+      expect(await _appliedOfType(b, controlTypeGrant),
+          hasLength(appliedGrantsBefore));
+      expect((await _slotCollisions(fixedClient)).single.occurrenceCount, 1);
+      expect(
+        await fixedClient.watchDisplacedRefusalRowIds().first,
+        {grantRow.id},
+      );
+
+      // The grant never applies, so the new enrolment chains from the head
+      // before it.
+      await _learnAnotherKey(
+        workspace,
+        fixedClient,
+        prevControlHash: headBeforeGrant,
+      );
+      expect((await _slotCollisions(fixedClient)).single.occurrenceCount, 1);
+    });
+
+    test('a change refused at two seqs is released at both once applied',
+        () async {
+      final workspace = await _pair();
+      final a = workspace.a;
+      final b = workspace.b;
+
+      final brokenClient = await _broken(b);
+      await _write(a, _firstDocId);
+      await a.sync();
+      final original = workspace.server.storedOps.lastWhere(
+        (op) => op.header?.authorMemberId == a.identity.memberId,
+      );
+      workspace.server.injectUnchecked(
+        workspace.workspaceId,
+        original.envelope,
+      );
+      await brokenClient.pull();
+      final refused = await _rowsFor(brokenClient, a.identity.memberId,
+          includeReleased: false);
+      expect(refused, hasLength(2));
+
+      final fixedClient = await _fixed(b);
+      await fixedClient.pull();
+
+      expect(await _entity(b, _firstDocId), isNotNull);
+      expect(
+        await _rowsFor(fixedClient, a.identity.memberId,
+            includeReleased: false),
+        isEmpty,
+      );
+      expect(await fixedClient.watchDisplacedRefusalRowIds().first, isEmpty);
     });
   });
 }

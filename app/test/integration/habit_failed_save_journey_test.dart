@@ -4,6 +4,8 @@
 /// is the store's own and the rows keep reading what is stored.
 library;
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +18,9 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
+import 'package:jeeves/screens/habits/habit_copy.dart';
 import 'package:jeeves/screens/habits/habit_detail_pane.dart';
+import 'package:jeeves/widgets/tag_text.dart';
 
 import '../helpers/fake_location_source.dart';
 import '../test_helpers.dart';
@@ -91,11 +95,12 @@ void main() {
         matching: find.text(name),
       );
 
-  /// Opens the saved Habit's detail and runs [body] against it.
+  /// Opens the saved Habit's detail, or a [draft]'s, and runs [body].
   Future<void> withDetail(
     WidgetTester tester,
-    Future<void> Function() body,
-  ) async {
+    Future<void> Function() body, {
+    bool draft = false,
+  }) async {
     // Tall, so every row is on screen: a tap below the fold does nothing.
     tester.view.physicalSize = const Size(420, 1600);
     tester.view.devicePixelRatio = 1;
@@ -108,7 +113,9 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(home: HabitDetailScreen(habitId: habitId)),
+        child: MaterialApp(
+          home: HabitDetailScreen(habitId: draft ? null : habitId),
+        ),
       ),
     );
     try {
@@ -131,6 +138,301 @@ void main() {
           "BEGIN SELECT RAISE(ABORT, 'the database is not writable'); END;",
         ),
       );
+
+  /// From here on the database takes writes again.
+  Future<void> allow(WidgetTester tester) => tester.runAsync(
+        () => db.customStatement('DROP TRIGGER refuse_write'),
+      );
+
+  Future<Habit> stored(WidgetTester tester) async =>
+      (await tester.runAsync(() => db.habitDao.habitById(habitId)))!;
+
+  /// Past the life of one message, so a second one queued behind it would be
+  /// on screen.
+  Future<void> outlastMessage(WidgetTester tester) async {
+    await tester.pump(const Duration(seconds: 5));
+    await _settle(tester);
+  }
+
+  Future<void> submitTitle(WidgetTester tester, String title) async {
+    await tester.enterText(find.byKey(const Key('habit_title')), title);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await _settle(tester);
+  }
+
+  Future<void> typeNotesAndLeaveField(WidgetTester tester, String notes) async {
+    await tester.enterText(find.byKey(const Key('habit_notes')), notes);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await _settle(tester);
+  }
+
+  testWidgets('a title that does not save is reported once', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habits');
+
+      await submitTitle(tester, 'Walk both dogs');
+
+      expect(_failedSave('title'), findsOneWidget);
+      expect(find.text('Walk both dogs'), findsOneWidget);
+      expect((await stored(tester)).title, 'Walk the dog');
+      await outlastMessage(tester);
+      expect(_failedSave('title'), findsNothing);
+
+      await allow(tester);
+      await tester.tap(find.byKey(const Key('habit_title')));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await _settle(tester);
+      expect((await stored(tester)).title, 'Walk both dogs');
+      expect(_failedSave('title'), findsNothing);
+    });
+  });
+
+  testWidgets('notes that do not save are reported', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habits');
+
+      await typeNotesAndLeaveField(tester, 'Around the block');
+
+      expect(_failedSave('notes'), findsOneWidget);
+      expect(find.text('Around the block'), findsOneWidget);
+      expect((await stored(tester)).notes, isNull);
+
+      await allow(tester);
+      await tester.tap(find.byKey(const Key('habit_notes')));
+      await _settle(tester);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await _settle(tester);
+      expect((await stored(tester)).notes, 'Around the block');
+    });
+  });
+
+  testWidgets('an empty title keeps its own message', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habits');
+
+      await submitTitle(tester, '');
+
+      expect(find.text(habitTitleEmptyMessage), findsOneWidget);
+      expect(find.textContaining("Couldn't save"), findsNothing);
+    });
+  });
+
+  Finder failedAction(String action) =>
+      find.text("Couldn't $action. Try again.");
+
+  Finder banner() => find.byKey(const Key('habit_flash_banner'));
+
+  Future<List<HabitInactivePeriod>> inactivePeriods(WidgetTester tester) async =>
+      (await tester.runAsync(
+        () => db.select(db.habitInactivePeriods).get(),
+      ))!;
+
+  testWidgets('a pause that does not save is reported', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'INSERT ON habit_inactive_periods');
+
+      await _tapKey(tester, 'habit_pause');
+      await _tapKey(tester, 'habit_sheet_done');
+
+      expect(failedAction('pause the Habit'), findsOneWidget);
+      expect(banner(), findsNothing);
+      expect(find.byKey(const Key('habit_pause')), findsOneWidget);
+      expect(await inactivePeriods(tester), isEmpty);
+    });
+  });
+
+  testWidgets('a resume that does not save is reported', (tester) async {
+    final now = DateTime.now();
+    await db.habitDao.pause(
+      habitId: habitId,
+      userId: 'local',
+      today: habitDayKey(now),
+      now: now,
+    );
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habit_inactive_periods');
+
+      await _tapKey(tester, 'habit_resume');
+
+      expect(failedAction('resume the Habit'), findsOneWidget);
+      expect(banner(), findsNothing);
+      expect(find.byKey(const Key('habit_resume')), findsOneWidget);
+    });
+  });
+
+  testWidgets('an archive that does not save is reported', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'INSERT ON habit_inactive_periods');
+
+      await _tapKey(tester, 'habit_archive');
+
+      expect(failedAction('archive the Habit'), findsOneWidget);
+      expect(banner(), findsNothing);
+      expect(find.byKey(const Key('habit_archive')), findsOneWidget);
+      expect(await inactivePeriods(tester), isEmpty);
+    });
+  });
+
+  testWidgets('a restore that does not save is reported', (tester) async {
+    final now = DateTime.now();
+    await db.habitDao.archive(
+      habitId: habitId,
+      userId: 'local',
+      today: habitDayKey(now),
+      now: now,
+    );
+    await withDetail(tester, () async {
+      await refuse(tester, 'UPDATE ON habit_inactive_periods');
+
+      await _tapKey(tester, 'habit_restore');
+
+      expect(failedAction('restore the Habit'), findsOneWidget);
+      expect(banner(), findsNothing);
+      expect(find.byKey(const Key('habit_restore')), findsOneWidget);
+    });
+  });
+
+  testWidgets('a second tap on Archive is ignored, not reported', (
+    tester,
+  ) async {
+    await withDetail(tester, () async {
+      await tester.tap(find.byKey(const Key('habit_archive')));
+      await tester.tap(find.byKey(const Key('habit_archive')));
+      await _settle(tester);
+
+      expect(await inactivePeriods(tester), hasLength(1));
+      expect(find.byKey(const Key('habit_restore')), findsOneWidget);
+      expect(find.textContaining("Couldn't"), findsNothing);
+    });
+  });
+
+  testWidgets('Pause is ignored while an Archive is being saved', (
+    tester,
+  ) async {
+    await withDetail(tester, () async {
+      await tester.tap(find.byKey(const Key('habit_archive')));
+      await tester.tap(find.byKey(const Key('habit_pause')));
+      await _settle(tester);
+
+      expect(find.byKey(const Key('habit_sheet_done')), findsNothing);
+      expect(find.byKey(const Key('habit_restore')), findsOneWidget);
+    });
+  });
+
+  Future<void> seedLabel() => db.into(db.tags).insert(
+        const TagsCompanion(
+          id: Value('ctx-errands'),
+          name: Value('Errands'),
+          type: Value('context'),
+          userId: Value('local'),
+        ),
+      );
+
+  Finder cloudTag(String name) =>
+      find.byWidgetPredicate((w) => w is TagText && w.tag.name == name);
+
+  /// The Labels message is on screen with nothing drawn over it, because the
+  /// sheet that would hide it has closed.
+  void expectFailedLabelsReported() {
+    expect(_failedSave('Labels').hitTestable(), findsOneWidget);
+    expect(find.text('Edit Labels'), findsNothing);
+  }
+
+  Future<void> createLabel(WidgetTester tester, String name) async {
+    await _tapKey(tester, 'habit_row_labels');
+    await tester.enterText(
+      find.byKey(const Key('tag_cloud_find_field')),
+      name,
+    );
+    await _settle(tester);
+    await _tapKey(tester, 'tag_cloud_add_tag');
+  }
+
+  testWidgets('a Label that cannot be added is reported', (tester) async {
+    await seedLabel();
+    await withDetail(tester, () async {
+      await refuse(tester, 'INSERT ON habit_tags');
+
+      await _tapKey(tester, 'habit_row_labels');
+      await _tap(tester, cloudTag('Errands'));
+
+      expectFailedLabelsReported();
+      expect(_rowValue(tester, 'habit_row_labels'), 'None');
+    });
+  });
+
+  testWidgets('a Label that cannot be removed is reported', (tester) async {
+    await seedLabel();
+    await db.habitDao.assignLabel(
+      habitId: habitId,
+      userId: 'local',
+      tagId: 'ctx-errands',
+    );
+    await withDetail(tester, () async {
+      await refuse(tester, 'DELETE ON habit_tags');
+
+      await _tapKey(tester, 'habit_row_labels');
+      await _tap(tester, cloudTag('Errands'));
+
+      expectFailedLabelsReported();
+      expect(_rowValue(tester, 'habit_row_labels'), 'Errands');
+    });
+  });
+
+  testWidgets('a new Label that cannot be created is reported', (tester) async {
+    await withDetail(tester, () async {
+      await refuse(tester, 'INSERT ON tags');
+
+      await createLabel(tester, 'Garden');
+
+      expectFailedLabelsReported();
+      expect(_rowValue(tester, 'habit_row_labels'), 'None');
+    });
+  });
+
+  testWidgets('a new Label that cannot be created for a draft is reported', (
+    tester,
+  ) async {
+    await withDetail(tester, draft: true, () async {
+      await refuse(tester, 'INSERT ON tags');
+
+      await createLabel(tester, 'Garden');
+
+      expectFailedLabelsReported();
+      expect(_rowValue(tester, 'habit_row_labels'), 'None');
+    });
+  });
+
+  testWidgets('a Label that cannot be added under the colour picker is reported',
+      (tester) async {
+    await seedLabel();
+    await withDetail(tester, () async {
+      await refuse(tester, 'INSERT ON habit_tags');
+      await _tapKey(tester, 'habit_row_labels');
+
+      // An open transaction keeps the Label write waiting.
+      final release = Completer<void>();
+      late Future<void> held;
+      await tester.runAsync(() async {
+        held = db.uncapturedTransaction(() => release.future);
+      });
+      await tester.tap(cloudTag('Errands'));
+      await tester.pump();
+      await tester.longPress(cloudTag('Errands'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Color for @Errands'), findsOneWidget);
+
+      await tester.runAsync(() async {
+        release.complete();
+        await held;
+      });
+      await _settle(tester);
+
+      expect(find.text('Color for @Errands'), findsNothing);
+      expectFailedLabelsReported();
+      expect(find.byKey(const Key('habit_row_labels')), findsOneWidget);
+    });
+  });
 
   testWidgets('a repeat rule that does not save is reported', (tester) async {
     await withDetail(tester, () async {
