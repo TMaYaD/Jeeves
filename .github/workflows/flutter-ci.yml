@@ -38,6 +38,8 @@ on:
       - "infra/ci/windows-app-check.ps1"
       - "infra/ci/windows-choose-folder.ps1"
       - "infra/ci/windows-hold-file.ps1"
+      - "infra/ci/windows-install-check.ps1"
+      - "tools/windows_installer.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
       - "infra/ci/windows-toast-launch-check.ps1"
@@ -79,6 +81,8 @@ on:
       - "infra/ci/windows-app-check.ps1"
       - "infra/ci/windows-choose-folder.ps1"
       - "infra/ci/windows-hold-file.ps1"
+      - "infra/ci/windows-install-check.ps1"
+      - "tools/windows_installer.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
       - "infra/ci/windows-toast-launch-check.ps1"
@@ -252,6 +256,8 @@ jobs:
               - 'app/lib/services/platform_helper_io.dart'
               - 'app/lib/auth/sws/wallet_signer.dart'
               - 'infra/ci/windows-app-check.ps1'
+              - 'infra/ci/windows-install-check.ps1'
+              - 'tools/windows_installer.ps1'
               - 'infra/ci/windows-single-copy-check.sh'
               - 'infra/ci/windows-sync-check.sh'
               - 'app/test/live_server/**'
@@ -931,6 +937,42 @@ jobs:
           Get-WinEvent -LogName 'Microsoft-Windows-PushNotification-Platform/Operational' -MaxEvents 80 -ErrorAction SilentlyContinue |
             Sort-Object TimeCreated |
             ForEach-Object { "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $($_.Message)" }
+
+  # The Windows installer, installed, used and uninstalled. A job beside
+  # Windows App, so both run at once. It publishes nothing and needs no secrets.
+  windows-installer:
+    name: Windows Installer
+    needs: android-build-changes
+    if: needs.android-build-changes.outputs.windows == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version-file: app/.fvmrc
+          channel: stable
+          cache: true
+
+      # The runner image has no GNU Make, which the README asks a developer to
+      # install.
+      - run: choco install make --version=4.4.1 --no-progress -y
+
+      # The same command a developer runs on a PC, from the same shell.
+      - run: make setup
+        shell: bash
+
+      - run: make windows-installer
+        shell: bash
+
+      # Windows PowerShell, which has the package cmdlets.
+      - name: Install, open and uninstall it
+        run: ./infra/ci/windows-install-check.ps1 app/build/windows/installer
+        shell: powershell
 
   # The only place the Linux app is built and run: nobody here has a Linux
   # machine to do it on. It takes no secrets and publishes nothing.
