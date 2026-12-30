@@ -6007,8 +6007,17 @@ class SyncClient {
       final defining = await (_db.select(_db.quarantinedOps)
             ..where((row) => row.id.equals(hole.definingQuarantineOpRowId)))
           .getSingleOrNull();
-      if (defining == null || defining.releasedAt != null) return false;
-      accepted = defining.envelope;
+      if (defining == null) return false;
+      if (defining.releasedAt == null) {
+        accepted = defining.envelope;
+      } else {
+        // Released since the log was read, which outside a transaction is
+        // possible. The release logs the change no later than it marks the
+        // row, so asking the log again finds it.
+        accepted =
+            (await _storedAtAuthorSeq(authorMemberId, authorSeq))?.envelope;
+        if (accepted == null) return false;
+      }
     }
     if (sameBytes(accepted, envelope)) return false;
     return _isSignedChangeAt(
@@ -6028,6 +6037,15 @@ class SyncClient {
     final authorMemberId = row.authorMemberId;
     final authorSeq = row.authorSeq;
     if (authorMemberId == null || authorSeq == null) return false;
+    // Bytes that do not verify are not a change the author signed, so they
+    // contest nothing: they are left to fail to apply, and be reported.
+    if (!await _isSignedChangeAt(
+      row.envelope,
+      authorMemberId: authorMemberId,
+      authorSeq: authorSeq,
+    )) {
+      return false;
+    }
     if (await _contestsAcceptedChange(
       authorMemberId: authorMemberId,
       authorSeq: authorSeq,
