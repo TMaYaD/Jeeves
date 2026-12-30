@@ -7,7 +7,7 @@
 ///
 /// The vault's whole setting is one string: this device's reference to the
 /// folder — a tree URI on Android, a path and its bookmark on the Mac
-/// (`sync/mac_folder_access.dart`), a path elsewhere. It is device-local and
+/// (`sync/mac_folder_access.dart`), a path on Linux and Windows. It is device-local and
 /// never synced: this device's reference to the folder is nobody else's
 /// business, and another device reaches the same folder through its own picker
 /// or through whatever syncer carries it.
@@ -25,6 +25,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/session_gate.dart';
+import '../sync/desktop_folder_access.dart';
 import '../sync/host/sync_host_service.dart';
 import '../sync/mac_folder_access.dart';
 import '../sync/vault/android_vault_folder.dart';
@@ -111,14 +112,20 @@ final vaultFolderPickerProvider =
 
 /// Whether this platform has a folder picker for the vault.
 ///
-/// Android has the system document-tree picker, and the Mac its folder dialog.
-/// The web has no folder at all, and on the other platforms Jeeves cannot yet
-/// keep a picked folder: the vault's setup is not offered there, and a folder
-/// that is already configured can still be forgotten.
+/// Android has the system document-tree picker; the Mac, Linux and Windows have
+/// their folder dialogs. The web has no folder at all, and on iOS Jeeves cannot
+/// yet keep a picked folder: the vault's setup is not offered there, and a
+/// folder that is already configured can still be forgotten.
 bool vaultFolderPickerAvailable() {
   if (kIsWeb) return false;
-  return defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.macOS;
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.android ||
+    TargetPlatform.macOS ||
+    TargetPlatform.linux ||
+    TargetPlatform.windows =>
+      true,
+    TargetPlatform.iOS || TargetPlatform.fuchsia => false,
+  };
 }
 
 /// Whether this platform has a folder picker for the vault.
@@ -129,13 +136,16 @@ final vaultFolderPickerAvailableProvider =
 ///
 /// Android, over the document-tree channel the op-log folder plugin already
 /// provides — one channel, one picker, no broad storage permission. The Mac,
-/// over its folder dialog and a bookmark that keeps the access. Elsewhere there
-/// is no folder to pick, and the vault's tile is not shown.
+/// over its folder dialog and a bookmark that keeps the access. Linux and
+/// Windows, over their folder dialogs, keeping the path. Elsewhere there is no
+/// folder to pick, and the vault's tile is not shown.
 Future<String?> pickVaultFolder() async {
   if (!vaultFolderPickerAvailable()) return null;
-  return defaultTargetPlatform == TargetPlatform.macOS
-      ? pickMacFolder()
-      : pickAndroidVaultFolder();
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.android => pickAndroidVaultFolder(),
+    TargetPlatform.macOS => pickMacFolder(),
+    _ => pickDesktopFolder(),
+  };
 }
 
 /// The folder a vault setting names.

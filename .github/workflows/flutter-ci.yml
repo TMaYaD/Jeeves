@@ -229,6 +229,7 @@ jobs:
               - 'app/lib/services/ritual_notification_response_handler.dart'
               - 'app/lib/services/windows_toasts.dart'
               - 'app/lib/services/windows_shell.dart'
+              - 'app/lib/sync/desktop_folder_access.dart'
               - 'app/lib/providers/notification_permission_provider.dart'
               - 'app/lib/providers/location_source_provider.dart'
               - 'app/lib/services/geofence_registrar_io.dart'
@@ -266,6 +267,7 @@ jobs:
             # What can break the Linux app: as for the Windows app.
             linux:
               - 'app/linux/**'
+              - 'app/lib/sync/desktop_folder_access.dart'
               - 'app/lib/sync/vault/**'
               - 'app/lib/providers/vault_sync_provider.dart'
               - 'infra/ci/linux-app-check.sh'

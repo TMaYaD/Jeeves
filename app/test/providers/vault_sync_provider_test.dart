@@ -110,13 +110,15 @@ void main() {
   }
 
   group('the folder picker', () {
-    test('there is one on Android and macOS, and not on Linux or Windows', () {
+    test('there is one on Android, macOS, Linux and Windows, and not on iOS',
+        () {
       try {
         for (final (platform, available) in [
           (TargetPlatform.android, true),
           (TargetPlatform.macOS, true),
-          (TargetPlatform.linux, false),
-          (TargetPlatform.windows, false),
+          (TargetPlatform.linux, true),
+          (TargetPlatform.windows, true),
+          (TargetPlatform.iOS, false),
         ]) {
           debugDefaultTargetPlatformOverride = platform;
           expect(vaultFolderPickerAvailable(), available, reason: '$platform');
@@ -158,6 +160,40 @@ void main() {
         debugDefaultTargetPlatformOverride = null;
       }
       expect(setting.reference, startsWith(macFolderScheme));
+      expect(await container.read(vaultPluginProvider.future), isNotNull);
+
+      final pages = Directory('${root.path}/Outcomes')
+          .listSync()
+          .whereType<File>()
+          .map((file) => file.readAsStringSync());
+      expect(pages, [contains('Ship the vault')]);
+    });
+
+    // Not for Windows: on a Linux or Mac host the picked address would be
+    // turned into a path by Windows rules. The Windows app proves it.
+    test('a folder picked on Linux gets the pages', () async {
+      final root = await Directory.systemTemp.createTemp('vault_on_linux');
+      addTearDown(() => root.delete(recursive: true));
+      final systemPicker = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = _FakeFolderDialog(root);
+      addTearDown(() => FilePickerPlatform.instance = systemPicker);
+
+      setting.reference = null;
+      await db.todoDao.insertOutcome(
+        id: 'outcome-1',
+        title: 'Ship the vault',
+        userId: _userId,
+      );
+      await settle();
+
+      try {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+        expect(await container.read(vaultControllerProvider).turnOn(),
+            VaultTurnOutcome.changed);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+      expect(setting.reference, root.uri.toFilePath());
       expect(await container.read(vaultPluginProvider.future), isNotNull);
 
       final pages = Directory('${root.path}/Outcomes')

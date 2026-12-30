@@ -107,7 +107,8 @@ between them. Only one copy of Jeeves runs at a time.
 The first build needs the internet. Jeeves then works offline, without an
 account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. To sync, create an
 account or sign in with email and password; an account made with a Solana wallet
-cannot sign in on Windows. Reminders appear as Windows notifications. A running
+cannot sign in on Windows. Jeeves can also sync through a folder of pages, such
+as an Obsidian vault. Reminders appear as Windows notifications. A running
 Sprint shows its minutes left on the taskbar button and in the tray (drag the tray
 icon out of the hidden ones to keep it in view). Import and export are not
 supported on Windows yet. Jeeves cannot show your calendar on Windows
@@ -139,6 +140,10 @@ wallet cannot sign in on Linux. Reminders appear as desktop notifications while
 Jeeves is running. A running Sprint shows its minutes left in the tray; on GNOME
 that needs the AppIndicator extension, which Ubuntu ships. Import and export are
 not supported on Linux yet.
+
+Jeeves can also sync through a folder of pages, such as an Obsidian vault.
+Choosing the folder needs a desktop portal (`xdg-desktop-portal` with its GTK or
+KDE part), which GNOME and KDE Plasma normally install.
 
 Tokens and keys are kept in your keyring. Once it is unlocked, any program you run
 can read them. A keyring with a blank password, common with automatic login, is
