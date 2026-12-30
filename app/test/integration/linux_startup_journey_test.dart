@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/capture/linux_share_intake.dart';
 import 'package:jeeves/main.dart';
 import 'package:jeeves/providers/calendar_timeline_provider.dart';
 import 'package:jeeves/providers/location_source_provider.dart';
@@ -86,6 +87,21 @@ void main() {
 
     expect(versions.refusal, isNull);
     expect(pluginCalls, isEmpty);
+  });
+
+  test('it asks the runner for what other apps sent', () async {
+    const share = MethodChannel('jeeves/linux_share');
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(share, (call) async {
+      calls.add(call.method);
+      return <Object?>[];
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(share, null));
+
+    await prepareStartup();
+    await LinuxShareIntake.instance.idle;
+
+    expect(calls, ['take']);
   });
 
   test('the ongoing Focus notification is never sent', () async {

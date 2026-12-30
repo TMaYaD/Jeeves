@@ -2,13 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
+import 'linux_share_intake.dart';
 import 'share_inbox.dart';
 import 'share_inbox_queue_watch.dart';
 import 'shared_items_folder.dart';
@@ -17,13 +18,18 @@ import 'shared_items_folder.dart';
 ///
 /// Android's share receiver queues straight into the app's own folder. A Mac's
 /// Share extension cannot, so there the host also collects from the shared
-/// folder. Nothing queues shares anywhere else.
+/// folder. On Linux [LinuxShareIntake] queues what the runner was sent, and the
+/// host also says how that went. Nothing queues shares anywhere else.
 Widget shareInboxHostFor({required Widget child}) {
   if (kIsWeb) return child;
   return switch (defaultTargetPlatform) {
     TargetPlatform.android => ShareInboxHost(child: child),
     TargetPlatform.macOS => ShareInboxHost(
         sharedItemsFolderLoader: macSharedItemsFolder,
+        child: child,
+      ),
+    TargetPlatform.linux => ShareInboxHost(
+        notice: LinuxShareIntake.instance.notice,
         child: child,
       ),
     _ => child,
@@ -40,6 +46,7 @@ class ShareInboxHost extends ConsumerStatefulWidget {
     required this.child,
     this.filesDirectoryLoader = getApplicationSupportDirectory,
     this.sharedItemsFolderLoader,
+    this.notice,
   });
 
   final Widget child;
@@ -51,6 +58,9 @@ class ShareInboxHost extends ConsumerStatefulWidget {
   /// Resolves the folder a Share extension outside the app's container writes
   /// into, where there is one.
   final Future<Directory> Function()? sharedItemsFolderLoader;
+
+  /// A message to show the user once, then clear.
+  final ValueNotifier<String?>? notice;
 
   @override
   ConsumerState<ShareInboxHost> createState() => _ShareInboxHostState();
@@ -72,10 +82,30 @@ class _ShareInboxHostState extends ConsumerState<ShareInboxHost> {
     _lifecycleListener = AppLifecycleListener(onResume: _drain);
     _queueWatch = ShareInboxQueueWatch(onQueuedFile: (_) => _drain());
     _drain();
+    widget.notice?.addListener(_showNotice);
+    // One may have been set before there was a host to show it.
+    _showNotice();
+  }
+
+  /// Shows the waiting notice in a snack bar, after the frame that gives it a
+  /// screen to appear on.
+  void _showNotice() {
+    if (widget.notice?.value == null) return;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        final message = widget.notice?.value;
+        if (!mounted || message == null) return;
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        if (messenger == null) return;
+        widget.notice!.value = null;
+        messenger.showSnackBar(SnackBar(content: Text(message)));
+      })
+      ..ensureVisualUpdate();
   }
 
   @override
   void dispose() {
+    widget.notice?.removeListener(_showNotice);
     _lifecycleListener.dispose();
     _queueWatch.dispose();
     super.dispose();

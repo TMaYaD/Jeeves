@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/capture/linux_share_intake.dart';
 import 'package:jeeves/capture/share_inbox_host.dart';
 import 'package:jeeves/capture/shared_items_folder.dart';
 
@@ -95,8 +96,17 @@ void main() {
           macSharedItemsFolder);
     });
 
-    test('elsewhere there is no host', () {
+    test('Linux drains what its intake queued, and says how that went', () {
       debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+
+      final host = shareInboxHostFor(child: child) as ShareInboxHost;
+
+      expect(host.sharedItemsFolderLoader, isNull);
+      expect(host.notice, same(LinuxShareIntake.instance.notice));
+    });
+
+    test('elsewhere there is no host', () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
 
       expect(shareInboxHostFor(child: child), same(child));
     });
