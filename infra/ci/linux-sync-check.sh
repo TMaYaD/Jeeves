@@ -8,6 +8,9 @@
 #               catches up when it returns, joins again from nothing and signs
 #               out, with a second device without a screen looking on. Tokens and
 #               Device keys are in the keyring and in no file of Jeeves's.
+#   notify      the app is not started: a Daily Planning notification is
+#               scheduled, fired, and shown by a notification server this script
+#               starts. Run it after dunst is installed.
 #
 # The app is built once from app/integration_test/linux_sync_journey.dart, and
 # each run is one opening of that app, ended by ending its process.
@@ -19,18 +22,20 @@
 # Usage: dbus-run-session -- xvfb-run -a infra/ci/linux-sync-check.sh no-keyring <app>
 #        dbus-run-session -- infra/ci/linux-with-keyring.sh \
 #          xvfb-run -a infra/ci/linux-sync-check.sh sync <app>
+#        dbus-run-session -- xvfb-run -a infra/ci/linux-sync-check.sh notify <app>
 #   <app>  the release `jeeves` built from the journey, relative to the current
 #          directory
 #
 # `sync` needs the server already started (infra/ci/sync-server.sh start), and
-# flutter and uv on PATH.
+# flutter and uv on PATH. `notify` needs dunst.
 #
 # Exit status: 0 when every check passed, 1 when one failed, 2 when called
 # wrongly or outside CI.
 set -euo pipefail
 
-if [ "$#" -ne 2 ] || { [ "$1" != "no-keyring" ] && [ "$1" != "sync" ]; }; then
-  echo "usage: $0 no-keyring|sync <app>" >&2
+if [ "$#" -ne 2 ] ||
+  { [ "$1" != "no-keyring" ] && [ "$1" != "sync" ] && [ "$1" != "notify" ]; }; then
+  echo "usage: $0 no-keyring|sync|notify <app>" >&2
   exit 2
 fi
 if [ "${CI:-}" != "true" ]; then
@@ -58,6 +63,7 @@ passphrase=""
 host_name="$(hostname)"
 launch_count=0
 app_pid=""
+dunst_pid=""
 run_output=""
 
 running() { kill -0 "$1" 2>/dev/null; }
@@ -66,6 +72,9 @@ ended() { ! running "$1"; }
 clean_up() {
   if [ -n "$app_pid" ] && running "$app_pid"; then
     kill -KILL "$app_pid" 2>/dev/null || true
+  fi
+  if [ -n "$dunst_pid" ] && running "$dunst_pid"; then
+    kill "$dunst_pid" 2>/dev/null || true
   fi
   rm -rf "$work_dir"
 }
@@ -77,6 +86,10 @@ fail() {
   if [ -f "$output" ]; then
     echo "--- ${output##*/} ---"
     cat "$output"
+  fi
+  if [ -f "$work_dir/dunst.log" ]; then
+    echo "--- dunst.log ---"
+    cat "$work_dir/dunst.log"
   fi
   exit 1
 }
@@ -161,6 +174,34 @@ expect_no_secret_service() {
   done
 }
 
+# Whether anything on this session bus serves org.freedesktop.Notifications.
+server_owns_notifications() {
+  dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+    /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner \
+    string:org.freedesktop.Notifications 2>/dev/null | grep -q 'boolean true'
+}
+
+# The one notification this run can show: nothing else is on this bus.
+server_shows_one() { [ "$(dunstctl count displayed 2>/dev/null)" = "1" ]; }
+
+# Starts dunst on this session's display, keeping every notification up, and
+# waits until the bus knows it: a notification shown before dunst owns the
+# service would have the bus start a second one, with no display.
+start_notification_server() {
+  cat >"$work_dir/dunstrc" <<'DUNSTRC'
+[urgency_low]
+    timeout = 0
+[urgency_normal]
+    timeout = 0
+[urgency_critical]
+    timeout = 0
+DUNSTRC
+  dunst -config "$work_dir/dunstrc" >"$work_dir/dunst.log" 2>&1 &
+  dunst_pid=$!
+  wait_up_to 30 server_owns_notifications ||
+    fail "The notification server did not start."
+}
+
 # Removes Jeeves's keyring item, if there is one.
 delete_keyring_item() {
   secret-tool clear account "$keyring_account" || true
@@ -230,6 +271,20 @@ if [ "$mode" = "no-keyring" ]; then
   close_app
   rm -rf "$data_dir" "$config_dir" "$cache_dir"
   echo "OK: said sign-in needs a keyring, asked no server and stayed up"
+  exit 0
+fi
+
+if [ "$mode" = "notify" ]; then
+  echo "CHECK: a notification server shows the app's Daily Planning reminder"
+  start_notification_server
+  [ "$(dunstctl count displayed)" = "0" ] ||
+    fail "The notification server was showing something before the app ran."
+  open_run notify
+  await_line "SYNC-RUN-PASSED notify" 300
+  wait_up_to 60 server_shows_one ||
+    fail "No notification reached the notification server within 60 seconds."
+  close_app
+  echo "OK: the notification server showed the one reminder the app fired"
   exit 0
 fi
 
