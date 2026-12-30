@@ -8,10 +8,10 @@
 /// come back either. An Outcome whose Action finished and was never
 /// re-clarified (**Stale**) still does.
 ///
-/// Every write goes through the production seams — `ClarificationService` for
-/// the Focus-session verdicts and `EveningShutdownNotifier.closeDay` for the
-/// close — so the journey is evidence about the real flow. Per
-/// docs/TESTING.md the store is staged in `setUp`.
+/// The completion and the verdict call the DAO writes behind
+/// `ClarificationService`, so that the test can set their times; the close
+/// still goes through `EveningShutdownNotifier.closeDay`. Per docs/TESTING.md
+/// the store is staged in `setUp`.
 library;
 
 import 'package:drift/drift.dart' show Value;
@@ -25,12 +25,17 @@ import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/evening_shutdown_provider.dart'
     show eveningShutdownProvider;
-import 'package:jeeves/services/clarification_service.dart';
 import 'package:jeeves/services/notification_service.dart';
 
 import '../test_helpers.dart';
 
 const _userId = 'local';
+
+/// How long after the completion the verdict is given. The queue compares
+/// the two stored times as text, and Dart leaves out microseconds that are
+/// zero, so inside one millisecond the later time can sort first
+/// ('…789Z' > '…789012Z'). In the app the two are seconds apart.
+const _verdictDelay = Duration(seconds: 2, microseconds: 12);
 
 Future<void> _insertOutcome(
   GtdDatabase db, {
@@ -54,13 +59,11 @@ void main() {
   setUpAll(configureSqliteForTests);
 
   late GtdDatabase db;
-  late ClarificationService clarification;
   late ProviderContainer container;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     db = GtdDatabase(NativeDatabase.memory());
-    clarification = DaoClarificationService(db);
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider.overrideWithValue(StubNotificationService()),
@@ -105,23 +108,40 @@ void main() {
     await _insertOutcome(db, id: 'resolved', title: 'Draft the proposal');
     await _insertOutcome(db, id: 'dismissed', title: 'Chase the invoice');
     await _insertOutcome(db, id: 'untouched', title: 'Book the venue');
-    final sessionId = await db.focusSessionDao.openSession(
-        userId: _userId, taskIds: ['resolved', 'dismissed', 'untouched']);
+    // One minute ago, on a whole millisecond: every time set below is earlier
+    // than the close, which reads the real clock.
+    final start = DateTime.fromMillisecondsSinceEpoch(
+      DateTime.now().millisecondsSinceEpoch,
+      isUtc: true,
+    ).subtract(const Duration(minutes: 1));
+    final resolvedDoneAt = start.add(const Duration(seconds: 10));
 
-    await db.focusSessionDao
-        .setCurrentTask(sessionId: sessionId, taskId: 'resolved');
-    await clarification.completeCurrentAction('resolved');
-    await clarification.clarifyToOutcome(
+    final sessionId = await db.focusSessionDao.openSession(
+        userId: _userId,
+        taskIds: ['resolved', 'dismissed', 'untouched'],
+        now: start);
+
+    await db.focusSessionDao.setCurrentTask(
+        sessionId: sessionId,
+        taskId: 'resolved',
+        now: start.add(const Duration(seconds: 1)));
+    await db.actionDao
+        .completeCurrentAction('resolved', now: resolvedDoneAt);
+    await db.todoDao.applyRouting(
       'resolved',
       to: RoutingKind.nextAction,
       actionText: 'send it to Trixy for review',
       userId: _userId,
+      now: resolvedDoneAt.add(_verdictDelay),
     );
 
-    await db.focusSessionDao
-        .setCurrentTask(sessionId: sessionId, taskId: 'dismissed');
+    await db.focusSessionDao.setCurrentTask(
+        sessionId: sessionId,
+        taskId: 'dismissed',
+        now: start.add(const Duration(seconds: 20)));
     // The user finishes the Action, then dismisses the re-clarify sheet.
-    await clarification.completeCurrentAction('dismissed');
+    await db.actionDao.completeCurrentAction('dismissed',
+        now: start.add(const Duration(seconds: 30)));
 
     await closeDayReturningToNext(['dismissed', 'untouched']);
 
