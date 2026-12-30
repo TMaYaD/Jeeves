@@ -62,15 +62,18 @@ final bypassedOutcomesProvider = FutureProvider.autoDispose<List<BypassedOutcome
   );
 });
 
-/// How many Outcomes are Bypassed, live — for System Trust.
+/// How many Outcomes are Bypassed, live — for System Trust. Zero while the
+/// Vacations are still loading: their days may not count.
 final bypassedOutcomeCountProvider = StreamProvider<int>((ref) {
+  final vacationSpans = ref.watch(vacationDaySpansProvider);
+  if (vacationSpans == null) return Stream.value(0);
   final db = ref.watch(databaseProvider);
   final threshold = ref.watch(bypassThresholdProvider);
   return db.focusSessionDao
       .watchBypassedOutcomes(
         threshold,
         followUpDay: ref.watch(followUpDayProvider),
-        excludedSpans: ref.watch(vacationDaySpansProvider) ?? const [],
+        excludedSpans: vacationSpans,
       )
       .map((bypassed) => bypassed.length);
 });
