@@ -28,6 +28,7 @@ import 'package:jeeves/auth/password/password_auth_provider.dart';
 import 'package:jeeves/auth/session_gate.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/auth_provider.dart';
+import 'package:jeeves/providers/calendar_timeline_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/nudge_clock_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
@@ -35,6 +36,7 @@ import 'package:jeeves/providers/synced_preferences_provider.dart';
 import 'package:jeeves/screens/settings/settings_screen.dart';
 import 'package:jeeves/services/api_service.dart';
 import 'package:jeeves/services/auth_service.dart';
+import 'package:jeeves/services/calendar/in_memory_calendar_source.dart';
 import 'package:jeeves/services/linux_keyring.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -89,6 +91,8 @@ Future<void> _pumpSettings(
           return NotEnrolledStack();
         }),
       ],
+      // Never the machine's own calendar store: the Linux one is a bus away.
+      calendarSourceProvider.overrideWithValue(InMemoryCalendarSource()),
       nudgeBoundaryTickProvider.overrideWithValue(0),
       databaseProvider.overrideWithValue(db),
       notificationServiceProvider.overrideWithValue(_StubNotificationService()),
