@@ -20,6 +20,7 @@ on:
       - "infra/ci/linux-drag-source.py"
       - "infra/ci/linux-share-check.sh"
       - "infra/linux/**"
+      - "infra/ci/linux-calendar-check.sh"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
@@ -66,6 +67,7 @@ on:
       - "infra/ci/linux-drag-source.py"
       - "infra/ci/linux-share-check.sh"
       - "infra/linux/**"
+      - "infra/ci/linux-calendar-check.sh"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
@@ -298,6 +300,8 @@ jobs:
               - 'infra/ci/linux-drag-source.py'
               - 'infra/ci/linux-share-check.sh'
               - 'infra/linux/**'
+              - 'infra/ci/linux-calendar-check.sh'
+              - 'app/lib/services/calendar/**'
               - 'app/integration_test/**'
               - 'app/pubspec.yaml'
               - 'app/pubspec.lock'
@@ -1184,8 +1188,8 @@ jobs:
       - name: Start without a session bus, then show, click and withdraw notifications
         run: ./infra/ci/linux-notifications-check.sh
 
-      # Last, on the tarball a user downloads (make linux-bundle above), with a
-      # data folder of its own.
+      # On the tarball a user downloads (make linux-bundle above), with a data
+      # folder of its own.
       - name: Install what sending items to the app needs
         run: >-
           sudo apt-get install -y sqlite3 libgtk-3-bin desktop-file-utils
@@ -1198,3 +1202,10 @@ jobs:
           dbus-run-session -- ./infra/ci/linux-with-keyring.sh \
             xvfb-run -a -s "-screen 0 1280x1024x24" \
             ./infra/ci/linux-share-check.sh "$unpacked/jeeves"
+
+      # Only now: the checks above run on a desktop with no calendar store.
+      - name: Install a calendar store
+        run: sudo apt-get install -y evolution-data-server
+
+      - name: Read today's events from the calendar store
+        run: ./infra/ci/linux-calendar-check.sh
