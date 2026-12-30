@@ -3284,7 +3284,7 @@ class SyncClient {
     // precedence the two separate queries had.
     final positions = await _attestedPositions(header.authorMemberId, head: head);
     final stored = await _storedAtAuthorSeq(header.authorMemberId, header.authorSeq);
-    return chainVerdict(
+    final verdict = chainVerdict(
       header: header,
       envelope: envelope,
       head: head,
@@ -3304,6 +3304,25 @@ class SyncClient {
             )
           : null,
     );
+    // A hole bridges the head before the change it was recorded from is
+    // released, so a rival naming the same predecessor passes the chain rules
+    // and would be logged in its place.
+    if (verdict.outcome == ChainOutcome.accept &&
+        await _contestsAcceptedChange(
+          authorMemberId: header.authorMemberId,
+          authorSeq: header.authorSeq,
+          envelope: envelope,
+        )) {
+      return ChainVerdict.refuse(
+        SyncRejection(
+          SyncRejectionReason.authorChainGap,
+          'author_seq ${header.authorSeq} contests the change accepted after '
+          'a missing range',
+        ),
+        IntegrityAlarmKind.authorChainFork,
+      );
+    }
+    return verdict;
   }
 
   /// What an accepted hole pins down around [header]'s position, or null when the
@@ -5656,6 +5675,10 @@ class SyncClient {
   /// decision was about those bytes. The accusation about the *serving* is a
   /// separate matter and still stands — it is not about the refused change, it
   /// is about how the server offered it.
+  ///
+  /// **A gap refusal that contests an accepted change is a fork.** The change
+  /// can have been judged a gap before the change at its position was accepted;
+  /// filed as a gap it would read as a change still waiting to be taken.
   Future<void> _refuse(
     PulledOp pulled,
     SyncRejection rejection,
@@ -5669,7 +5692,18 @@ class SyncClient {
     }
     final escalated = alarmForRejection(rejection.reason);
     if (escalated != null && quarantineRow.resolution == null) {
-      accusations.putIfAbsent(escalated, () => rejection.message);
+      // Asked after [_quarantine] has returned, outside its lock.
+      final contests = rejection.reason == SyncRejectionReason.authorChainGap &&
+          header != null &&
+          await _contestsAcceptedChange(
+            authorMemberId: header.authorMemberId,
+            authorSeq: header.authorSeq,
+            envelope: pulled.envelope,
+          );
+      accusations.putIfAbsent(
+        contests ? IntegrityAlarmKind.authorChainFork : escalated,
+        () => rejection.message,
+      );
     }
     for (final accusation in accusations.entries) {
       await _raiseAlarm(
@@ -6163,8 +6197,8 @@ class SyncClient {
   /// running, so the decision reads the rows and writes the hole under the
   /// quarantine lock — the lock every quarantine insert takes. A rival that
   /// arrives before the hole is written is seen, and no hole is recorded; one
-  /// that arrives after it is a change that came after the decision, and the
-  /// release scan judges it as it judges any other contested position.
+  /// that arrives after it contests the accepted change, so it is refused
+  /// wherever it is judged, filed or about to be merged.
   ///
   /// **The answer covers the gaps that belonged to it.** The rows it bridges
   /// are the ones that were held when the User answered: a change the server
@@ -6430,9 +6464,8 @@ class SyncClient {
   /// hole. Under the quarantine lock, the lock every quarantine insert takes,
   /// the rows read here are the rows there are: a rival a pull quarantined
   /// while this waited for the lock is seen, and no hole is recorded. One that
-  /// arrives after the lock is released is a change that came after the
-  /// decision, and the release scan judges it as it judges any other contested
-  /// position.
+  /// arrives after the lock is released contests the accepted change: it is
+  /// held and accused, and never merged ([_contestsAcceptedChange]).
   ///
   /// The lock is not held across the release scan, which quarantines rows
   /// itself and would wait for this lock for ever.
