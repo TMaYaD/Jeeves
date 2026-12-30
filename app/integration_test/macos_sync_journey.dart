@@ -28,12 +28,9 @@
 /// - `folder-moved`: the folder was moved while the app was closed. The
 ///   indicator is red, choosing it at its new place carries on, and a new device
 ///   is paired and traded with.
-/// - `vault`: on an empty device, pick a folder for the vault through the real
-///   dialog. A title the script changes in the Outcome's page comes back.
-/// - `vault-reopened`: the app was quit. Nothing is picked, and an edit to the
-///   page still comes back.
-/// - `vault-moved`: the folder was moved while the app was closed. Settings
-///   offers to choose it again, and picking its new place carries on.
+///
+/// The vault runs, in `vault_journey.dart`, keep a folder picked through the
+/// real dialog.
 library;
 
 import 'package:flutter/material.dart';
@@ -46,13 +43,7 @@ import 'package:jeeves/services/notification_service.dart';
 import '../test/live_server/app_journey.dart';
 import 'desktop_app.dart';
 import 'sync_journey.dart';
-
-/// The titles `macos-sync-check.sh` writes into the vault's Outcome page, one
-/// for each vault run. The app reads the folder every 30 seconds.
-const String _editedInTheVault = 'Vault edit one';
-const String _editedAfterReopening = 'Vault edit two';
-const String _editedAfterMoving = 'Vault edit three';
-const Duration _vaultRead = Duration(seconds: 90);
+import 'vault_journey.dart';
 
 Future<void> _import(WidgetTester tester) async {
   await tapWhenReady(tester, find.text('Start fresh'));
@@ -197,62 +188,6 @@ Future<void> _folderMoved(WidgetTester tester) async {
   await _exchangeThroughFolder(tester, 'folder-moved');
 }
 
-/// Opens Settings at the vault's row.
-Future<void> _openVaultSettings(WidgetTester tester) async {
-  await openFromDrawer(tester, 'Settings');
-  await scrollSettingsTo(tester, find.byKey(const Key('vault_folder_tile')));
-}
-
-/// Tells the script the folder is in use, and waits on Next for the [title] it
-/// then writes into the page.
-Future<void> _expectEdit(WidgetTester tester, String title) async {
-  await say('SYNC-RUN-READY');
-  await goBack(tester);
-  await openFromDrawer(tester, 'Next');
-  await waitFor(tester, find.text(title), timeout: _vaultRead);
-}
-
-Future<void> _vault(WidgetTester tester) async {
-  await tapWhenReady(tester, find.text('Start fresh'));
-  await addCapture(tester, firstClarifiedCapture);
-  await clarifyToNext(tester, firstClarifiedCapture, firstOutcome);
-
-  await _openVaultSettings(tester);
-  await tapKey(tester, 'vault_folder_tile');
-  // The script now chooses the folder in the macOS dialog.
-  await say('SYNC-RUN-CHOOSE');
-  await waitFor(
-    tester,
-    find.text('Stop syncing through this folder'),
-    timeout: const Duration(minutes: 2),
-  );
-  await _expectEdit(tester, _editedInTheVault);
-}
-
-Future<void> _vaultReopened(WidgetTester tester) async {
-  await waitFor(tester, titleBar('Inbox'));
-  await _openVaultSettings(tester);
-  await waitFor(tester, find.text('Stop syncing through this folder'));
-  expect(find.byKey(const Key('vault_folder_attention_tile')), findsNothing);
-  await _expectEdit(tester, _editedAfterReopening);
-}
-
-Future<void> _vaultMoved(WidgetTester tester) async {
-  await waitFor(tester, titleBar('Inbox'));
-  await _openVaultSettings(tester);
-  final attention = find.byKey(const Key('vault_folder_attention_tile'));
-  await waitFor(tester, attention);
-  await tapWhenReady(tester, attention);
-  // The script now chooses the folder where it has been moved to.
-  await say('SYNC-RUN-CHOOSE');
-  final deadline = DateTime.now().add(const Duration(minutes: 2));
-  while (attention.evaluate().isNotEmpty) {
-    if (DateTime.now().isAfter(deadline)) fail('Never went away: $attention');
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-  await _expectEdit(tester, _editedAfterMoving);
-}
-
 /// Schedules a Daily Planning notification and waits for macOS to deliver it.
 /// The app is not started: this is about what macOS takes from a release build.
 Future<void> _notify(WidgetTester tester) async {
@@ -284,19 +219,21 @@ Future<void> _notify(WidgetTester tester) async {
   await service.cancelReminder(id);
 }
 
-/// The runs that are the Mac's own, each over the started app.
+/// The runs beyond syncing, each over the started app.
 const _macRuns = {
   'import': _import,
   'folder': _folder,
   'folder-reopened': _folderReopened,
   'folder-moved': _folderMoved,
-  'vault': _vault,
-  'vault-reopened': _vaultReopened,
-  'vault-moved': _vaultMoved,
+  ...vaultRuns,
 };
 
 /// Those of them that begin on a device with nothing on it.
-const _macRunsOnANewDevice = {'import', 'folder', 'vault'};
+const _macRunsOnANewDevice = {
+  'import',
+  'folder',
+  ...vaultRunsOnANewDevice,
+};
 
 void main() {
   final run = syncEnvironment['JEEVES_SYNC_RUN'];

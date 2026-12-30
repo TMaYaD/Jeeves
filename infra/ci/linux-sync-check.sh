@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prove that the real Linux app signs in and syncs (#1466).
+# Prove that the real Linux app signs in and syncs (#1466), and keeps a vault
+# folder of pages (#1471).
 #
 #   no-keyring  with nothing serving the Secret Service, the app says sign-in
 #               needs a keyring, asks no server and keeps running. Run it before
@@ -11,6 +12,9 @@
 #   notify      the app is not started: a Daily Planning notification is
 #               scheduled, fired, and shown by a notification server this script
 #               starts. Run it after dunst is installed.
+#   vault       with no account and no server, it keeps a folder picked through
+#               the real folder dialog of the GTK desktop portal: across a
+#               restart, and after the folder is moved.
 #
 # The app is built once from app/integration_test/linux_sync_journey.dart, and
 # each run is one opening of that app, ended by ending its process.
@@ -23,19 +27,22 @@
 #        dbus-run-session -- infra/ci/linux-with-keyring.sh \
 #          xvfb-run -a infra/ci/linux-sync-check.sh sync <app>
 #        dbus-run-session -- xvfb-run -a infra/ci/linux-sync-check.sh notify <app>
+#        dbus-run-session -- infra/ci/linux-with-keyring.sh \
+#          xvfb-run -a infra/ci/linux-sync-check.sh vault <app>
 #   <app>  the release `jeeves` built from the journey, relative to the current
 #          directory
 #
 # `sync` needs the server already started (infra/ci/sync-server.sh start), and
-# flutter and uv on PATH. `notify` needs dunst.
+# flutter and uv on PATH. `notify` needs dunst. `vault` needs openbox, wmctrl,
+# xdotool, xdg-desktop-portal and xdg-desktop-portal-gtk.
 #
 # Exit status: 0 when every check passed, 1 when one failed, 2 when called
 # wrongly or outside CI.
 set -euo pipefail
 
-if [ "$#" -ne 2 ] ||
-  { [ "$1" != "no-keyring" ] && [ "$1" != "sync" ] && [ "$1" != "notify" ]; }; then
-  echo "usage: $0 no-keyring|sync|notify <app>" >&2
+if [ "$#" -ne 2 ] || { [ "$1" != "no-keyring" ] && [ "$1" != "sync" ] &&
+  [ "$1" != "notify" ] && [ "$1" != "vault" ]; }; then
+  echo "usage: $0 no-keyring|sync|notify|vault <app>" >&2
   exit 2
 fi
 if [ "${CI:-}" != "true" ]; then
@@ -65,6 +72,8 @@ launch_count=0
 app_pid=""
 dunst_pid=""
 run_output=""
+# The window manager and the portals the vault check starts.
+helper_pids=()
 
 running() { kill -0 "$1" 2>/dev/null; }
 ended() { ! running "$1"; }
@@ -76,6 +85,10 @@ clean_up() {
   if [ -n "$dunst_pid" ] && running "$dunst_pid"; then
     kill "$dunst_pid" 2>/dev/null || true
   fi
+  local pid
+  for pid in ${helper_pids[@]+"${helper_pids[@]}"}; do
+    kill "$pid" 2>/dev/null || true
+  done
   rm -rf "$work_dir"
 }
 trap clean_up EXIT
@@ -91,6 +104,11 @@ fail() {
     echo "--- dunst.log ---"
     cat "$work_dir/dunst.log"
   fi
+  for output in "$work_dir"/helper-*.log; do
+    [ -f "$output" ] || continue
+    echo "--- ${output##*/} ---"
+    cat "$output"
+  done
   exit 1
 }
 
@@ -261,6 +279,77 @@ expect_signed_out() {
   fi
 }
 
+# Starts the rest of the arguments beside the app, until the script ends.
+start_helper() {
+  "$@" >"${work_dir}/helper-${1##*/}.log" 2>&1 </dev/null &
+  helper_pids+=("$!")
+}
+
+# Whether something on this session bus has the name $1.
+bus_name_owned() {
+  dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+    /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner "string:$1" |
+    grep -q -F 'boolean true'
+}
+
+# A window manager, and the desktop portal that shows the folder dialog. Started
+# from here, so that both portals have the display.
+start_desktop() {
+  local portals="${XDG_CONFIG_HOME:-$HOME/.config}/xdg-desktop-portal"
+  mkdir -p "$portals"
+  printf '[preferred]\ndefault=gtk\n' >"${portals}/portals.conf"
+  start_helper openbox
+  wait_up_to 30 wmctrl -m >/dev/null || fail "No window manager."
+  start_helper /usr/libexec/xdg-desktop-portal-gtk
+  wait_up_to 30 bus_name_owned org.freedesktop.impl.portal.desktop.gtk ||
+    fail "The GTK portal did not start."
+  start_helper /usr/libexec/xdg-desktop-portal
+  wait_up_to 30 bus_name_owned org.freedesktop.portal.Desktop ||
+    fail "The desktop portal did not start."
+}
+
+folder_dialog() { xdotool search --onlyvisible --name '^Choose a folder$'; }
+folder_dialog_is_closed() { ! folder_dialog >/dev/null; }
+
+# Answers the folder dialog, once the run has opened it, with the folder $1.
+choose_folder() {
+  local dialog returns
+  wait_up_to 30 folder_dialog >/dev/null || fail "No folder dialog."
+  dialog="$(folder_dialog | head -1)"
+  xdotool windowactivate --sync "$dialog"
+  sleep 1
+  xdotool key ctrl+l
+  xdotool type --delay 20 "$1"
+  # The first Return may only go into the folder.
+  for returns in 1 2 3; do
+    sleep 1
+    xdotool key Return
+    if wait_up_to 3 folder_dialog_is_closed; then
+      return 0
+    fi
+  done
+  fail "The folder dialog was still open after ${returns} presses of Return."
+}
+
+# Prints the one Outcome page in the vault folder $1 that has the title $2;
+# fails while there is none, or more than one.
+outcome_page() {
+  local pages
+  pages="$(grep -l -x -F "title: $2" "$1"/Outcomes/*.md 2>/dev/null)" || return 1
+  [ "$(printf '%s\n' "$pages" | wc -l)" -eq 1 ] || return 1
+  printf '%s\n' "$pages"
+}
+
+# What another editor does: in the vault folder $1, retitles the Outcome page
+# titled $2 as $3.
+retitle() {
+  local page
+  wait_up_to 60 outcome_page "$1" "$2" >/dev/null ||
+    fail "Not exactly one page titled '$2' in $1/Outcomes: $(ls -R "$1")"
+  page="$(outcome_page "$1" "$2")"
+  sed -i "s/^title: $2\$/title: $3/" "$page"
+}
+
 [ -x "$app" ] || fail "No app at ${app}."
 
 if [ "$mode" = "no-keyring" ]; then
@@ -285,6 +374,46 @@ if [ "$mode" = "notify" ]; then
     fail "No notification reached the notification server within 60 seconds."
   close_app
   echo "OK: the notification server showed the one reminder the app fired"
+  exit 0
+fi
+
+if [ "$mode" = "vault" ]; then
+  # The titles are those of app/integration_test/vault_journey.dart.
+  vault_dir="${work_dir}/notes"
+  moved_dir="${work_dir}/moved"
+  mkdir "$vault_dir"
+  delete_keyring_item
+  start_desktop
+
+  echo "CHECK: the release build writes pages to a picked folder and reads edits"
+  open_run vault
+  await_line "SYNC-RUN-CHOOSE" 600
+  choose_folder "$vault_dir"
+  await_line "SYNC-RUN-READY" 300
+  retitle "$vault_dir" "Car insurance renewed" "Vault edit one"
+  await_line "SYNC-RUN-PASSED vault" 300
+  close_app
+  echo "OK: the Outcome's page appeared, and an edit to it came back"
+
+  echo "CHECK: after a relaunch the folder is still in use, with nothing picked"
+  open_run vault-reopened
+  await_line "SYNC-RUN-READY" 600
+  retitle "$vault_dir" "Vault edit one" "Vault edit two"
+  await_line "SYNC-RUN-PASSED vault-reopened" 300
+  close_app
+  echo "OK: an edit came back after the relaunch"
+
+  echo "CHECK: a moved folder needs attention, and can be picked at its new place"
+  mv "$vault_dir" "$moved_dir"
+  open_run vault-moved
+  await_line "SYNC-RUN-CHOOSE" 600
+  choose_folder "$moved_dir"
+  await_line "SYNC-RUN-READY" 300
+  retitle "$moved_dir" "Vault edit two" "Vault edit three"
+  await_line "SYNC-RUN-PASSED vault-moved" 300
+  close_app
+  [ ! -e "$vault_dir" ] || fail "The app wrote where the folder was: $(ls -R "$vault_dir")"
+  echo "OK: offered to choose again, and carried on in the moved folder"
   exit 0
 fi
 

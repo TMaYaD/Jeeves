@@ -1062,6 +1062,12 @@ jobs:
       - name: Sign in and sync with a second device
         run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh sync "$JOURNEY_APP"
 
+      - name: Install the desktop portal and its folder dialog
+        run: sudo apt-get install -y xdg-desktop-portal xdg-desktop-portal-gtk xdotool
+
+      - name: Keep a vault folder from the app
+        run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh vault app/build/linux/x64/release/bundle/jeeves
+
       # Only now: installed earlier, dunst would answer in the checks above,
       # which show the app with a session bus and no notification server.
       - name: Install a notification server
