@@ -9,20 +9,26 @@
 ///       --dart-define=JEEVES_DISPOSABLE_STORE=true \
 ///       --dart-define=JEEVES_API_URL=http://localhost:8000
 ///
-/// The runs are in `sync_journey.dart`.
+/// The runs are in `sync_journey.dart`, and the vault's in `vault_journey.dart`.
 library;
 
 import 'desktop_app.dart';
 import 'sync_journey.dart';
+import 'vault_journey.dart';
 
 void main() {
   final run = syncEnvironment['JEEVES_SYNC_RUN'];
   testDesktopApp(
     'syncs with other devices: $run',
     (tester) => reported(tester, run, () {
-      final body = syncRuns[run] ?? (throw StateError('No run named "$run"'));
+      final body = syncRuns[run] ??
+          vaultRuns[run] ??
+          (throw StateError('No run named "$run"'));
       return body(tester);
     }),
-    beforeStart: syncRunsOnANewDevice.contains(run) ? emptyTheApp : null,
+    beforeStart: syncRunsOnANewDevice.contains(run) ||
+            vaultRunsOnANewDevice.contains(run)
+        ? emptyTheApp
+        : null,
   );
 }

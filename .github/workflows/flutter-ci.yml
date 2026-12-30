@@ -36,6 +36,7 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-choose-folder.ps1"
       - "infra/ci/windows-hold-file.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
@@ -76,6 +77,7 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-choose-folder.ps1"
       - "infra/ci/windows-hold-file.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
@@ -259,6 +261,7 @@ jobs:
               - 'app/lib/services/sprint_indicator*.dart'
               - 'app/lib/providers/sprint_indicator_host.dart'
               - 'infra/ci/windows-hold-file.ps1'
+              - 'infra/ci/windows-choose-folder.ps1'
               - 'app/lib/sync/vault/**'
               - 'app/lib/providers/vault_sync_provider.dart'
               - 'app/test/sync/vault/**'
@@ -893,7 +896,7 @@ jobs:
         working-directory: app
         run: flutter build windows --release -t integration_test/windows_sync_journey.dart --dart-define=JEEVES_DISPOSABLE_STORE=true --dart-define=JEEVES_API_URL=http://localhost:8000
 
-      - name: Sync from the app
+      - name: Sync and use a vault folder from the app
         run: ./infra/ci/windows-sync-check.sh app/build/windows/x64/runner/Release/jeeves.exe
         shell: bash
 

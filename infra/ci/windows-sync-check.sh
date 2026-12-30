@@ -5,8 +5,12 @@
 # looking on. No session token, Device key or recovery passphrase may be
 # readable in AppData.
 #
+# Then, signed out, it keeps a vault folder picked through the real folder
+# dialog (#1471): taking in an edit while another program holds the page open,
+# across a restart, and after the folder is moved.
+#
 # The app is built once from app/integration_test/windows_sync_journey.dart,
-# whose runs are in sync_journey.dart. Each run is one opening of that app, ended
+# whose runs are in sync_journey.dart and vault_journey.dart. Each run is one opening of that app, ended
 # by asking its window to close. A release build has no console to read, so the
 # app writes its lines to the file named by JEEVES_SYNC_OUTPUT.
 #
@@ -46,6 +50,8 @@ computer_name="$(hostname | tr -d '\r')"
 launch_count=0
 app_pid=""
 run_output=""
+hold_pid=""
+release_file="${work_dir}/release"
 
 running() { kill -0 "$1" 2>/dev/null; }
 ended() { ! running "$1"; }
@@ -54,6 +60,11 @@ clean_up() {
   if [ -n "$app_pid" ] && running "$app_pid"; then
     taskkill //F //T //PID "$(cat "/proc/${app_pid}/winpid")" >/dev/null || true
   fi
+  # The process that holds a page open lets go when this file is there.
+  if [ -n "$hold_pid" ]; then
+    : >"$release_file"
+    wait "$hold_pid" || true
+  fi
   rm -rf "$work_dir"
 }
 trap clean_up EXIT
@@ -61,7 +72,7 @@ trap clean_up EXIT
 fail() {
   echo "::error::$1"
   local output
-  for output in "$work_dir"/run-"${launch_count}".*; do
+  for output in "$work_dir"/run-"${launch_count}".* "$work_dir"/hold.out; do
     if [ -f "$output" ]; then
       echo "--- ${output##*/} ---"
       cat "$output"
@@ -146,6 +157,70 @@ expect_unreadable() {
   esac
 }
 
+# The path as Windows programs take it, with long names.
+windows_path() { cygpath -w -l "$1"; }
+
+# Answers the folder dialog, once the run has opened it, with the folder $1.
+choose_folder() {
+  powershell -NoProfile -ExecutionPolicy Bypass \
+    -File "$(windows_path "${script_dir}/windows-choose-folder.ps1")" \
+    -Folder "$(windows_path "$1")" ||
+    fail "The folder dialog was not answered."
+}
+
+# Prints the one Outcome page in the vault folder $1 that has the title $2;
+# fails while there is none, or more than one.
+outcome_page() {
+  local pages
+  pages="$(grep -l -x -F "title: $2" "$1"/Outcomes/*.md 2>/dev/null)" || return 1
+  [ "$(printf '%s\n' "$pages" | wc -l)" -eq 1 ] || return 1
+  printf '%s\n' "$pages"
+}
+
+await_page() {
+  wait_up_to 60 outcome_page "$1" "$2" >/dev/null ||
+    fail "Not exactly one page titled '$2' in $1/Outcomes: $(ls -R "$1")"
+}
+
+# What another editor does: in the vault folder $1, retitles the Outcome page
+# titled $2 as $3.
+retitle() {
+  local page
+  await_page "$1" "$2"
+  page="$(outcome_page "$1" "$2")"
+  sed -i "s/^title: $2\$/title: $3/" "$page"
+}
+
+holding() { grep -q -F HELD "${work_dir}/hold.out"; }
+
+# What an editor that keeps a page open does: the same retitle, and the page
+# stays held until release_page. Sets held_page.
+retitle_and_hold() {
+  await_page "$1" "$2"
+  held_page="$(outcome_page "$1" "$2")"
+  rm -f "$release_file"
+  powershell -NoProfile -ExecutionPolicy Bypass \
+    -File "$(windows_path "${script_dir}/windows-hold-file.ps1")" \
+    -Path "$(windows_path "$held_page")" \
+    -ReleaseFile "$(cygpath -w "$release_file")" \
+    -From "title: $2" -To "title: $3" >"${work_dir}/hold.out" 2>&1 </dev/null &
+  hold_pid=$!
+  wait_up_to 30 holding || fail "The page was not held open."
+}
+
+release_page() {
+  : >"$release_file"
+  wait "$hold_pid" || fail "The process that held the page failed."
+  hold_pid=""
+}
+
+# Whether the held page no longer has the checksum $1.
+page_rewritten() {
+  local now
+  now="$(cksum <"$held_page")" || return 1
+  [ "$now" != "$1" ]
+}
+
 [ -f "$exe" ] || fail "No app at ${exe}."
 
 echo "CHECK: found an account on the PC"
@@ -196,3 +271,42 @@ open_run join
 await_line "SYNC-RUN-PASSED join" 900
 close_app
 echo "OK: everything came back on joining, and signing out worked"
+
+# The titles are those of app/integration_test/vault_journey.dart.
+vault_dir="${work_dir}/notes"
+moved_dir="${work_dir}/moved"
+mkdir "$vault_dir"
+
+echo "CHECK: the release build writes pages to a picked folder and reads a held page"
+open_run vault
+await_line "SYNC-RUN-CHOOSE" 600
+choose_folder "$vault_dir"
+await_line "SYNC-RUN-READY" 300
+retitle_and_hold "$vault_dir" "Car insurance renewed" "Vault edit one"
+held_sum="$(cksum <"$held_page")"
+await_line "SYNC-RUN-PASSED vault" 300
+release_page
+wait_up_to 90 page_rewritten "$held_sum" ||
+  fail "Jeeves did not write the page after it was released."
+close_app
+echo "OK: the edit came back while the page was held, and the page was written after"
+
+echo "CHECK: after a relaunch the folder is still in use, with nothing picked"
+open_run vault-reopened
+await_line "SYNC-RUN-READY" 600
+retitle "$vault_dir" "Vault edit one" "Vault edit two"
+await_line "SYNC-RUN-PASSED vault-reopened" 300
+close_app
+echo "OK: an edit came back after the relaunch"
+
+echo "CHECK: a moved folder needs attention, and can be picked at its new place"
+mv "$vault_dir" "$moved_dir"
+open_run vault-moved
+await_line "SYNC-RUN-CHOOSE" 600
+choose_folder "$moved_dir"
+await_line "SYNC-RUN-READY" 300
+retitle "$moved_dir" "Vault edit two" "Vault edit three"
+await_line "SYNC-RUN-PASSED vault-moved" 300
+close_app
+[ ! -e "$vault_dir" ] || fail "The app wrote where the folder was: $(ls -R "$vault_dir")"
+echo "OK: offered to choose again, and carried on in the moved folder"
