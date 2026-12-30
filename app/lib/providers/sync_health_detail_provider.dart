@@ -247,6 +247,8 @@ final syncHealthDetailProvider =
       },
       onError: fail,
     ));
+    // Listen to the refused rows before the applied ids: a release removes the
+    // row's id, and the released row must arrive first.
     subscriptions.add(client.watchQuarantined().listen(
       (rows) {
         refusals[workspaceId] = rows;

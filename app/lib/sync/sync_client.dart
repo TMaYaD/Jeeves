@@ -7463,12 +7463,13 @@ SELECT
             : row.workspaceId.equals(workspaceId) & row.releasedAt.isNull())
         ..orderBy([(row) => OrderingTerm(expression: row.id)]);
 
-  /// The refused rows whose change the log has since applied.
+  /// The still-unreleased refused rows whose change the log has since applied.
   ///
   /// A refusal the log has since applied has nothing left to decide — the
   /// change is in, the refusal stamp is gone, and no later rebuild checks a
   /// decision about it (see [resolveRefusedItem]). The row stays: it is the
   /// evidence that the change arrived out of order. What goes is the offer.
+  /// A released row offers no decision whatever the log says, so it is not read.
   ///
   /// The join is on the transport `seq`, which a server that hands the same
   /// `seq` out twice repeats, and the bytes are compared here rather than in
@@ -7482,6 +7483,7 @@ SELECT
       ),
     ])
       ..where(_db.quarantinedOps.workspaceId.equals(workspaceId) &
+          _db.quarantinedOps.releasedAt.isNull() &
           _db.opLog.appliedAt.isNotNull());
     return query.watch().map((rows) {
       final ids = <int>{};
