@@ -268,6 +268,37 @@ void main() {
     expect(alerts.breakAlertHeld, isTrue);
   });
 
+  /// Runs [end] with the cancel held back, and checks that the Sprint's end is
+  /// recorded as when it was asked for, not as when the cancel returned.
+  Future<void> expectEndRecordedAtTheAction(
+      Future<void> Function(SprintTimerNotifier) end) async {
+    await record(startedMinutesAgo: 5);
+    final gate = alerts.cancelGate = Completer<void>();
+    final sprintTimer = timer();
+    // Lets the timer read the record, so there is a Sprint to end.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    final ended = end(sprintTimer);
+    await alerts.cancelEntered.future;
+    final askedAt = DateTime.now().toUtc();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    gate.complete();
+    await ended;
+
+    final sprint = (await db.sprintDao.getAllRecords()).single;
+    expect(sprint.storedEndedAtUtc!.toUtc().isAfter(askedAt), isFalse);
+  }
+
+  test('a Complete records its end before a slow cancel returns', () async {
+    await expectEndRecordedAtTheAction(
+        (sprintTimer) => sprintTimer.completeSprint());
+  });
+
+  test('a Stop records its end before a slow cancel returns', () async {
+    await expectEndRecordedAtTheAction(
+        (sprintTimer) => sprintTimer.stopSprint());
+  });
+
   Future<Todo> outcome(String id) async => (await db.todoDao.getTodo(id))!;
 
   test('the alert is set at the recorded end when the clock moved back',

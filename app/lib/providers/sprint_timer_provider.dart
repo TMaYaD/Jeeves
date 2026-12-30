@@ -473,12 +473,15 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
     try {
       _stopTicker();
       HapticFeedback.mediumImpact();
+      final endedAt = DateTime.now();
       await _cancelSprintNotifications();
       // Remember which Sprint we stop before reloading: a peer's Sprint may be
       // projected in between and must not be the one suppressed.
       final stoppedSprintId = _runningSprintId();
-      await db.sprintDao
-          .endRunningSprint(userId: ref.read(currentUserIdProvider));
+      await db.sprintDao.endRunningSprint(
+        userId: ref.read(currentUserIdProvider),
+        now: endedAt,
+      );
       await _reload();
       // The TimeLog stays open until the caller closes it; until then the
       // Sprint just stopped must not read as a Break.
@@ -615,8 +618,8 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
     try {
       _stopTicker();
       haptic();
-      await _cancelSprintNotifications();
       final endedAt = DateTime.now();
+      await _cancelSprintNotifications();
       await db.sprintDao.endRunningSprint(
         userId: ref.read(currentUserIdProvider),
         now: endedAt,
