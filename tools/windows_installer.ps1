@@ -86,6 +86,11 @@ try {
     & flutter @build
     Assert-Succeeded 'flutter build windows'
 
+    # `jni`, which only the Android app uses, also builds a Windows library on a
+    # PC that has a JDK. It needs Java's jvm.dll, so it stays out of the package.
+    $javaBridge = 'build\windows\x64\runner\Release\dartjni.dll'
+    if (Test-Path $javaBridge) { Remove-Item -Force $javaBridge }
+
     $pack = @('run', 'msix:create', '--build-windows', 'false',
         '--version', $version, '--publisher', $certificate.Subject,
         '--output-path', 'build/windows/installer', '--output-name', $OutputName)
