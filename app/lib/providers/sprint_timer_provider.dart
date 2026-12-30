@@ -564,16 +564,25 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
   // Private helpers
   // ---------------------------------------------------------------------------
 
+  /// Id of the running Sprint the timer shows (latest, no stored end), or null.
+  String? _runningSprintId() {
+    if (_sprints.isEmpty) return null;
+    final latest = _sprints.last;
+    return latest.storedEndedAtUtc == null ? latest.id : null;
+  }
+
   /// Cancels the reminders and records the running Sprint's end. Returns the
   /// id of that Sprint, or null when none runs.
   ///
   /// The Sprint and its end are both settled before the cancel: a peer's newer
   /// Sprint projected in while it runs would otherwise be the one ended, at an
-  /// instant before it started.
+  /// instant before it started. That Sprint is the one the timer shows; the
+  /// record is asked only when the timer shows none, as before its first load.
   Future<String?> _cancelAndEndRunningSprint(GtdDatabase db,
       {required DateTime endedAt}) async {
-    final sprintId = await db.sprintDao
-        .runningSprintId(userId: ref.read(currentUserIdProvider));
+    final sprintId = _runningSprintId() ??
+        await db.sprintDao
+            .runningSprintId(userId: ref.read(currentUserIdProvider));
     await _cancelSprintNotifications();
     if (sprintId != null) await db.sprintDao.endSprint(sprintId, now: endedAt);
     return sprintId;

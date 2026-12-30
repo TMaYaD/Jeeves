@@ -300,6 +300,16 @@ void main() {
         (sprintTimer) => sprintTimer.stopSprint());
   });
 
+  test('a Stop before the timer has read the record still records the end',
+      () async {
+    await record(startedMinutesAgo: 5);
+
+    await timer().stopSprint();
+
+    final sprint = (await db.sprintDao.getAllRecords()).single;
+    expect(sprint.storedEndedAtUtc, isNotNull);
+  });
+
   Future<Todo> outcome(String id) async => (await db.todoDao.getTodo(id))!;
 
   test('the alert is set at the recorded end when the clock moved back',
