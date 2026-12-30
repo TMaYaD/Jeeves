@@ -6,6 +6,8 @@
 // Platform-specific deep OS integration (Siri, Android App Actions) is
 // handled via platform channels in android/ and ios/.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,6 +34,8 @@ import 'linux_notification_client.dart';
 import 'linux_shell.dart';
 import 'platform_features.dart';
 import 'running_app_notification_schedule.dart';
+import 'windows_shell.dart';
+import 'windows_toasts.dart';
 
 // Stable notification IDs.
 const _kFocusSessionPlanningNotificationId = 0;
@@ -111,6 +115,16 @@ class NotificationService {
 
   final _plugin = FlutterLocalNotificationsPlugin();
 
+  /// What Jeeves' Windows toasts are for, which Windows does not report.
+  final _toastPayloads = WindowsToastPayloadRecord();
+
+  /// Whether the Windows plugin started. Every call to it throws otherwise.
+  bool _toastsAvailable = false;
+
+  /// Ends when the latest change to the Windows toasts has; null when none is
+  /// under way. See [_changeToasts].
+  Future<void>? _toastChange;
+
   /// The reminders Jeeves holds itself on Linux, and the desktop it shows them
   /// on. Null until [initialize] has started them, and elsewhere.
   ({
@@ -161,6 +175,10 @@ class NotificationService {
     final tzInfo = await FlutterTimezone.getLocalTimezone();
     _useTimezone(tzInfo.identifier);
 
+    if (windowsToastNotifications) {
+      await instance._startWindowsToasts(onNotificationResponse);
+      return;
+    }
     if (linuxDesktopNotifications) {
       await instance._startLinux(onNotificationResponse);
       return;
@@ -249,7 +267,8 @@ class NotificationService {
   }
 
   /// Makes [identifier] the zone of `tz.local`. Returns false, keeping the
-  /// current zone, for one the database does not know.
+  /// current zone, for one the database does not know: Windows has zones that
+  /// are reported as `Etc/Unknown`.
   static bool _useTimezone(String identifier) {
     try {
       tz.setLocalLocation(tz.getLocation(identifier));
@@ -259,6 +278,78 @@ class NotificationService {
       return false;
     }
   }
+
+  /// Starts the Windows plugin. It has no background callback: a press on a
+  /// closed app starts it and arrives here.
+  ///
+  /// A press that arrives while this is still running is held, and passed on
+  /// when it is done: its handler may set a toast, which must not happen
+  /// part-way through starting.
+  Future<void> _startWindowsToasts(
+    void Function(NotificationResponse)? onNotificationResponse,
+  ) async {
+    _toastsAvailable = false;
+    await _toastPayloads.load();
+
+    final held = <NotificationResponse>[];
+    var starting = true;
+    void receive(NotificationResponse response) {
+      final decoded = decodeWindowsToastResponse(response);
+      if (starting) {
+        held.add(decoded);
+      } else {
+        onNotificationResponse?.call(decoded);
+      }
+    }
+
+    try {
+      _toastsAvailable = await _plugin.initialize(
+            settings:
+                InitializationSettings(windows: windowsToastSettings()),
+            onDidReceiveNotificationResponse: receive,
+          ) ??
+          false;
+      if (_toastsAvailable) {
+        await registerWindowsToasts(kWindowsToastAppUserModelId);
+        await _discardUnrecognisedToasts();
+      } else {
+        debugPrint('Windows notifications did not start');
+      }
+    } catch (error) {
+      // Jeeves works without its reminders; it must not fail to start.
+      debugPrint('Windows notifications failed to start: $error');
+    } finally {
+      starting = false;
+      for (final response in held) {
+        onNotificationResponse?.call(response);
+      }
+    }
+  }
+
+  /// Cancels every toast Jeeves no longer knows the purpose of, so none is left
+  /// that it could never take back, and forgets those Windows no longer holds.
+  /// The app sets the reminders it wants again.
+  ///
+  /// Only at start-up: later, a toast being scheduled at that moment would lose
+  /// its record.
+  Future<void> _discardUnrecognisedToasts() async {
+    final ids = await _heldToastIds();
+    for (final id in ids) {
+      if (_toastPayloads.payloadOf(id) == null) await _plugin.cancel(id: id);
+    }
+    await _toastPayloads.keepOnly(ids);
+  }
+
+  /// The ids of the toasts Windows holds, scheduled or shown.
+  ///
+  /// The plugin queues a removal, reports nothing and swallows its failure.
+  /// This list is answered after it, so a record is forgotten only once its
+  /// toast is no longer here.
+  Future<Set<int>> _heldToastIds() async => {
+        for (final request in await _plugin.pendingNotificationRequests())
+          request.id,
+        for (final shown in await _plugin.getActiveNotifications()) ?shown.id,
+      };
 
   /// Starts Jeeves' own notifications on Linux, without the plugin: it has no
   /// background callback there, so every click arrives at
@@ -297,7 +388,9 @@ class NotificationService {
   }
 
   // ---------------------------------------------------------------------------
-  // The plugin's calls. On Linux Jeeves' own schedule answers them.
+  // The plugin's calls. On Windows they go through the record of payloads,
+  // which the plugin does not report back there; on Linux Jeeves' own schedule
+  // answers them.
   // ---------------------------------------------------------------------------
 
   Future<void> _schedule({
@@ -310,55 +403,109 @@ class NotificationService {
     required AndroidScheduleMode androidScheduleMode,
     String? linuxSoundName,
   }) async {
-    if (!linuxDesktopNotifications) {
-      return _plugin.zonedSchedule(
+    if (linuxDesktopNotifications) {
+      await _linux?.schedule.schedule(HeldNotification(
         id: id,
         title: title,
         body: body,
         payload: payload,
-        scheduledDate: scheduledDate,
-        notificationDetails: details,
-        androidScheduleMode: androidScheduleMode,
-      );
+        fireAt: DateTime.fromMicrosecondsSinceEpoch(
+            scheduledDate.microsecondsSinceEpoch),
+        // The buttons are Android's.
+        buttons: [
+          for (final action
+              in details.android?.actions ?? const <AndroidNotificationAction>[])
+            (actionId: action.id, label: action.title),
+        ],
+        soundName: linuxSoundName,
+      ));
+      return;
     }
-    await _linux?.schedule.schedule(HeldNotification(
-      id: id,
-      title: title,
-      body: body,
-      payload: payload,
-      fireAt: DateTime.fromMicrosecondsSinceEpoch(
-          scheduledDate.microsecondsSinceEpoch),
-      // The buttons are Android's.
-      buttons: [
-        for (final action
-            in details.android?.actions ?? const <AndroidNotificationAction>[])
-          (actionId: action.id, label: action.title),
-      ],
-      soundName: linuxSoundName,
-    ));
+    Future<void> schedule() => _plugin.zonedSchedule(
+          id: id,
+          title: title,
+          body: body,
+          payload: payload,
+          scheduledDate: scheduledDate,
+          notificationDetails: details,
+          androidScheduleMode: androidScheduleMode,
+        );
+    if (!windowsToastNotifications) return schedule();
+    await _changeToasts(() async {
+      final previous = _toastPayloads.payloadOf(id);
+      // Recorded first: a toast is never held without its record.
+      await _toastPayloads.put(id, payload);
+      try {
+        await schedule();
+      } catch (_) {
+        await _toastPayloads.put(id, previous);
+        rethrow;
+      }
+    });
+  }
+
+  /// Runs [change], a change to a Windows toast and its record, after those
+  /// asked for before it have finished. One that overlapped another could leave
+  /// a toast without its record, or with an older one.
+  Future<void> _changeToasts(Future<void> Function() change) async {
+    final before = _toastChange;
+    final done = Completer<void>();
+    _toastChange = done.future;
+    try {
+      if (before != null) await before;
+      await change();
+    } finally {
+      done.complete();
+      if (identical(_toastChange, done.future)) _toastChange = null;
+    }
   }
 
   Future<void> _cancel(int id) async {
-    if (!linuxDesktopNotifications) return _plugin.cancel(id: id);
-    await _linux?.schedule.cancel(id);
+    if (linuxDesktopNotifications) {
+      await _linux?.schedule.cancel(id);
+      return;
+    }
+    if (!windowsToastNotifications) return _plugin.cancel(id: id);
+    if (!_toastsAvailable) return;
+    await _changeToasts(() async {
+      await _plugin.cancel(id: id);
+      if (!(await _heldToastIds()).contains(id)) {
+        await _toastPayloads.remove(id);
+      }
+    });
   }
 
   Future<List<PendingNotificationRequest>> _pendingRequests() async {
-    if (!linuxDesktopNotifications) {
-      return _plugin.pendingNotificationRequests();
+    if (linuxDesktopNotifications) {
+      return [
+        for (final held
+            in _linux?.schedule.pending ?? const <HeldNotification>[])
+          PendingNotificationRequest(
+              held.id, held.title, held.body, held.payload),
+      ];
     }
+    if (!windowsToastNotifications) return _plugin.pendingNotificationRequests();
+    if (!_toastsAvailable) return const [];
     return [
-      for (final held in _linux?.schedule.pending ?? const <HeldNotification>[])
+      for (final request in await _plugin.pendingNotificationRequests())
         PendingNotificationRequest(
-            held.id, held.title, held.body, held.payload),
+            request.id, null, null, _toastPayloads.payloadOf(request.id)),
     ];
   }
 
   Future<List<ActiveNotification>> _activeNotifications() async {
-    if (!linuxDesktopNotifications) return _plugin.getActiveNotifications();
+    if (linuxDesktopNotifications) {
+      return [
+        for (final held in _linux?.schedule.shown ?? const <HeldNotification>[])
+          ActiveNotification(id: held.id, payload: held.payload),
+      ];
+    }
+    if (!windowsToastNotifications) return _plugin.getActiveNotifications();
+    if (!_toastsAvailable) return const [];
     return [
-      for (final held in _linux?.schedule.shown ?? const <HeldNotification>[])
-        ActiveNotification(id: held.id, payload: held.payload),
+      for (final shown in await _plugin.getActiveNotifications())
+        if (shown.id case final id?)
+          ActiveNotification(id: id, payload: _toastPayloads.payloadOf(id)),
     ];
   }
 
@@ -367,6 +514,9 @@ class NotificationService {
   /// after the user changes the setting in system settings.
   Future<bool> areNotificationsAllowed() async {
     if (!localNotificationsSupported) return false;
+    if (windowsToastNotifications) {
+      return windowsNotificationsAllowed(kWindowsToastAppUserModelId);
+    }
     // Linux has no common way to ask, so Jeeves never says they are off.
     if (linuxDesktopNotifications) return true;
     final android = _plugin.resolvePlatformSpecificImplementation<
@@ -414,10 +564,11 @@ class NotificationService {
     return androidGranted || iosGranted || macOSGranted;
   }
 
-  /// Opens this app's page of the system's notification settings, which is
-  /// where a Mac user takes back a refusal. Returns false where there is no
+  /// Opens the system's notification settings, which is where a Mac or Windows
+  /// user turns Jeeves' notifications back on. Returns false where there is no
   /// such page to open.
   Future<bool> openNotificationSettings() async {
+    if (windowsToastNotifications) return openWindowsNotificationSettings();
     final macOS = _plugin.resolvePlatformSpecificImplementation<
         MacOSFlutterLocalNotificationsPlugin>();
     return await macOS?.openAppNotificationSettings() ?? false;
@@ -429,8 +580,9 @@ class NotificationService {
       _linux?.schedule.pending ?? const [];
 
   /// Brings the app forward after a notification opened a screen in it. Only
-  /// Linux needs telling.
+  /// Windows and Linux need telling; elsewhere the system does it.
   Future<void> bringAppToFront() async {
+    if (windowsToastNotifications) return bringWindowsAppForward();
     if (!linuxDesktopNotifications) return;
     final token = _linuxActivationToken;
     _linuxActivationToken = null;
@@ -624,6 +776,11 @@ class NotificationService {
         ),
         iOS: darwin,
         macOS: darwin,
+        windows: button == null
+            ? null
+            : WindowsNotificationDetails(actions: [
+                _windowsButton(button.actionId, button.label, payload),
+              ]),
       ),
       // Exact when the OS already permits it, so a notification lands at the
       // Habit's clock time; otherwise Android may deliver it late.
@@ -699,7 +856,7 @@ class NotificationService {
       body: cfg.body,
       payload: payload,
       scheduledDate: ritualAlarmScheduledDate(fireAt),
-      details: _ritualNotificationDetails(cfg),
+      details: _ritualNotificationDetails(cfg, payload),
       // Exact when the OS already permits it, so a reminder lands at its
       // configured minute; otherwise Android may deliver it late.
       androidScheduleMode: ritualAndroidScheduleMode(canExact: canExact),
@@ -740,8 +897,16 @@ class NotificationService {
   Future<void> cancelReminder(int id) => _cancel(id);
 
   Future<void> cancelAll() async {
-    if (!linuxDesktopNotifications) return _plugin.cancelAll();
-    await _linux?.schedule.cancelAll();
+    if (linuxDesktopNotifications) {
+      await _linux?.schedule.cancelAll();
+      return;
+    }
+    if (!windowsToastNotifications) return _plugin.cancelAll();
+    if (!_toastsAvailable) return;
+    await _changeToasts(() async {
+      await _plugin.cancelAll();
+      await _toastPayloads.keepOnly(await _heldToastIds());
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -886,18 +1051,33 @@ class NotificationService {
   // Cold-start launch detection
   // ---------------------------------------------------------------------------
 
-  /// Null on Linux: a notification never starts Jeeves there.
-  Future<NotificationAppLaunchDetails?> getLaunchDetails() async =>
-      linuxDesktopNotifications
-          ? null
-          : await _plugin.getNotificationAppLaunchDetails();
+  /// Null on Windows and Linux. On Windows the press that started the app also
+  /// arrives through the callback [initialize] registers, and answering it here
+  /// too would do what it asks twice. On Linux a notification never starts
+  /// Jeeves.
+  Future<NotificationAppLaunchDetails?> getLaunchDetails() async {
+    if (windowsToastNotifications || linuxDesktopNotifications) return null;
+    return _plugin.getNotificationAppLaunchDetails();
+  }
 
   // ---------------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------------
 
+  /// A button of a Windows toast. Windows reports nothing but the button's own
+  /// text, so it carries what the toast is for.
+  static WindowsAction _windowsButton(
+    String actionId,
+    String label,
+    String payload,
+  ) =>
+      WindowsAction(
+        content: label,
+        arguments: windowsToastButtonArguments(actionId, payload),
+      );
+
   NotificationDetails _ritualNotificationDetails(
-      _RitualNotificationConfig cfg) {
+      _RitualNotificationConfig cfg, String payload) {
     final darwin =
         DarwinNotificationDetails(categoryIdentifier: cfg.iOSCategoryId);
     return NotificationDetails(
@@ -916,6 +1096,13 @@ class NotificationService {
       ),
       iOS: darwin,
       macOS: darwin,
+      // Windows may drop a toast over about 5 KB without a word, so only the
+      // buttons whose handler reads the payload carry it.
+      windows: WindowsNotificationDetails(actions: [
+        _windowsButton(cfg.openAction, cfg.openLabel, ''),
+        _windowsButton(cfg.snoozeAction, 'Snooze', payload),
+        _windowsButton(cfg.skipAction, cfg.skipLabel, payload),
+      ]),
     );
   }
 }

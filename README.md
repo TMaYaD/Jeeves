@@ -105,8 +105,8 @@ between them. Only one copy of Jeeves runs at a time.
 The first build needs the internet. Jeeves then works offline, without an
 account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. To sync, create an
 account or sign in with email and password; an account made with a Solana wallet
-cannot sign in on Windows. Reminders, and import and export, are not supported on
-Windows yet.
+cannot sign in on Windows. Reminders appear as Windows notifications. Import and
+export are not supported on Windows yet.
 
 ## Running on Linux
 
