@@ -9,7 +9,7 @@ import 'dart:io';
 
 import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart'
-    show VoidCallback, debugPrint, listEquals;
+    show VoidCallback, debugPrint, listEquals, visibleForTesting;
 
 import 'linux_shell.dart';
 import 'sprint_indicator.dart';
@@ -27,10 +27,17 @@ final _menuPath = DBusObjectPath('/Menu');
 const _answerTimeLimit = Duration(seconds: 5);
 
 class LinuxSprintIndicatorSurface implements SprintIndicatorSurface {
-  /// [busAddress] is the bus to use; without one it is the session bus.
-  LinuxSprintIndicatorSurface({String? busAddress}) : _address = busAddress;
+  /// [busAddress] is the bus to use; without one it is the session bus. A test
+  /// passes [connect] to make a call on the connection fail.
+  LinuxSprintIndicatorSurface({
+    String? busAddress,
+    @visibleForTesting DBusClient Function()? connect,
+  }) : _connect = connect ??
+            (() => busAddress == null
+                ? DBusClient.session()
+                : DBusClient(DBusAddress(busAddress)));
 
-  final String? _address;
+  final DBusClient Function() _connect;
   VoidCallback _onOpen = () {};
   VoidCallback _onStop = () {};
 
@@ -89,10 +96,7 @@ class LinuxSprintIndicatorSurface implements SprintIndicatorSurface {
       String summary, List<SprintIndicatorIcon> icons) async {
     DBusClient? client;
     try {
-      final address = _address;
-      client = address == null
-          ? DBusClient.session()
-          : DBusClient(DBusAddress(address));
+      client = _connect();
       await client.ping().timeout(_answerTimeLimit);
     } catch (error) {
       if (!_saidNoBus) debugPrint('No tray icon without a session bus: $error');
@@ -116,18 +120,28 @@ class LinuxSprintIndicatorSurface implements SprintIndicatorSurface {
       onOpen: () => _onOpen(),
       onStop: () => _onStop(),
     );
+    try {
+      // A client stops its own listening as it closes, and asks the bus to stop
+      // on the connection it is closing: that fails, unhandled. A second
+      // listener to each leaves it nothing to ask. None of these is cancelled,
+      // for the same reason; closing the client ends them.
+      client.nameAcquired.listen((_) {});
+      client.nameLost.listen((_) {});
+      client.nameOwnerChanged.listen((_) {});
+      await client.requestName(name).timeout(_answerTimeLimit);
+      await client.registerObject(item);
+      await client.registerObject(menu);
+    } catch (error) {
+      debugPrint('Tray icon not put up: $error');
+      // The next change starts over, on a new connection.
+      try {
+        await client.close();
+      } catch (_) {}
+      return;
+    }
     _client = client;
     _item = item;
     _menu = menu;
-    await client.requestName(name);
-    await client.registerObject(item);
-    await client.registerObject(menu);
-    // A client stops its own listening as it closes, and asks the bus to stop
-    // on the connection it is closing: that fails, unhandled. A second
-    // listener to each leaves it nothing to ask. None of these is cancelled,
-    // for the same reason; closing the client ends them.
-    client.nameAcquired.listen((_) {});
-    client.nameLost.listen((_) {});
     // A desktop restarted, or a tray extension switched on, has forgotten or
     // never heard of the icon.
     client.nameOwnerChanged.listen((change) {
@@ -194,11 +208,11 @@ class _Item extends DBusObject {
   Future<void> change(
       String summary, List<SprintIndicatorIcon> icons) async {
     final pixmaps = _argb(icons);
-    final iconChanged = pixmaps.length != _pixmaps.length ||
-        [
-          for (var i = 0; i < pixmaps.length; i++)
-            listEquals(pixmaps[i].bytes, _pixmaps[i].bytes),
-        ].contains(false);
+    var iconChanged = pixmaps.length != _pixmaps.length;
+    for (var i = 0; !iconChanged && i < pixmaps.length; i++) {
+      iconChanged = pixmaps[i].size != _pixmaps[i].size ||
+          !listEquals(pixmaps[i].bytes, _pixmaps[i].bytes);
+    }
     final summaryChanged = summary != _summary;
     _pixmaps = pixmaps;
     _summary = summary;

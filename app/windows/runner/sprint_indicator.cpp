@@ -234,11 +234,13 @@ std::optional<LRESULT> SprintIndicator::HandleMessage(
     }
     return 0;
   }
-  if (message == taskbar_created_) {
+  // A failed registration leaves 0, which is `WM_NULL`.
+  if (taskbar_created_ != 0 && message == taskbar_created_) {
     // The tray is new and empty.
     in_tray_ = false;
     UpdateTray();
-  } else if (message == taskbar_button_created_ && icon_ != nullptr) {
+  } else if (taskbar_button_created_ != 0 &&
+             message == taskbar_button_created_ && icon_ != nullptr) {
     UpdateBadge();
   }
   return std::nullopt;

@@ -68,13 +68,18 @@ Future<SprintIndicatorIcon> drawSprintIndicatorIcon(
   text.dispose();
 
   final picture = recorder.endRecording();
-  final image = await picture.toImage(sizePixels, sizePixels);
-  picture.dispose();
-  final bytes =
-      await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
-  image.dispose();
-  return SprintIndicatorIcon(
-    sizePixels: sizePixels,
-    rgba: bytes!.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-  );
+  ui.Image? image;
+  try {
+    image = await picture.toImage(sizePixels, sizePixels);
+    final bytes =
+        await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+    return SprintIndicatorIcon(
+      sizePixels: sizePixels,
+      rgba:
+          bytes!.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+    );
+  } finally {
+    picture.dispose();
+    image?.dispose();
+  }
 }
