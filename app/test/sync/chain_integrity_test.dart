@@ -1040,6 +1040,136 @@ void main() {
       expect(alarms[IntegrityAlarmKind.stalePrefixServed.code]!.occurrenceCount, 1);
       expect(await small.a.cursor(), cursorBefore);
     });
+
+    /// Syncs one authored op, then serves [crafted] in its place below the
+    /// cursor, as the only op of the pull.
+    Future<({SimWorkspace small, AuthorFixture author, int cursorBefore})>
+        serveBelowCursor(
+      Future<Uint8List> Function(SimWorkspace small, AuthorFixture author)
+          crafted,
+    ) async {
+      final small = await SimWorkspace.create(pullPageLimit: 1);
+      addTearDown(small.close);
+      final author = await AuthorFixture.create(
+        seed: Uint8List.fromList(List<int>.generate(32, (index) => index + 29)),
+      );
+      final session = await small.enrolFixture(author);
+      await small.a.sync();
+      final appended = await session.postOps(
+        small.workspaceId,
+        [await _op(small, author, 'one')],
+      );
+      await small.a.sync();
+      final cursorBefore = await small.a.cursor();
+      final seq = appended.single.seq;
+
+      small.server.rollbackToSeq(seq - 1);
+      small.server.injectUnchecked(
+        small.workspaceId,
+        await crafted(small, author),
+      );
+      small.server.ignoreSinceParameter = true;
+      small.server.serveOrder = [seq];
+
+      await small.a.sync();
+
+      return (small: small, author: author, cursorBefore: cursorBefore);
+    }
+
+    /// The refusal is filed under [reason], and neither the row nor any alarm
+    /// names an author.
+    Future<void> expectRefusedWithoutAuthor(
+      SimWorkspace small,
+      int cursorBefore, {
+      required SyncRejectionReason reason,
+      required Set<IntegrityAlarmKind> alarmKinds,
+    }) async {
+      final row = (await small.a.client.quarantined()).single;
+      expect(row.reason, reason.code);
+      expect(row.authorMemberId, isNull);
+      expect(row.authorSeq, isNull);
+      final alarms = await small.a.client.integrityAlarms();
+      expect(
+        {for (final alarm in alarms) alarm.kind},
+        {for (final kind in alarmKinds) kind.code},
+      );
+      expect([for (final alarm in alarms) alarm.authorMemberId],
+          everyElement(isNull));
+      expect(await small.a.cursor(), cursorBefore);
+    }
+
+    test('names no author for bytes from a member it does not know', () async {
+      final served = await serveBelowCursor((small, _) async {
+        final stranger = await AuthorFixture.create(
+          seed: Uint8List.fromList(
+              List<int>.generate(32, (index) => index + 31)),
+        );
+        stranger.nextAuthorSeq = 9;
+        return _op(small, stranger, 'unknown');
+      });
+
+      await expectRefusedWithoutAuthor(
+        served.small,
+        served.cursorBefore,
+        reason: SyncRejectionReason.staleReplayedOp,
+        alarmKinds: {IntegrityAlarmKind.stalePrefixServed},
+      );
+    });
+
+    test('names no author when the signature does not verify', () async {
+      final served = await serveBelowCursor((small, author) async {
+        author.nextAuthorSeq = 9;
+        final altered = Uint8List.fromList(await _op(small, author, 'altered'));
+        altered[headerLengthBytes + 8] ^= 0x01;
+        return altered;
+      });
+
+      await expectRefusedWithoutAuthor(
+        served.small,
+        served.cursorBefore,
+        reason: SyncRejectionReason.badSignature,
+        alarmKinds: {
+          IntegrityAlarmKind.stalePrefixServed,
+          IntegrityAlarmKind.signatureInvalid,
+        },
+      );
+    });
+
+    test('names no author for bytes of another Workspace', () async {
+      final served = await serveBelowCursor((small, author) {
+        author.nextAuthorSeq = 9;
+        return author.nextEnvelope(
+          derivableWorkspaceIds(small.userId)
+              .singleWhere((id) => id != small.workspaceId),
+        );
+      });
+
+      await expectRefusedWithoutAuthor(
+        served.small,
+        served.cursorBefore,
+        reason: SyncRejectionReason.workspaceMismatch,
+        alarmKinds: {IntegrityAlarmKind.stalePrefixServed},
+      );
+    });
+
+    test('names the author once the signature verifies', () async {
+      final served = await serveBelowCursor((small, author) {
+        author.nextAuthorSeq = 9;
+        return _op(small, author, 'ahead');
+      });
+
+      final row = (await served.small.a.client.quarantined()).single;
+      expect(row.reason, SyncRejectionReason.authorChainGap.code);
+      expect(row.authorMemberId, served.author.memberId);
+      final alarms = await served.small.a.client.integrityAlarms();
+      expect({for (final alarm in alarms) alarm.kind}, {
+        IntegrityAlarmKind.stalePrefixServed.code,
+        IntegrityAlarmKind.authorChainGap.code,
+      });
+      expect([for (final alarm in alarms) alarm.authorMemberId],
+          everyElement(served.author.memberId));
+      expect(await served.small.a.cursor(), served.cursorBefore);
+    });
   });
 
   // --- The log is evidence: appends never overwrite ---------------------------

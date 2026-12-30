@@ -2690,6 +2690,9 @@ class SyncClient {
   /// to say: the op we already hold at that seq is nothing further, and anything
   /// else is a second claim on a slot this device has spent — refused rather
   /// than written over, because the log is evidence and evidence is not edited.
+  ///
+  /// Those bytes name an author, and are put to the chain rules, only when they
+  /// are of this Workspace and that author's registered key verifies them.
   Future<void> _refuseStaleServe(PulledOp pulled, int since) async {
     OpHeader? header;
     try {
@@ -2712,22 +2715,45 @@ class SyncClient {
       return;
     }
 
+    final authorKeyKnown = header != null &&
+        directory.hasSigningKeyFor(header.authorMemberId, header.authorKeyId);
     var rejection = SyncRejection(
       SyncRejectionReason.staleReplayedOp,
       'seq ${pulled.seq} is at or below the since $since it was served for, and '
-      'is not what this device holds there',
+      'is not what this device holds there'
+      '${header == null || authorKeyKnown ? '' : '; its signature was not '
+          'checked, because this device does not know the author\'s key'}',
     );
-    if (header != null) {
+    OpHeader? verifiedHeader;
+    if (header != null && header.workspaceId != workspaceId) {
+      // Asked before the signature: both of the User's Workspaces share the
+      // member keys, so the other one's bytes would verify here.
+      rejection = SyncRejection(
+        SyncRejectionReason.workspaceMismatch,
+        'envelope names workspace ${header.workspaceId}, pulled from $workspaceId',
+      );
+    } else if (header != null && authorKeyKnown) {
+      try {
+        await verifyEnvelope(
+          pulled.envelope,
+          directory.publicKeyFor(header.authorMemberId, header.authorKeyId),
+        );
+        verifiedHeader = header;
+      } on SyncRejection catch (failure) {
+        rejection = failure;
+      }
+    }
+    if (verifiedHeader != null) {
       // The chain rules still have their own say: a *different* op claiming a
       // position this author's chain already holds is a rewrite, and filing it
       // under the transport-level code alone would lose that accusation.
-      final verdict = await _chainVerdictFor(header, pulled.envelope);
+      final verdict = await _chainVerdictFor(verifiedHeader, pulled.envelope);
       if (verdict.isRefusal) rejection = verdict.rejection!;
     }
     await _refuse(
       pulled,
       rejection,
-      header,
+      verifiedHeader,
       servingAccusation: (
         kind: IntegrityAlarmKind.stalePrefixServed,
         detail: servedDetail,
