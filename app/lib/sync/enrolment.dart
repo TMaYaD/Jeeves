@@ -554,20 +554,21 @@ class EnrolmentService {
       // once there is history to protect — rather than trading readable history
       // for a key nobody asked for at that point.
       //
-      // **The emptiness is as of this device's last pull.** The check and the
-      // wrap upload are two requests, so a content op another device posts
-      // between the pull this check reads and the upload that follows it is not
-      // seen here — and the server accepts a wrap set for an epoch that already
-      // holds content. Closing that window takes a server-side refusal
-      // (#1221); the same window has always been open between a first
-      // founding's claim of a Workspace and its keying, and this change does
-      // not widen what a client can do about it.
+      // This reads the log as of this device's last pull. Content another
+      // device posts after it is the server's to refuse, below.
       return;
     }
-    await ceremony.publish(await ceremony.prepare(
-      epoch: 0,
-      masterWrapKey: masterWrapKey,
-    ));
+    try {
+      await ceremony.publish(await ceremony.prepare(
+        epoch: 0,
+        masterWrapKey: masterWrapKey,
+      ));
+    } on SyncTransportException catch (refusal) {
+      // Content landed after this device's last pull. The founding finishes
+      // unencrypted, as it does when the pull saw that content; a retry would
+      // be refused again, and the next sync brings it.
+      if (refusal.code != epochZeroHoldsContentCode) rethrow;
+    }
   }
 
   /// The two Workspaces every enrolment covers, in the order it covers them.

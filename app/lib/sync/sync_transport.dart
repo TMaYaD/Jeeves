@@ -171,6 +171,14 @@ const String rotateNotMaterialisedCode = 'rotate_not_materialised';
 /// digest the log committed to.
 const String keyWrapDigestMismatchCode = 'keywrap_digest_mismatch';
 
+/// The structured `detail.code` an epoch-0 wraps PUT gets when the Workspace
+/// already holds content there: keying it would make that content unreadable.
+const String epochZeroHoldsContentCode = 'epoch_zero_holds_content';
+
+/// The structured `detail.code` a `POST /w/{w}/ops` gets for new content in the
+/// clear once epoch 0 is keyed. See `SyncClient.flushOutbox`.
+const String plaintextAtEncryptedEpochCode = 'plaintext_at_encrypted_epoch';
+
 /// The loser of a rotation race: a `rotate` whose signed `from_epoch` is not where
 /// the Workspace actually stands.
 ///

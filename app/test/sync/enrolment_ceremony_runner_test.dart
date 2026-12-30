@@ -108,6 +108,13 @@ class _FaultyUserTransport implements UserTransport {
   /// held a key — the window a resumed enrolment has to survive.
   String? failKeyWrapsForWorkspaceId;
 
+  /// One-shot: run just before the next key-wrap upload reaches the server, so
+  /// a test can put something between the founder's last pull and its upload.
+  Future<void> Function()? beforeKeyWraps;
+
+  /// Every Workspace a key-wrap upload was attempted for, in order.
+  final List<String> keyWrapUploads = [];
+
   /// One-shot: serve a forged op at a position this device has already passed.
   ///
   /// The stale-serve path refuses an op the server serves at or below the
@@ -187,6 +194,10 @@ class _FaultyKeyWrapTransport implements SyncTransport {
     required Uint8List escrowWrap,
     Uint8List? keyWrapDigest,
   }) async {
+    _faults.keyWrapUploads.add(workspaceId);
+    final before = _faults.beforeKeyWraps;
+    _faults.beforeKeyWraps = null;
+    await before?.call();
     if (workspaceId == _faults.failKeyWrapsForWorkspaceId) {
       // One-shot, so the resume can publish where the first attempt could not.
       _faults.failKeyWrapsForWorkspaceId = null;
@@ -1204,6 +1215,73 @@ void main() {
           device.stack.identity.memberId,
           reason: '$workspaceId\'s genesis is authored by this device');
     }
+  });
+
+  test('a founding whose first key is refused for content that landed after its '
+      'last pull finishes unencrypted', () async {
+    final first = await phone();
+    final passphrase = await first.runner.generatePassphrase();
+    final defaultId = defaultWorkspaceId(_userId);
+    final second = await phone();
+    first.faults.beforeKeyWraps = () async {
+      // B joins the default Workspace and stops before the preferences one.
+      second.link.failNextPullForWorkspaceId =
+          userPreferencesWorkspaceId(_userId);
+      await expectLater(
+        second.runner.resume(passphrase),
+        throwsA(isA<SyncTransportException>()),
+      );
+      await second.stack.defaultClient.capture(
+        collection: 'todo',
+        entityId: _contentEntityId,
+        fields: {'title': 'written while the founder was keying'},
+      );
+      await second.stack.defaultClient.sync();
+    };
+
+    await first.stack.enrolment.enrolFirstDevice(
+      passphrase: passphrase,
+      encryptFromGenesis: true,
+    );
+
+    expect((await first.runner.status()).state, EnrolmentState.enrolled);
+    expect(contentOps().single.header!.suite, suitePlaintextV1);
+    expect(server.keyedEpochs(defaultId), isEmpty);
+    expect(await epochHeld(first, defaultId), isNull);
+    expect(server.keyedEpochs(userPreferencesWorkspaceId(_userId)), [0]);
+    expect(first.faults.keyWrapUploads.where((id) => id == defaultId),
+        hasLength(1),
+        reason: 'the refused mint is not retried');
+
+    await first.stack.defaultClient.sync();
+    expect(await canonicalReducedState(first.database),
+        contains(_contentEntityId));
+
+    final third = await phone();
+    await third.runner.resume(passphrase);
+    await third.stack.defaultClient.sync();
+    expect(await canonicalReducedState(third.database),
+        contains(_contentEntityId));
+  });
+
+  test('any other refusal of the key-wrap upload still fails the enrolment',
+      () async {
+    final first = await phone();
+    first.faults.beforeKeyWraps = () async => throw const SyncTransportException(
+          409,
+          'another refusal',
+          code: 'keywrap_already_written',
+        );
+
+    await expectLater(
+      first.stack.enrolment.enrolFirstDevice(
+        passphrase: await first.runner.generatePassphrase(),
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+    expect((await first.runner.status()).state,
+        isNot(EnrolmentState.enrolled));
   });
 
   test('a resumed founding does not key a Workspace that already holds content '

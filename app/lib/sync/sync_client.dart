@@ -4515,11 +4515,9 @@ class SyncClient {
   /// Only the gap reason counts. The other chain reasons are permanent
   /// refusals rather than waiting history.
   ///
-  /// **The answer is as of this device's last pull.** It cannot see a content op
-  /// another device posts between that pull and the wrap upload the mint
-  /// publishes; the server accepts a wrap set for an epoch that already holds
-  /// content, so closing that window takes a server-side refusal (#1221) and not
-  /// a second look here.
+  /// **The answer is as of this device's last pull.** Content another device
+  /// posts after it is refused by the server, which will not key epoch 0 over
+  /// content it holds.
   ///
   /// A full header scan, and accepted as such: neither the op log nor the
   /// quarantine carries an index over the decoded epoch, and this runs once, in

@@ -1512,6 +1512,62 @@ void main() {
       expect(contentOps(server), hasLength(1));
     });
 
+    Future<List<KeyWrapRecord>> keyEpochZero() =>
+        putWraps([author], epoch: 0, includeDigest: true);
+
+    for (final opClass in [opClassContent, opClassCompaction]) {
+      test('keying epoch zero over content is refused (op_class $opClass)', () async {
+        await session.postOps(workspaceId, [
+          await author.nextEnvelope(workspaceId, opClass: opClass),
+        ]);
+        await expectLater(keyEpochZero(), throwsStatus(409, epochZeroHoldsContentCode));
+        expect(server.keyedEpochs(workspaceId), isEmpty);
+        expect(await session.fetchMyKeyWraps(workspaceId), isEmpty);
+      });
+
+      test('plaintext content after keying epoch zero is refused (op_class $opClass)',
+          () async {
+        await keyEpochZero();
+        final sealed = await author.nextEnvelope(workspaceId, suite: suiteAeadV1);
+        final inTheClear = await author.nextEnvelope(workspaceId, opClass: opClass);
+        await expectLater(
+          session.postOps(workspaceId, [sealed, inTheClear]),
+          throwsStatus(409, plaintextAtEncryptedEpochCode),
+        );
+        // The batch is refused whole, and the sealed op lands on its own.
+        final accepted = await session.postOps(workspaceId, [sealed]);
+        expect([for (final result in accepted) result.duplicate], [false]);
+      });
+    }
+
+    test('keying epoch zero over control ops alone succeeds', () async {
+      await keyEpochZero();
+      expect(server.keyedEpochs(workspaceId), [0]);
+    });
+
+    test('replaying the epoch zero wrap set over content succeeds', () async {
+      await keyEpochZero();
+      await session.postOps(workspaceId, [
+        await author.nextEnvelope(workspaceId, suite: suiteAeadV1),
+      ]);
+      expect(await keyEpochZero(), hasLength(1));
+    });
+
+    test('replaying a stored plaintext op under a keyed epoch zero is a duplicate',
+        () async {
+      final envelope = await author.nextEnvelope(workspaceId);
+      await session.postOps(workspaceId, [envelope]);
+      server.seedKeyedEpochZero(workspaceId);
+      final replayed = await session.postOps(workspaceId, [envelope]);
+      expect([for (final result in replayed) result.duplicate], [true]);
+    });
+
+    test('plaintext at epoch zero after a turn on is accepted', () async {
+      await rotate([author]);
+      await session.postOps(workspaceId, [await author.nextEnvelope(workspaceId)]);
+      expect(contentOps(server), hasLength(1));
+    });
+
     test('the escrow wrap width is what the codec says', () async {
       expect(epochKeyEscrowWrapBytes, wrapNonceBytes + workspaceKeyBytes + aeadTagBytes);
       expect(
