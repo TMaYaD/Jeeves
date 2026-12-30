@@ -4513,9 +4513,8 @@ class SyncClient {
   /// epoch, and the reducer refuses it as `plaintext_at_encrypted_epoch`.
   ///
   /// The quarantine does not on its own say that a row was signed by its
-  /// author. It holds rows however they were refused: the receive path
-  /// verifies a signature before it files a row, but the stale-serve path files
-  /// the bytes a server served without verifying them. So a held row counts
+  /// author. It holds rows however they were refused, including rows stored by
+  /// earlier versions that may not have been verified. So a held row counts
   /// only when the author's own registered key verifies its signature — a row
   /// whose author this device has never chained, or whose signature does not
   /// check out, says nothing about what the Workspace holds and must not
@@ -4552,10 +4551,9 @@ class SyncClient {
               row.reason.equals(SyncRejectionReason.authorChainGap.code)))
         .get();
     for (final row in held) {
-      // A held row is not on its own a fact about the author's signature: the
-      // stale-serve path files the bytes a server served without verifying
-      // them. Only a row whose signature verifies says the Workspace holds
-      // content.
+      // A held row is not on its own a fact about the author's signature: a
+      // row stored by an earlier version may not have been verified. Only a
+      // row whose signature verifies says the Workspace holds content.
       if (!await _signedByItsAuthor(row.envelope)) continue;
       if (_isPlaintextContentAt(row.envelope, epoch)) return true;
     }
@@ -4597,9 +4595,8 @@ class SyncClient {
   /// own registered key.
   ///
   /// The quarantine holds rows this device refused, and it holds them however
-  /// they were refused: the receive path verifies a signature before it files a
-  /// row, but the stale-serve path files the bytes a server served without
-  /// verifying them. A row whose author this device has never chained, or
+  /// they were refused, including rows stored by earlier versions that may not
+  /// have been verified. A row whose author this device has never chained, or
   /// whose signature does not check out, is not a fact about what the
   /// Workspace holds — so it must not decide whether a Workspace is keyed.
   Future<bool> _signedByItsAuthor(Uint8List envelope) async {

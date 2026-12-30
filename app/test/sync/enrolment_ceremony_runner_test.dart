@@ -1537,6 +1537,46 @@ void main() {
     await expectEnrolledAndClean(device);
   });
 
+  test(
+      'a resumed founding keys a Workspace that holds an unverified row from '
+      'an earlier version', () async {
+    final device = await phone();
+    final passphrase = await device.runner.generatePassphrase();
+    final workspaceId = defaultWorkspaceId(_userId);
+
+    // The founding stops after the default Workspace was claimed and before it
+    // held a key.
+    device.faults.failKeyWrapsForWorkspaceId = workspaceId;
+
+    await expectLater(
+      device.stack.enrolment.enrolFirstDevice(
+        passphrase: passphrase,
+        encryptFromGenesis: true,
+      ),
+      throwsA(isA<SyncTransportException>()),
+    );
+
+    // A store written by an earlier version can hold this row: content in the
+    // clear at epoch 0, filed as a gap, that no author signed.
+    await device.database.into(device.database.quarantinedOps).insert(
+          QuarantinedOpsCompanion.insert(
+            workspaceId: workspaceId,
+            reason: SyncRejectionReason.authorChainGap.code,
+            detail: 'stored by an earlier version',
+            envelope: _forgedPlaintextEnvelope(workspaceId),
+            detectedAt: DateTime.utc(2026, 8, 2),
+          ),
+        );
+
+    await device.runner.resume(passphrase);
+
+    for (final id in derivableWorkspaceIds(_userId)) {
+      expect(await epochHeld(device, id), 0,
+          reason: '$id was keyed at epoch 0 by the resumed ceremony');
+      expect(server.keyedEpochs(id), [0], reason: '$id holds an epoch-0 wrap set');
+    }
+  });
+
   test('a resumed founding does not key a Workspace whose content is only in '
       'its own queue', () async {
     final first = await phone();
