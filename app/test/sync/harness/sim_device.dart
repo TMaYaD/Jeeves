@@ -523,6 +523,7 @@ class SimDevice {
     int pullPageLimit = defaultPullPageLimit,
     bool fileBacked = false,
     QueryInterceptor? syncStoreInterceptor,
+    WorkspaceKeyStore? keyStoreForEpochKeys,
   }) async {
     if (passphrase != null && chosenPassphrase != null) {
       throw ArgumentError(
@@ -577,7 +578,7 @@ class SimDevice {
     );
     // One store per device — N devices means N stores that cannot see each other,
     // which is what makes "this device could not read that epoch" a real claim.
-    final workspaceKeys = InMemoryWorkspaceKeyStore();
+    final workspaceKeys = keyStoreForEpochKeys ?? InMemoryWorkspaceKeyStore();
     final pendingRotations = InMemoryPendingRotationStore();
     final client = SyncClient(
       workspaceId: defaultWorkspaceId(userId),
