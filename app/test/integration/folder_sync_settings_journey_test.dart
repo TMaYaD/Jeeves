@@ -1,14 +1,16 @@
 /// Turning folder sync on from the screen, pairing, and turning it off — through
 /// the real controller, plugin, stores and a real temporary folder. The only
-/// stand-in is the system folder picker, which is a dialog and cannot run headless.
+/// stand-in is the system folder picker, which is a dialog and cannot run headless,
+/// and, for the Mac, the native half of its access to the picked folder.
 @TestOn('!browser')
 library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/auth/session_gate.dart';
@@ -16,6 +18,7 @@ import 'package:jeeves/providers/folder_sync_provider.dart';
 import 'package:jeeves/screens/folder_sync/folder_sync_screen.dart';
 import 'package:jeeves/sync/device_key_store.dart';
 import 'package:jeeves/sync/folder/folder_platform.dart';
+import 'package:jeeves/sync/folder/folder_platform_io.dart' show MacFolderPlatform;
 import 'package:jeeves/sync/folder/op_log_folder_plugin.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
 import 'package:jeeves/sync/folder/segment_folder_io.dart';
@@ -38,6 +41,48 @@ class _TestPlatform implements FolderPlatform {
 
   @override
   SegmentFolder open(String location) => DirectorySegmentFolder(Directory(location));
+}
+
+/// The Mac's folder dialog: [answer] is the chosen folder, or null to cancel.
+class _MacPicker extends FilePickerPlatform {
+  Directory? answer;
+  int opened = 0;
+
+  @override
+  Future<Uri?> pickDirectory({
+    String? dialogTitle,
+    String? initialDirectory,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    opened++;
+    return answer?.uri;
+  }
+}
+
+/// Stands in for the folder dialog and for `FolderAccess.swift`.
+_MacPicker _useMacFolderDialog() {
+  final systemPicker = FilePickerPlatform.instance;
+  final picker = _MacPicker();
+  FilePickerPlatform.instance = picker;
+  const channel = MethodChannel('jeeves/mac_folder');
+  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (call) async {
+    if (call.method != 'createBookmark') return null;
+    final path = (call.arguments as Map<Object?, Object?>)['path']! as String;
+    return {
+      // The folder's own path, without the URI's trailing slash.
+      'path': path.substring(0, path.length - 1),
+      'bookmark': Uint8List.fromList([1]),
+    };
+  });
+  addTearDown(() {
+    FilePickerPlatform.instance = systemPicker;
+    messenger.setMockMethodCallHandler(channel, null);
+  });
+  return picker;
 }
 
 /// A folder on a storage provider that does not report file sizes.
@@ -77,6 +122,19 @@ Future<void> _eventually(WidgetTester tester, Finder finder) async {
     if (finder.evaluate().isNotEmpty) return;
   }
   fail('never found $finder');
+}
+
+/// Runs [work] to its end. It may wait on the fake clock and on real files, so
+/// both have to move.
+Future<void> _complete(WidgetTester tester, Future<void> work) async {
+  var done = false;
+  final finished = work.whenComplete(() => done = true);
+  for (var attempt = 0; attempt < 200 && !done; attempt++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    await tester.pump();
+  }
+  if (!done) fail('never finished');
+  await finished;
 }
 
 void main() {
@@ -153,6 +211,49 @@ void main() {
         isEligible: () async => true,
         nowMs: () => deviceA.wall.nowMs,
       );
+    });
+
+    testWidgets('on the Mac: choosing a folder starts sync, and it carries on after a restart',
+        (tester) async {
+      final picker = _useMacFolderDialog()..answer = directory;
+      const platform = MacFolderPlatform();
+      final keyStore = InMemoryDeviceKeyStore();
+      FolderSyncController build() => FolderSyncController(
+            host: hostA,
+            database: deviceA.sync,
+            keyStore: keyStore,
+            openFolder: platform.open,
+            isEligible: () async => true,
+            nowMs: () => deviceA.wall.nowMs,
+          );
+      final first = build();
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          folderPlatformProvider.overrideWithValue(platform),
+          folderSyncControllerProvider.overrideWith((ref) async => first),
+        ],
+        child: const MaterialApp(home: FolderSyncScreen()),
+      ));
+      await _eventually(tester, find.byKey(const Key('folder_sync_choose')));
+      await tester.tap(find.byKey(const Key('folder_sync_choose')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('folder_sync_accept_unencrypted')));
+      await _eventually(tester, find.byKey(const Key('folder_sync_fingerprint')));
+
+      expect(
+          tester.widget<Text>(find.byKey(const Key('folder_sync_location'))).data, directory.path);
+      expect(find.textContaining('mac-folder:'), findsNothing);
+      expect(find.textContaining('bookmark'), findsNothing);
+      expect(first.runState, FolderSyncRunState.running);
+
+      // Quit and open again: the same stores, a new controller, nothing chosen.
+      await _complete(tester, hostA.detach(opLogFolderPluginId));
+      final second = build();
+      await _complete(tester, second.resume());
+      expect(second.runState, FolderSyncRunState.running);
+      expect(picker.opened, 1);
+      // Nothing may stay attached on the test's fake clock.
+      await _complete(tester, second.turnOff());
     });
 
     testWidgets('a folder that cannot be read still offers turning folder sync off',

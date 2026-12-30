@@ -21,3 +21,10 @@ SegmentFolder openSegmentFolder(String reference) {
   }
   return openLocalSegmentFolder(reference);
 }
+
+/// [location] as a person reads it: the path of a folder picked on the Mac,
+/// without the bookmark kept with it.
+String folderLocationForDisplay(String location) =>
+    location.startsWith(macFolderScheme)
+    ? decodeMacFolderReference(location).path
+    : location;

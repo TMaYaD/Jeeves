@@ -17,6 +17,7 @@ import '../../providers/folder_sync_provider.dart';
 import '../../sync/chain_verifier.dart' show IntegrityAlarmKind;
 import '../../sync/folder/folder_refusal.dart';
 import '../../sync/folder/folder_setup.dart';
+import '../../sync/folder/segment_folder_factory.dart' show folderLocationForDisplay;
 import '../../sync/folder/segment_folder.dart' show FolderSizeUnknown;
 import '../../sync/folder_sync_controller.dart';
 import '../sync_health/sync_health_copy.dart' show sentenceForAlarmCode;
@@ -254,7 +255,8 @@ class _FolderSyncScreenState extends ConsumerState<FolderSyncScreen> {
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Folder'),
-          subtitle: Text(summary.folderLocation, key: const Key('folder_sync_location')),
+          subtitle: Text(folderLocationForDisplay(summary.folderLocation),
+              key: const Key('folder_sync_location')),
         ),
         ListTile(
           contentPadding: EdgeInsets.zero,
