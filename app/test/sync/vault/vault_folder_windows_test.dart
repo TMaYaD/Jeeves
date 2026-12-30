@@ -113,6 +113,12 @@ void main() {
 
     File page() => File('${vault.path}\\${path.replaceAll('/', '\\')}');
 
+    // The health report arrives on a later turn than the pass that made it.
+    Future<void> rescan() async {
+      await plugin.rescan();
+      await pumpEventQueue();
+    }
+
     Future<String> title() async => (await device.domain.customSelect(
           'SELECT title FROM todos WHERE id = ?',
           variables: [Variable<String>(_outcomeId)],
@@ -129,14 +135,14 @@ void main() {
       holder = await _Holder.open(page().path,
           scratch: root, from: 'title: Plan', to: 'title: From an editor');
 
-      await plugin.rescan();
+      await rescan();
       expect(await title(), 'From an editor');
 
       final held = page().readAsStringSync();
       await device.domain.todoDao
           .updateFields(_outcomeId, title: 'Renamed here');
       await deliver();
-      await plugin.rescan();
+      await rescan();
       expect(page().readAsStringSync(), held, reason: 'the write was refused');
       expect(temporaries(), isEmpty);
       expect(health.last.owedWriteBackCount, 1);
@@ -146,7 +152,7 @@ void main() {
 
       await holder!.release();
       holder = null;
-      await plugin.rescan();
+      await rescan();
 
       expect(page().readAsStringSync(), contains('title: Renamed here'));
       expect(health.last.owedWriteBackCount, 0);
@@ -160,13 +166,13 @@ void main() {
           from: 'title: Plan',
           to: 'title: From an editor');
 
-      await plugin.rescan();
+      await rescan();
       expect(health.last.unreadablePageCount, 1);
       expect(await title(), 'Plan');
 
       await holder!.release();
       holder = null;
-      await plugin.rescan();
+      await rescan();
 
       expect(await title(), 'From an editor');
       expect(health.last.unreadablePageCount, 0);
@@ -176,16 +182,19 @@ void main() {
         () async {
       final name = path.substring(path.lastIndexOf('/') + 1);
       final stem = await recordedStem();
-      page().renameSync('${vault.path}\\Outcomes\\${name.toUpperCase()}');
+      // The extension stays: only a `.md` file is listed as a page.
+      final renamed =
+          '${name.substring(0, name.length - '.md'.length).toUpperCase()}.md';
+      page().renameSync('${vault.path}\\Outcomes\\$renamed');
 
-      await plugin.rescan();
-      await plugin.rescan();
+      await rescan();
+      await rescan();
 
       expect(await folder.listMarkdownFiles('Outcomes'), hasLength(1));
       await device.domain.todoDao
           .updateFields(_outcomeId, title: 'Renamed here');
       await deliver();
-      await plugin.rescan();
+      await rescan();
 
       final pages = await folder.listMarkdownFiles('Outcomes');
       expect(pages.single.toLowerCase(), path.toLowerCase());
