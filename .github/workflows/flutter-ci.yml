@@ -36,6 +36,7 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-choose-file.ps1"
       - "infra/ci/windows-choose-folder.ps1"
       - "infra/ci/windows-hold-file.ps1"
       - "infra/ci/windows-install-check.ps1"
@@ -79,6 +80,7 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-choose-file.ps1"
       - "infra/ci/windows-choose-folder.ps1"
       - "infra/ci/windows-hold-file.ps1"
       - "infra/ci/windows-install-check.ps1"
@@ -256,6 +258,7 @@ jobs:
               - 'app/lib/services/platform_helper_io.dart'
               - 'app/lib/auth/sws/wallet_signer.dart'
               - 'infra/ci/windows-app-check.ps1'
+              - 'infra/ci/windows-choose-file.ps1'
               - 'infra/ci/windows-install-check.ps1'
               - 'tools/windows_installer.ps1'
               - 'infra/ci/windows-single-copy-check.sh'
@@ -815,7 +818,7 @@ jobs:
     if: needs.android-build-changes.outputs.windows == 'true'
     # Visual Studio 2022, the one the README names.
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -881,31 +884,6 @@ jobs:
         working-directory: app
         run: flutter test integration_test/windows_credentials_test.dart -d windows --dart-define=JEEVES_DISPOSABLE_STORE=true
 
-      # The real backend, over Postgres on the runner, and two devices without a
-      # screen that sync through it.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          working-directory: backend
-          enable-cache: true
-      - name: Start the server
-        run: ./infra/ci/sync-server.sh start
-        shell: bash
-
-      - name: Sync between two devices
-        working-directory: app
-        run: flutter test --tags live-server --run-skipped test/live_server/
-
-      # The real app against that server: it founds an account, works offline,
-      # joins again and signs out. A release build, and the server has to be
-      # named or it would use the live one.
-      - name: Build the app that syncs
-        working-directory: app
-        run: flutter build windows --release -t integration_test/windows_sync_journey.dart --dart-define=JEEVES_DISPOSABLE_STORE=true --dart-define=JEEVES_API_URL=http://localhost:8000
-
-      - name: Sync and use a vault folder from the app
-        run: ./infra/ci/windows-sync-check.sh app/build/windows/x64/runner/Release/jeeves.exe
-        shell: bash
-
       # Real toasts: scheduled, shown and removed, and the Windows setting read.
       - name: Show and remove real toasts
         working-directory: app
@@ -945,7 +923,7 @@ jobs:
     needs: android-build-changes
     if: needs.android-build-changes.outputs.windows == 'true'
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -973,6 +951,49 @@ jobs:
       - name: Install, open and uninstall it
         run: ./infra/ci/windows-install-check.ps1 app/build/windows/installer
         shell: powershell
+
+      # The real backend, over Postgres on the runner, and two devices without a
+      # screen that sync through it.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          working-directory: backend
+          enable-cache: true
+      - name: Start the server
+        run: ./infra/ci/sync-server.sh start
+        shell: bash
+
+      - name: Sync between two devices
+        working-directory: app
+        run: flutter test --tags live-server --run-skipped test/live_server/
+
+      # The installed app against that server: it founds an account, works
+      # offline, joins again, signs out, keeps a vault folder across a quit and a
+      # move, notifies and imports. A test build in a package made the same way,
+      # and the server has to be named or it would use the live one.
+      - name: Package the app that syncs
+        run: >-
+          ./tools/windows_installer.ps1
+          -Target integration_test/windows_sync_journey.dart
+          -OutputName JeevesSyncCheck
+          -ExecutionAlias jeeves-sync-check
+          -DartDefines JEEVES_DISPOSABLE_STORE=true,JEEVES_API_URL=http://localhost:8000
+        shell: powershell
+
+      - name: Install it
+        run: |
+          $out = 'app/build/windows/installer'
+          Import-Certificate -FilePath "$out/JeevesSyncCheck.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Add-AppxPackage -Path "$out/JeevesSyncCheck.msix"
+          $family = (Get-AppxPackage -Name loonyb.in.jeeves).PackageFamilyName
+          Add-Content -Path $env:GITHUB_ENV -Value "JEEVES_PACKAGE_DATA=$env:LOCALAPPDATA\Packages\$family" -Encoding Ascii
+        shell: powershell
+
+      - name: Sync and use a vault folder from the app
+        run: >-
+          ./infra/ci/windows-sync-check.sh
+          "$LOCALAPPDATA/Microsoft/WindowsApps/jeeves-sync-check.exe"
+          "$JEEVES_PACKAGE_DATA"
+        shell: bash
 
   # The only place the Linux app is built and run: nobody here has a Linux
   # machine to do it on. It takes no secrets and publishes nothing.
