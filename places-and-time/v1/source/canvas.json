@@ -1,0 +1,1492 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-29T20:01:21Z"
+ },
+ "title": "Jeeves: Places and time",
+ "launch": {
+  "view": "canvas",
+  "page": "phone"
+ },
+ "pages": [
+  {
+   "id": "phone",
+   "name": "Phone"
+  },
+  {
+   "id": "wide",
+   "name": "Wide"
+  },
+  {
+   "id": "devices",
+   "name": "Device differences"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 360,
+   "h": 1120,
+   "title": "Places: map and list",
+   "page": "phone"
+  },
+  "Places-MapFull.dc.html": {
+   "x": 440,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Full-screen map, one Place selected",
+   "page": "phone"
+  },
+  "Places-Close.dc.html": {
+   "x": 880,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Many Places close together: the stack opens as a list",
+   "page": "phone"
+  },
+  "Places-Choose.dc.html": {
+   "x": 1320,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Choosing stops: numbered in the order chosen",
+   "page": "phone"
+  },
+  "Places-Navigate.dc.html": {
+   "x": 1760,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Navigate: up to 10 stops",
+   "page": "phone"
+  },
+  "Places-Navigate14.dc.html": {
+   "x": 2200,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Navigate: 14 stops become two routes",
+   "page": "phone"
+  },
+  "Places-NoApp.dc.html": {
+   "x": 2640,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Navigate: an app that is not installed",
+   "page": "phone"
+  },
+  "Places-Arrived.dc.html": {
+   "x": 3080,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Opened from an arrival notification, at Home",
+   "page": "phone"
+  },
+  "Places-Offline.dc.html": {
+   "x": 3520,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Offline: the list stands on its own",
+   "page": "phone"
+  },
+  "Places-Loading.dc.html": {
+   "x": 3960,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Map loading: pins and list first",
+   "page": "phone"
+  },
+  "Places-Unknown.dc.html": {
+   "x": 4400,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Location unknown: no dot, nothing Elsewhere",
+   "page": "phone"
+  },
+  "Places-Empty.dc.html": {
+   "x": 4840,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Nothing at any Place",
+   "page": "phone"
+  },
+  "Places-Bulk.dc.html": {
+   "x": 5280,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Long press: bulk edit only, Navigate has moved out",
+   "page": "phone"
+  },
+  "Editor-New.dc.html": {
+   "x": 0,
+   "y": 1580,
+   "w": 360,
+   "h": 780,
+   "title": "1. New Place opens where you are, with the point already set",
+   "page": "phone"
+  },
+  "Editor-Search.dc.html": {
+   "x": 440,
+   "y": 1580,
+   "w": 360,
+   "h": 780,
+   "title": "Searching: an address, or coordinates in the same field",
+   "page": "phone"
+  },
+  "Editor-Point.dc.html": {
+   "x": 880,
+   "y": 1580,
+   "w": 360,
+   "h": 780,
+   "title": "Somewhere else: move the map under the pin. The locate icon brings it back",
+   "page": "phone"
+  },
+  "Editor-Name.dc.html": {
+   "x": 1320,
+   "y": 1580,
+   "w": 360,
+   "h": 780,
+   "title": "2. A name, and Save. The rest can wait",
+   "page": "phone"
+  },
+  "Editor-FirstAsk.dc.html": {
+   "x": 1760,
+   "y": 1580,
+   "w": 360,
+   "h": 780,
+   "title": "The first map picker: the reason, then the phone asks",
+   "page": "phone"
+  },
+  "Editor-NoPoint.dc.html": {
+   "x": 2200,
+   "y": 1580,
+   "w": 360,
+   "h": 780,
+   "title": "After “Not now”: the whole world, with no point",
+   "page": "phone"
+  },
+  "Editor-NoPointTokyo.dc.html": {
+   "x": 2640,
+   "y": 1580,
+   "w": 360,
+   "h": 780,
+   "title": "The same on a phone set to Tokyo time: the world is turned",
+   "page": "phone"
+  },
+  "Editor-AddressBad.dc.html": {
+   "x": 3080,
+   "y": 1580,
+   "w": 360,
+   "h": 780,
+   "title": "An address that is not found: the map stays where it was",
+   "page": "phone"
+  },
+  "Editor-LocBad.dc.html": {
+   "x": 3520,
+   "y": 1580,
+   "w": 360,
+   "h": 780,
+   "title": "Where I am: the phone could not say",
+   "page": "phone"
+  },
+  "Editor-NoMap.dc.html": {
+   "x": 3960,
+   "y": 1580,
+   "w": 360,
+   "h": 780,
+   "title": "Offline: a message takes the place of the map",
+   "page": "phone"
+  },
+  "Editor-Edit.dc.html": {
+   "x": 4400,
+   "y": 1580,
+   "w": 360,
+   "h": 860,
+   "title": "Editing a Place",
+   "page": "phone"
+  },
+  "Editor-HoursWindow.dc.html": {
+   "x": 4840,
+   "y": 1580,
+   "w": 360,
+   "h": 860,
+   "title": "Hours from a time window",
+   "page": "phone"
+  },
+  "Editor-HoursZone.dc.html": {
+   "x": 5280,
+   "y": 1580,
+   "w": 360,
+   "h": 860,
+   "title": "Own hours at a Place in another time zone",
+   "page": "phone"
+  },
+  "Editor-Delete.dc.html": {
+   "x": 5720,
+   "y": 1580,
+   "w": 360,
+   "h": 860,
+   "title": "Deleting a Place that is in use",
+   "page": "phone"
+  },
+  "Pin-Drop.dc.html": {
+   "x": 6160,
+   "y": 1580,
+   "w": 360,
+   "h": 780,
+   "title": "Drop a pin: the same screen, name optional",
+   "page": "phone"
+  },
+  "Arrival-Ask.dc.html": {
+   "x": 0,
+   "y": 2900,
+   "w": 360,
+   "h": 860,
+   "title": "Turning it on: Jeeves explains first",
+   "page": "phone"
+  },
+  "Arrival-Refused.dc.html": {
+   "x": 440,
+   "y": 2900,
+   "w": 360,
+   "h": 960,
+   "title": "Permission refused",
+   "page": "phone"
+  },
+  "Arrival-Approx.dc.html": {
+   "x": 880,
+   "y": 2900,
+   "w": 360,
+   "h": 960,
+   "title": "Only an approximate location is allowed",
+   "page": "phone"
+  },
+  "Arrival-Notification.dc.html": {
+   "x": 1320,
+   "y": 2900,
+   "w": 360,
+   "h": 780,
+   "title": "The arrival notification",
+   "page": "phone"
+  },
+  "Filter-Sidebar.dc.html": {
+   "x": 0,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "Filter sidebar with Place and Time window",
+   "page": "phone"
+  },
+  "Filter-SidebarOn.dc.html": {
+   "x": 440,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "Filter sidebar, both set: the tick now adds to the Place",
+   "page": "phone"
+  },
+  "Filter-SidebarNoPlace.dc.html": {
+   "x": 880,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "Ticked with no Place chosen: only Outcomes without a Place",
+   "page": "phone"
+  },
+  "Filter-PlaceHere.dc.html": {
+   "x": 1320,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "Place filter: opens on where I am, and follows you",
+   "page": "phone"
+  },
+  "Filter-PlaceMap.dc.html": {
+   "x": 1760,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "Move the map: a point between three Places, and 2 km",
+   "page": "phone"
+  },
+  "Filter-PlaceList.dc.html": {
+   "x": 2200,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "Tapping the field: where I am, and your named Places",
+   "page": "phone"
+  },
+  "Filter-PlaceNoMap.dc.html": {
+   "x": 2640,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "Place filter, offline: the same screen without the map",
+   "page": "phone"
+  },
+  "Filter-NextPlace.dc.html": {
+   "x": 3080,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "Next, filtered by Place: hidden Outcomes return with a reason",
+   "page": "phone"
+  },
+  "Filter-NextNoPlace.dc.html": {
+   "x": 3520,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "Next, only without a Place",
+   "page": "phone"
+  },
+  "Filter-NextOrNoPlace.dc.html": {
+   "x": 3960,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "Next, near a Place or without one: a single chip",
+   "page": "phone"
+  },
+  "Filter-PlacesNoPlace.dc.html": {
+   "x": 4400,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "The Places page, when only “Without a Place” is ticked",
+   "page": "phone"
+  },
+  "Filter-WhereUnknown.dc.html": {
+   "x": 4840,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "“Where I am”, when that is not known",
+   "page": "phone"
+  },
+  "Filter-PlaceNothing.dc.html": {
+   "x": 5280,
+   "y": 4320,
+   "w": 360,
+   "h": 780,
+   "title": "Place filter, nothing matches",
+   "page": "phone"
+  },
+  "Filter-TimeDay.dc.html": {
+   "x": 0,
+   "y": 5560,
+   "w": 360,
+   "h": 780,
+   "title": "Time filter: a day and hours",
+   "page": "phone"
+  },
+  "Filter-TimeWindow.dc.html": {
+   "x": 440,
+   "y": 5560,
+   "w": 360,
+   "h": 780,
+   "title": "Time filter: from a named window",
+   "page": "phone"
+  },
+  "Filter-NextTime.dc.html": {
+   "x": 880,
+   "y": 5560,
+   "w": 360,
+   "h": 780,
+   "title": "Next, filtered by time",
+   "page": "phone"
+  },
+  "Filter-NextNoTime.dc.html": {
+   "x": 1320,
+   "y": 5560,
+   "w": 360,
+   "h": 780,
+   "title": "Next, only without a time",
+   "page": "phone"
+  },
+  "Filter-Both.dc.html": {
+   "x": 1760,
+   "y": 5560,
+   "w": 360,
+   "h": 860,
+   "title": "Both filters on, on the Places page",
+   "page": "phone"
+  },
+  "Filter-TimeNothing.dc.html": {
+   "x": 2200,
+   "y": 5560,
+   "w": 360,
+   "h": 780,
+   "title": "Both on, nothing matches",
+   "page": "phone"
+  },
+  "Outcome-Unset.dc.html": {
+   "x": 0,
+   "y": 6880,
+   "w": 360,
+   "h": 780,
+   "title": "Outcome detail: nothing set. Every line keeps its place",
+   "page": "phone"
+  },
+  "Outcome-Set.dc.html": {
+   "x": 440,
+   "y": 6880,
+   "w": 360,
+   "h": 780,
+   "title": "Outcome detail: the Place gives the hours. The dashed line ties them to it",
+   "page": "phone"
+  },
+  "Outcome-Own.dc.html": {
+   "x": 880,
+   "y": 6880,
+   "w": 360,
+   "h": 780,
+   "title": "Outcome detail: a time of its own. No dashed line",
+   "page": "phone"
+  },
+  "Outcome-DueEarly.dc.html": {
+   "x": 1320,
+   "y": 6880,
+   "w": 360,
+   "h": 780,
+   "title": "Outcome detail: due before its time opens",
+   "page": "phone"
+  },
+  "Outcome-Zone.dc.html": {
+   "x": 1760,
+   "y": 6880,
+   "w": 360,
+   "h": 780,
+   "title": "Outcome detail: hours in another time zone, with yours beneath",
+   "page": "phone"
+  },
+  "Outcome-Lines.dc.html": {
+   "x": 2200,
+   "y": 6880,
+   "w": 360,
+   "h": 1970,
+   "title": "Place, time and due date: every variation, in the same lines",
+   "page": "phone"
+  },
+  "Outcome-Peek.dc.html": {
+   "x": 2640,
+   "y": 6880,
+   "w": 360,
+   "h": 780,
+   "title": "The sheet in Daily Planning: a pin and one-time hours",
+   "page": "phone"
+  },
+  "Outcome-PlacePicker.dc.html": {
+   "x": 3080,
+   "y": 6880,
+   "w": 360,
+   "h": 780,
+   "title": "Place picker",
+   "page": "phone"
+  },
+  "Outcome-TimeWindow.dc.html": {
+   "x": 3520,
+   "y": 6880,
+   "w": 360,
+   "h": 780,
+   "title": "Time context sheet: the Place’s hours are the first choice",
+   "page": "phone"
+  },
+  "Outcome-ZoneSheet.dc.html": {
+   "x": 3960,
+   "y": 6880,
+   "w": 360,
+   "h": 780,
+   "title": "Time context sheet: the Place’s hours in both times",
+   "page": "phone"
+  },
+  "Outcome-TimeOnce.dc.html": {
+   "x": 4400,
+   "y": 6880,
+   "w": 360,
+   "h": 820,
+   "title": "Time context sheet: one-time, in your own time unless you say otherwise",
+   "page": "phone"
+  },
+  "Outcome-ZonePick.dc.html": {
+   "x": 4840,
+   "y": 6880,
+   "w": 360,
+   "h": 820,
+   "title": "Time zone: your time first, then the clocks of your Places",
+   "page": "phone"
+  },
+  "Outcome-ZoneFind.dc.html": {
+   "x": 5280,
+   "y": 6880,
+   "w": 360,
+   "h": 820,
+   "title": "Searching by city or country. This works offline",
+   "page": "phone"
+  },
+  "Outcome-ZoneNone.dc.html": {
+   "x": 5720,
+   "y": 6880,
+   "w": 360,
+   "h": 820,
+   "title": "Time zone, nothing found",
+   "page": "phone"
+  },
+  "Outcome-ZoneOnce.dc.html": {
+   "x": 6160,
+   "y": 6880,
+   "w": 360,
+   "h": 820,
+   "title": "One-time, on New York’s clock, with yours beneath",
+   "page": "phone"
+  },
+  "Outcome-ZoneOwn.dc.html": {
+   "x": 6600,
+   "y": 6880,
+   "w": 360,
+   "h": 780,
+   "title": "Outcome detail: its own time, in another time zone",
+   "page": "phone"
+  },
+  "Outcome-Waiting.dc.html": {
+   "x": 7040,
+   "y": 6880,
+   "w": 360,
+   "h": 780,
+   "title": "Waiting For: the date replaces a window",
+   "page": "phone"
+  },
+  "Outcome-WaitingBulk.dc.html": {
+   "x": 7480,
+   "y": 6880,
+   "w": 360,
+   "h": 780,
+   "title": "Waiting For, several Outcomes",
+   "page": "phone"
+  },
+  "Window-Same.dc.html": {
+   "x": 0,
+   "y": 9310,
+   "w": 360,
+   "h": 780,
+   "title": "Time window: same hours on chosen days",
+   "page": "phone"
+  },
+  "Window-ByDay.dc.html": {
+   "x": 440,
+   "y": 9310,
+   "w": 360,
+   "h": 780,
+   "title": "Store hours: day by day",
+   "page": "phone"
+  },
+  "Window-Night.dc.html": {
+   "x": 880,
+   "y": 9310,
+   "w": 360,
+   "h": 780,
+   "title": "A window past midnight",
+   "page": "phone"
+  },
+  "Window-Delete.dc.html": {
+   "x": 1320,
+   "y": 9310,
+   "w": 360,
+   "h": 780,
+   "title": "Deleting a window that is in use",
+   "page": "phone"
+  },
+  "Settings-Manage.dc.html": {
+   "x": 0,
+   "y": 10550,
+   "w": 360,
+   "h": 440,
+   "title": "Settings: Manage",
+   "page": "phone"
+  },
+  "Settings-Places.dc.html": {
+   "x": 440,
+   "y": 10550,
+   "w": 360,
+   "h": 640,
+   "title": "Settings: Places",
+   "page": "phone"
+  },
+  "Settings-PlacesEmpty.dc.html": {
+   "x": 880,
+   "y": 10550,
+   "w": 360,
+   "h": 560,
+   "title": "Settings: no Places",
+   "page": "phone"
+  },
+  "Settings-Windows.dc.html": {
+   "x": 1320,
+   "y": 10550,
+   "w": 360,
+   "h": 560,
+   "title": "Settings: Time windows",
+   "page": "phone"
+  },
+  "Settings-WindowsEmpty.dc.html": {
+   "x": 1760,
+   "y": 10550,
+   "w": 360,
+   "h": 560,
+   "title": "Settings: no time windows",
+   "page": "phone"
+  },
+  "Time.dc.html": {
+   "x": 0,
+   "y": 11650,
+   "w": 360,
+   "h": 1000,
+   "title": "Time: the sister page, with the coming week on top",
+   "page": "phone"
+  },
+  "Time-Empty.dc.html": {
+   "x": 440,
+   "y": 11650,
+   "w": 360,
+   "h": 780,
+   "title": "Time, empty",
+   "page": "phone"
+  },
+  "Next-Back.dc.html": {
+   "x": 0,
+   "y": 13110,
+   "w": 360,
+   "h": 780,
+   "title": "Next at the shops: one Outcome has just come back",
+   "page": "phone"
+  },
+  "Next-Hidden.dc.html": {
+   "x": 440,
+   "y": 13110,
+   "w": 360,
+   "h": 780,
+   "title": "Everything is waiting: quiet, not empty",
+   "page": "phone"
+  },
+  "Next-Nothing.dc.html": {
+   "x": 880,
+   "y": 13110,
+   "w": 360,
+   "h": 780,
+   "title": "Nothing on Next: truly empty, for contrast",
+   "page": "phone"
+  },
+  "Next-Unknown.dc.html": {
+   "x": 1320,
+   "y": 13110,
+   "w": 360,
+   "h": 780,
+   "title": "Location unknown: one calm line",
+   "page": "phone"
+  },
+  "Next-Refused.dc.html": {
+   "x": 1760,
+   "y": 13110,
+   "w": 360,
+   "h": 780,
+   "title": "Location refused: the same line, with a way on",
+   "page": "phone"
+  },
+  "Ritual-UpNext.dc.html": {
+   "x": 0,
+   "y": 14350,
+   "w": 360,
+   "h": 780,
+   "title": "Daily Planning: Up Next",
+   "page": "phone"
+  },
+  "Ritual-Timeline.dc.html": {
+   "x": 440,
+   "y": 14350,
+   "w": 360,
+   "h": 780,
+   "title": "Today’s Schedule: placed after opening, or saying why not",
+   "page": "phone"
+  },
+  "Ritual-Habits.dc.html": {
+   "x": 880,
+   "y": 14350,
+   "w": 360,
+   "h": 780,
+   "title": "Daily Planning: Habits lead with the Place",
+   "page": "phone"
+  },
+  "Ritual-Shutdown.dc.html": {
+   "x": 1320,
+   "y": 14350,
+   "w": 360,
+   "h": 780,
+   "title": "Evening Shutdown: the Place is closed tomorrow",
+   "page": "phone"
+  },
+  "Ritual-Weekly.dc.html": {
+   "x": 1760,
+   "y": 14350,
+   "w": 360,
+   "h": 780,
+   "title": "Weekly Review: when it opens this coming week",
+   "page": "phone"
+  },
+  "Habit-Detail.dc.html": {
+   "x": 0,
+   "y": 15590,
+   "w": 360,
+   "h": 680,
+   "title": "Habit detail: a Place row after Labels",
+   "page": "phone"
+  },
+  "Habit-List.dc.html": {
+   "x": 440,
+   "y": 15590,
+   "w": 360,
+   "h": 680,
+   "title": "Habits list: the Place leads the second line",
+   "page": "phone"
+  },
+  "Small-Window.dc.html": {
+   "x": 0,
+   "y": 16730,
+   "w": 320,
+   "h": 740,
+   "title": "320 dp, text at 130%: hours stack under the day",
+   "page": "phone"
+  },
+  "Small-Point.dc.html": {
+   "x": 400,
+   "y": 16730,
+   "w": 320,
+   "h": 760,
+   "title": "320 dp, text at 130%: setting the point",
+   "page": "phone"
+  },
+  "Small-Places.dc.html": {
+   "x": 800,
+   "y": 16730,
+   "w": 320,
+   "h": 740,
+   "title": "320 dp, text at 130%: marks wrap, never cut",
+   "page": "phone"
+  },
+  "Small-Outcome.dc.html": {
+   "x": 1200,
+   "y": 16730,
+   "w": 320,
+   "h": 740,
+   "title": "320 dp, text at 130%: the lines wrap under their glyph",
+   "page": "phone"
+  },
+  "Small-Time.dc.html": {
+   "x": 1600,
+   "y": 16730,
+   "w": 320,
+   "h": 780,
+   "title": "320 dp, text at 130%: the sheet scrolls, Save stays",
+   "page": "phone"
+  },
+  "Wide-Places.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Places: list and map side by side. The focused row rings its pin",
+   "page": "wide",
+   "expand": "fill"
+  },
+  "Wide-Choose.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Choosing stops on the map or in the list, then Navigate",
+   "page": "wide",
+   "expand": "fill"
+  },
+  "Wide-Editor.dc.html": {
+   "x": 0,
+   "y": 1360,
+   "w": 1440,
+   "h": 900,
+   "title": "Editing a Place: the map beside the form",
+   "page": "wide",
+   "expand": "fill"
+  },
+  "Wide-Picker.dc.html": {
+   "x": 1520,
+   "y": 1360,
+   "w": 1440,
+   "h": 900,
+   "title": "Outcome detail: the Place picker opens beside its line",
+   "page": "wide",
+   "expand": "fill"
+  },
+  "Wide-Filter.dc.html": {
+   "x": 0,
+   "y": 2720,
+   "w": 1440,
+   "h": 900,
+   "title": "Next: setting the Place filter from the sidebar",
+   "page": "wide",
+   "expand": "fill"
+  },
+  "Wide-NextFiltered.dc.html": {
+   "x": 1520,
+   "y": 2720,
+   "w": 1440,
+   "h": 900,
+   "title": "Next, filtered by Place, on a computer that knows where it is",
+   "page": "wide",
+   "expand": "fill"
+  },
+  "Wide-Time.dc.html": {
+   "x": 3040,
+   "y": 2720,
+   "w": 1440,
+   "h": 900,
+   "title": "Time: list and week side by side, as Places has its map",
+   "page": "wide",
+   "expand": "fill"
+  },
+  "Wide-Planning.dc.html": {
+   "x": 4560,
+   "y": 2720,
+   "w": 1440,
+   "h": 900,
+   "title": "Daily Planning: the marks in Up Next and on the timeline",
+   "page": "wide",
+   "expand": "fill"
+  },
+  "Mid-Places.dc.html": {
+   "x": 0,
+   "y": 4080,
+   "w": 840,
+   "h": 900,
+   "title": "840 px: the map sits above the list again",
+   "page": "wide"
+  },
+  "Mid-Editor.dc.html": {
+   "x": 920,
+   "y": 4080,
+   "w": 840,
+   "h": 900,
+   "title": "840 px: the editor with its map on top",
+   "page": "wide"
+  },
+  "iPhone-First.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "The first map picker, after “Right ho”: the iPhone asks",
+   "page": "devices"
+  },
+  "iPhone-Ask.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Arrivals: Jeeves names the iPhone’s own words",
+   "page": "devices"
+  },
+  "iPhone-Always.dc.html": {
+   "x": 940,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Then the iPhone asks its second question",
+   "page": "devices"
+  },
+  "iPhone-Refused.dc.html": {
+   "x": 1410,
+   "y": 0,
+   "w": 390,
+   "h": 960,
+   "title": "Refused: the iPhone asks only once, so the way is Settings",
+   "page": "devices"
+  },
+  "iPhone-Twenty.dc.html": {
+   "x": 1880,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "More than 20 Places: the three not watched are named first",
+   "page": "devices"
+  },
+  "iPhone-Unwatched.dc.html": {
+   "x": 2350,
+   "y": 0,
+   "w": 390,
+   "h": 900,
+   "title": "The same, on the Place itself",
+   "page": "devices"
+  },
+  "Mac-Ask.dc.html": {
+   "x": 0,
+   "y": 1420,
+   "w": 1000,
+   "h": 820,
+   "title": "Mac: arrivals, with the Mac’s own words",
+   "page": "devices"
+  },
+  "Computer-NoArrival.dc.html": {
+   "x": 1080,
+   "y": 1420,
+   "w": 1000,
+   "h": 820,
+   "title": "A computer that cannot tell arrivals: no switch, nothing greyed out",
+   "page": "devices"
+  },
+  "Computer-NoSearch.dc.html": {
+   "x": 2160,
+   "y": 1420,
+   "w": 1000,
+   "h": 820,
+   "title": "No address search: the map and the typed point remain",
+   "page": "devices"
+  },
+  "Computer-Next.dc.html": {
+   "x": 3240,
+   "y": 1420,
+   "w": 480,
+   "h": 820,
+   "title": "Location not allowed on this computer: every Outcome shows, with its Place",
+   "page": "devices"
+  },
+  "Computer-Settings.dc.html": {
+   "x": 3800,
+   "y": 1420,
+   "w": 480,
+   "h": 820,
+   "title": "Refused: where to change it, on each system",
+   "page": "devices"
+  },
+  "Web-Editor.dc.html": {
+   "x": 0,
+   "y": 2700,
+   "w": 1000,
+   "h": 820,
+   "title": "Web: no locate icon, no arrivals",
+   "page": "devices"
+  },
+  "Web-New.dc.html": {
+   "x": 1080,
+   "y": 2700,
+   "w": 1000,
+   "h": 820,
+   "title": "Web: a new Place starts from the whole world",
+   "page": "devices"
+  },
+  "Web-Places.dc.html": {
+   "x": 2160,
+   "y": 2700,
+   "w": 1000,
+   "h": 820,
+   "title": "Web: nothing is Elsewhere, and there is no “You” on the map",
+   "page": "devices"
+  },
+  "Web-Filter.dc.html": {
+   "x": 3240,
+   "y": 2700,
+   "w": 480,
+   "h": 820,
+   "title": "Web: the Place filter’s list without “Where I am”",
+   "page": "devices"
+  },
+  "Key.dc.html": {
+   "x": 0,
+   "y": 3980,
+   "w": 1240,
+   "h": 720,
+   "title": "Every mark and pin, and where each is used",
+   "page": "devices"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Places-MapFull.dc.html",
+  "Places-Close.dc.html",
+  "Places-Choose.dc.html",
+  "Places-Navigate.dc.html",
+  "Places-Navigate14.dc.html",
+  "Places-NoApp.dc.html",
+  "Places-Arrived.dc.html",
+  "Places-Offline.dc.html",
+  "Places-Loading.dc.html",
+  "Places-Unknown.dc.html",
+  "Places-Empty.dc.html",
+  "Places-Bulk.dc.html",
+  "Editor-New.dc.html",
+  "Editor-Search.dc.html",
+  "Editor-Point.dc.html",
+  "Editor-Name.dc.html",
+  "Editor-FirstAsk.dc.html",
+  "Editor-NoPoint.dc.html",
+  "Editor-NoPointTokyo.dc.html",
+  "Editor-AddressBad.dc.html",
+  "Editor-LocBad.dc.html",
+  "Editor-NoMap.dc.html",
+  "Editor-Edit.dc.html",
+  "Editor-HoursWindow.dc.html",
+  "Editor-HoursZone.dc.html",
+  "Editor-Delete.dc.html",
+  "Pin-Drop.dc.html",
+  "Arrival-Ask.dc.html",
+  "Arrival-Refused.dc.html",
+  "Arrival-Approx.dc.html",
+  "Arrival-Notification.dc.html",
+  "Filter-Sidebar.dc.html",
+  "Filter-SidebarOn.dc.html",
+  "Filter-SidebarNoPlace.dc.html",
+  "Filter-PlaceHere.dc.html",
+  "Filter-PlaceMap.dc.html",
+  "Filter-PlaceList.dc.html",
+  "Filter-PlaceNoMap.dc.html",
+  "Filter-NextPlace.dc.html",
+  "Filter-NextNoPlace.dc.html",
+  "Filter-NextOrNoPlace.dc.html",
+  "Filter-PlacesNoPlace.dc.html",
+  "Filter-WhereUnknown.dc.html",
+  "Filter-PlaceNothing.dc.html",
+  "Filter-TimeDay.dc.html",
+  "Filter-TimeWindow.dc.html",
+  "Filter-NextTime.dc.html",
+  "Filter-NextNoTime.dc.html",
+  "Filter-Both.dc.html",
+  "Filter-TimeNothing.dc.html",
+  "Outcome-Unset.dc.html",
+  "Outcome-Set.dc.html",
+  "Outcome-Own.dc.html",
+  "Outcome-DueEarly.dc.html",
+  "Outcome-Zone.dc.html",
+  "Outcome-Lines.dc.html",
+  "Outcome-Peek.dc.html",
+  "Outcome-PlacePicker.dc.html",
+  "Outcome-TimeWindow.dc.html",
+  "Outcome-ZoneSheet.dc.html",
+  "Outcome-TimeOnce.dc.html",
+  "Outcome-ZonePick.dc.html",
+  "Outcome-ZoneFind.dc.html",
+  "Outcome-ZoneNone.dc.html",
+  "Outcome-ZoneOnce.dc.html",
+  "Outcome-ZoneOwn.dc.html",
+  "Outcome-Waiting.dc.html",
+  "Outcome-WaitingBulk.dc.html",
+  "Window-Same.dc.html",
+  "Window-ByDay.dc.html",
+  "Window-Night.dc.html",
+  "Window-Delete.dc.html",
+  "Settings-Manage.dc.html",
+  "Settings-Places.dc.html",
+  "Settings-PlacesEmpty.dc.html",
+  "Settings-Windows.dc.html",
+  "Settings-WindowsEmpty.dc.html",
+  "Time.dc.html",
+  "Time-Empty.dc.html",
+  "Next-Back.dc.html",
+  "Next-Hidden.dc.html",
+  "Next-Nothing.dc.html",
+  "Next-Unknown.dc.html",
+  "Next-Refused.dc.html",
+  "Ritual-UpNext.dc.html",
+  "Ritual-Timeline.dc.html",
+  "Ritual-Habits.dc.html",
+  "Ritual-Shutdown.dc.html",
+  "Ritual-Weekly.dc.html",
+  "Habit-Detail.dc.html",
+  "Habit-List.dc.html",
+  "Small-Window.dc.html",
+  "Small-Point.dc.html",
+  "Small-Places.dc.html",
+  "Small-Outcome.dc.html",
+  "Small-Time.dc.html",
+  "Wide-Places.dc.html",
+  "Wide-Choose.dc.html",
+  "Wide-Editor.dc.html",
+  "Wide-Picker.dc.html",
+  "Wide-Filter.dc.html",
+  "Wide-NextFiltered.dc.html",
+  "Wide-Time.dc.html",
+  "Wide-Planning.dc.html",
+  "Mid-Places.dc.html",
+  "Mid-Editor.dc.html",
+  "iPhone-First.dc.html",
+  "iPhone-Ask.dc.html",
+  "iPhone-Always.dc.html",
+  "iPhone-Refused.dc.html",
+  "iPhone-Twenty.dc.html",
+  "iPhone-Unwatched.dc.html",
+  "Mac-Ask.dc.html",
+  "Computer-NoArrival.dc.html",
+  "Computer-NoSearch.dc.html",
+  "Computer-Next.dc.html",
+  "Computer-Settings.dc.html",
+  "Web-Editor.dc.html",
+  "Web-New.dc.html",
+  "Web-Places.dc.html",
+  "Web-Filter.dc.html",
+  "Key.dc.html"
+ ],
+ "notes": {
+  "t1": {
+   "x": 0,
+   "y": -300,
+   "text": "Places, which is also the errand page",
+   "kind": "title1",
+   "maxW": 5640,
+   "page": "phone"
+  },
+  "why1": {
+   "x": -560,
+   "y": 0,
+   "w": 460,
+   "text": "What I changed, and why\n\n• “Choose stops” is a labelled button. Navigate was behind a long press, where nobody would look.\n• You choose Places, not rows. They keep the order you chose them in: Jeeves does not plan routes.\n• Long press still bulk edits, but Navigate has left it.\n• Near each other is a frame around the Places, so they are seen together before choosing.\n• No Google Maps: you can copy the addresses.",
+   "fill": "gray",
+   "page": "phone"
+  },
+  "say1": {
+   "x": -1100,
+   "y": 0,
+   "w": 460,
+   "text": "Jeeves’s lines\n\nOpened from an arrival\n“Welcome home, sir.”\n“You have arrived, sir.”\n“Here we are, sir.”\n\nNothing at any Place\n“Nothing awaits you anywhere, sir.”\n“No Place has a claim on you, sir.”\n“The map is quite clear, sir.”",
+   "fill": "teal",
+   "page": "phone"
+  },
+  "t2": {
+   "x": 0,
+   "y": 1280,
+   "text": "Making and editing a Place",
+   "kind": "title1",
+   "maxW": 6520,
+   "page": "phone"
+  },
+  "why2": {
+   "x": -560,
+   "y": 1580,
+   "w": 460,
+   "text": "What I changed, and why\n\n• A new Place opens on the map: point first, then a name, then Save. Hours and arrivals are optional rows below.\n• The map opens where you are, so the point is set at once. The locate icon above the zoom buttons brings the map back, and with it the pin.\n• Agreed change to a fixed rule: Jeeves asks for location when the first map picker opens, not at the first Save. He gives his reason first. After “Not now” he asks again only if you tap the locate icon.\n• No location: the map shows the whole world, or zooms out as far as the map provider allows. It never opens on 0,0, which is empty sea. No point is set until you search or zoom in.\n• The world is turned so that the device’s time zone is in the middle. That is a setting the app already has: nothing is asked, stored or sent for it. Jeeves does not mention it, marks nothing and does not zoom in. If the map cannot turn, it stays as it is.\n• Not the language: English is set on phones everywhere, so it would often guess wrong.\n• One field takes an address or coordinates, so there is no tab and no second way in.\n• The pin stays still and the map moves, so your finger never covers the point.\n• If the map cannot load, a message takes its place. The field still works, and “Use where I am” appears there, as there is no map to hold the icon.\n• A Place’s time zone comes from its point, so there is nothing to choose. The Hours sheet names it above the times, always, even when it is the phone’s own. Move the point to another zone and the hours keep their numbers, on the new clock.\n• A time window used by several Places follows each Place’s own clock.\n• The name starts as the address you found. You can save it as it is.\n• The same screen drops a pin and sets the Place filter.",
+   "fill": "gray",
+   "page": "phone"
+  },
+  "say2": {
+   "x": -1100,
+   "y": 1580,
+   "w": 460,
+   "text": "Jeeves’s lines\n\nThe first map picker\n“If I may know where you are, sir, I can open the map there, and keep Next to what is within reach.”\n“With your leave, sir, I could start the map where you stand, and keep Next to what is at hand.”\n“Might I know your whereabouts, sir? The map would open there, and Next would be the shorter for it.”",
+   "fill": "teal",
+   "page": "phone"
+  },
+  "t3": {
+   "x": 0,
+   "y": 2600,
+   "text": "Arrival",
+   "kind": "title1",
+   "maxW": 1680,
+   "page": "phone"
+  },
+  "why3": {
+   "x": -560,
+   "y": 2900,
+   "w": 460,
+   "text": "Why\n\nThe reason comes first; only “Continue” lets the phone ask. If the answer is no, the switch goes back to off and the way to change it sits beside it.",
+   "fill": "gray",
+   "page": "phone"
+  },
+  "say3": {
+   "x": -1100,
+   "y": 2900,
+   "w": 460,
+   "text": "Jeeves’s lines\n\nThe reason\n“I could tell you the moment you arrive, sir, if the phone would tell me where you are at any hour.”\n“I should need your whereabouts at all hours, sir, to greet you on arrival.”\n\nThe notification\n“A word, sir. Five Outcomes await you at this very spot.”\n“Since you are here, sir: five Outcomes.”",
+   "fill": "teal",
+   "page": "phone"
+  },
+  "t4": {
+   "x": 0,
+   "y": 4020,
+   "text": "The Place filter",
+   "kind": "title1",
+   "maxW": 5640,
+   "page": "phone"
+  },
+  "why4": {
+   "x": -560,
+   "y": 4320,
+   "w": 460,
+   "text": "What I added, and why\n\n• A dashed ring is always the filter’s range. A solid ring is always a Place’s area.\n• On Next, hidden matches sit under “Not on Next just now”, each with its reason. No count: the heading only explains why they are here.\n• The filter opens on where I am, and follows you. Move the map and it becomes a fixed point: the line under the map says which.\n• “Where I am” unknown: the filter rests and Next is unchanged. An empty list would look as if nothing were there.\n• “Without a Place” is a tick in the sidebar. With no Place chosen, it shows only Outcomes without one. With a Place chosen, it adds them to what is near, and its words change to “Also those without a Place”.\n• It is in the sidebar, not on the map: the map always has a point, so there you could not choose nothing. It needs no location, so it works the same on the web and offline.\n• The two together make one chip, because separate chips mean “and”. Its × clears both.\n• If “Where I am” is unknown, the whole Place filter rests, tick included.\n• Places lists only Outcomes that have a Place, so there the tick alone finds none. Jeeves says why, and points to Next. Habits stay, as they are never filtered.",
+   "fill": "gray",
+   "page": "phone"
+  },
+  "say4": {
+   "x": -1100,
+   "y": 4320,
+   "w": 460,
+   "text": "Jeeves’s lines\n\n“Where I am” unknown\n“I cannot say what is near you, sir, without knowing where you are.”\n“Near you, sir? I should first have to know where that is.”\n\nNothing matches\n“Nothing within 500 m of Office, sir.”\n“That neighbourhood asks nothing of you, sir.”\n\nPlaces, with only “Without a Place”\n“Every Outcome here has a Place, sir.”\n“You will find no strays on this page, sir.”",
+   "fill": "teal",
+   "page": "phone"
+  },
+  "t5": {
+   "x": 0,
+   "y": 5260,
+   "text": "The Time filter",
+   "kind": "title1",
+   "maxW": 2560,
+   "page": "phone"
+  },
+  "why5": {
+   "x": -560,
+   "y": 5560,
+   "w": 460,
+   "text": "Why\n\nThe sidebar says “Time window”, with a calendar glyph, well away from “Time estimate” and its stopwatch. Choosing one of your windows looks at the coming seven days.\n\n“Without a time” works as “Without a Place” does: alone, only Outcomes without a time; with a time chosen, those as well. An Outcome that follows its Place’s hours has a time. One at a Place with no hours does not.\n\nTick both and you see Outcomes with neither.\n\nOn Time, the tick alone finds none, as on Places: “Every Outcome here has a time, sir.”",
+   "fill": "gray",
+   "page": "phone"
+  },
+  "say5": {
+   "x": -1100,
+   "y": 5560,
+   "w": 460,
+   "text": "Jeeves’s lines\n\nNothing matches\n“Nothing answers to both, sir.”\n“The hour and the place agree on nothing, sir.”",
+   "fill": "teal",
+   "page": "phone"
+  },
+  "t6": {
+   "x": 0,
+   "y": 6580,
+   "text": "Place and time on an Outcome",
+   "kind": "title1",
+   "maxW": 7840,
+   "page": "phone"
+  },
+  "why6": {
+   "x": -560,
+   "y": 6880,
+   "w": 460,
+   "text": "What I changed, and why\n\n• The chips are gone. Each fact is a line: a glyph and plain words, no box. The whole line opens its sheet.\n• The lines never move: effort, Place, time, due date, Labels. Due comes right after time, as its far end: the time says when you can start, the due date when it must be done.\n• If no open time is left before the end of the due date, the due line says so: “Due before its time opens”, or “Due before Farm shop opens” when the hours are the Place’s. Otherwise the Outcome would stay off Next until it was late, without a word. It is only a line: nothing is blocked or changed. It goes once a change leaves open time before the due date, or when the due date has passed. An unset line says what is true, in grey: “Anywhere”, “Any time”.\n• Priority, energy and estimate share the first line, because their values are one word and never need a second.\n• Hours now stand right under the Place that gives them. The dashed line between the two glyphs means “comes from the Place, not set here”, and the words say it as well. The box at the foot of the page is gone.\n• Set a time of its own and the dashed line goes. The second line then says whose hours it replaced.\n• In the time sheet, the Place’s hours are the first choice, already picked. That is also the way back to them. With no such Place, the first choice is “Any time”.\n• Hours on another clock keep that clock’s name, and your own time stands right below in grey: “Mon–Fri 10:00–18:00, your time”. It shows only when the two clocks differ just now, wherever the hours are written out: here, in the time sheet, on Time and Places, and in the Hours sheet. The days are given too, as they can shift.\n• “Your time” is the clock of the device in your hand, so it changes as you travel. It is worked out for the coming opening, as the difference can change with summer time.\n• New: an Outcome’s own time can be on another clock, for “call New York in their office hours” without a Place there. The One-time tab has a “Time zone” field. It starts as “Your time”, which follows you, so nobody has to touch it. Your Places’ clocks come first, then search by city or country.\n• It is a city, not a number of hours, so summer time takes care of itself. The From date and the days are on that clock too.\n• A time window has no such field: it follows the clock of the Place that uses it, or yours. A Place’s zone still comes only from its point.\n• The short marks on lists, such as “opens 11:00”, are always in your time.\n• The sheet in Daily Planning, the wide page and this page use the same lines.\n• List rows keep their small marks, which are for reading, not pressing.",
+   "fill": "gray",
+   "page": "phone"
+  },
+  "say6": {
+   "x": -1100,
+   "y": 6880,
+   "w": 460,
+   "text": "Jeeves’s lines\n\nNo time zone found\n“I know of no such city, sir.”\n“That one is not in my atlas, sir.”",
+   "fill": "teal",
+   "page": "phone"
+  },
+  "t7": {
+   "x": 0,
+   "y": 9010,
+   "text": "Time windows",
+   "kind": "title1",
+   "maxW": 1680,
+   "page": "phone"
+  },
+  "t8": {
+   "x": 0,
+   "y": 10250,
+   "text": "Settings lists",
+   "kind": "title1",
+   "maxW": 2120,
+   "page": "phone"
+  },
+  "t9": {
+   "x": 0,
+   "y": 11350,
+   "text": "Time",
+   "kind": "title1",
+   "maxW": 1100,
+   "page": "phone"
+  },
+  "why9": {
+   "x": -560,
+   "y": 11650,
+   "w": 460,
+   "text": "What I added, and why\n\nA strip of the coming seven days, which is to Time what the map is to Places. The list below says the same in words.",
+   "fill": "gray",
+   "page": "phone"
+  },
+  "say9": {
+   "x": -1100,
+   "y": 11650,
+   "w": 460,
+   "text": "Jeeves’s lines\n\nEmpty\n“Nothing carries a time, sir.”\n“No Outcome keeps hours at present, sir.”",
+   "fill": "teal",
+   "page": "phone"
+  },
+  "t10": {
+   "x": 0,
+   "y": 12810,
+   "text": "Next",
+   "kind": "title1",
+   "maxW": 2120,
+   "page": "phone"
+  },
+  "why10": {
+   "x": -560,
+   "y": 13110,
+   "w": 460,
+   "text": "What I changed, and why\n\n• The two links on a quiet Next say what opens next and what is nearest. That is the question you have at that moment.\n• The empty Next now says “Clarify a Capture to add an Outcome.” The built line says “item”, which your vocabulary rules out.",
+   "fill": "gray",
+   "page": "phone"
+  },
+  "say10": {
+   "x": -1100,
+   "y": 13110,
+   "w": 460,
+   "text": "Jeeves’s lines\n\nEverything hidden\n“Next is quiet, sir, not empty.”\n“Nothing for this hour and place, sir.”\n\nLocation unknown\n“I do not know where you are, sir, so I have left Next as it was.”\n“Your whereabouts escape me, sir. Next is as it was.”",
+   "fill": "teal",
+   "page": "phone"
+  },
+  "t11": {
+   "x": 0,
+   "y": 14050,
+   "text": "The rituals",
+   "kind": "title1",
+   "maxW": 2120,
+   "page": "phone"
+  },
+  "why11": {
+   "x": -560,
+   "y": 14350,
+   "w": 460,
+   "text": "Why\n\nOne family everywhere: an outlined glyph and words, slate, no fill. Tinted chips are things you set about the work; these marks are circumstances.",
+   "fill": "gray",
+   "page": "phone"
+  },
+  "t12": {
+   "x": 0,
+   "y": 15290,
+   "text": "Habits",
+   "kind": "title1",
+   "maxW": 1100,
+   "page": "phone"
+  },
+  "t13": {
+   "x": 0,
+   "y": 16430,
+   "text": "320 dp, large text",
+   "kind": "title1",
+   "maxW": 1920,
+   "page": "phone"
+  },
+  "t20": {
+   "x": 0,
+   "y": -300,
+   "text": "Places and errands",
+   "kind": "title1",
+   "maxW": 2960,
+   "page": "wide"
+  },
+  "why20": {
+   "x": -560,
+   "y": 0,
+   "w": 460,
+   "text": "Why\n\nList and map stay side by side, and point at each other: a row under the mouse or the keyboard rings its pin. Tab reaches every Place through the list, so the map is never the only way.",
+   "fill": "gray",
+   "page": "wide"
+  },
+  "t21": {
+   "x": 0,
+   "y": 1060,
+   "text": "Editing and choosing",
+   "kind": "title1",
+   "maxW": 2960,
+   "page": "wide"
+  },
+  "t22": {
+   "x": 0,
+   "y": 2420,
+   "text": "Next, Time and planning",
+   "kind": "title1",
+   "maxW": 6000,
+   "page": "wide"
+  },
+  "t23": {
+   "x": 0,
+   "y": 3780,
+   "text": "840 px",
+   "kind": "title1",
+   "maxW": 1760,
+   "page": "wide"
+  },
+  "t30": {
+   "x": 0,
+   "y": -300,
+   "text": "iPhone",
+   "kind": "title1",
+   "maxW": 2740,
+   "page": "devices"
+  },
+  "why30": {
+   "x": -560,
+   "y": 0,
+   "w": 460,
+   "text": "Why\n\n• The iPhone asks for “Always” only once. After a no, the only way is Settings, so the steps are written out.\n• “Allow Once” counts as not known the next time you open Jeeves. He says his one calm line and does not ask again.\n• The Places not watched come first in the list, each named, and the Place itself says so too.\n\nThe dashed boxes stand for the iPhone’s own dialogs. Their exact words belong to Apple.",
+   "fill": "gray",
+   "page": "devices"
+  },
+  "t31": {
+   "x": 0,
+   "y": 1120,
+   "text": "Mac, Windows and Linux",
+   "kind": "title1",
+   "maxW": 4280,
+   "page": "devices"
+  },
+  "say31": {
+   "x": -560,
+   "y": 1420,
+   "w": 460,
+   "text": "“The phone”, on a computer\n\n“…if this computer would tell me where you are at any hour.”\n“This computer could not find you. Set the point another way.”\n“Not installed on this phone” is gone: Google Maps and Waze open in the browser.\n“Berlin time, the same as this computer.”\n\nUse “this Mac” on a Mac.",
+   "fill": "teal",
+   "page": "devices"
+  },
+  "t32": {
+   "x": 0,
+   "y": 2400,
+   "text": "Web",
+   "kind": "title1",
+   "maxW": 3720,
+   "page": "devices"
+  },
+  "t33": {
+   "x": 0,
+   "y": 3680,
+   "text": "The marks and the pins",
+   "kind": "title1",
+   "maxW": 1240,
+   "page": "devices"
+  },
+  "why33": {
+   "x": -560,
+   "y": 3980,
+   "w": 460,
+   "text": "One rule\n\nEvery state has its own shape or its own words. Print this page in grey and nothing is lost.",
+   "fill": "gray",
+   "page": "devices"
+  }
+ },
+ "designSystems": [
+  {
+   "title": "Jeeves Design System",
+   "namespace": "jeeves",
+   "artifact": "https://claude.ai/code/artifact/f729e987-5974-4568-8d9d-5418b9f4c505",
+   "version": "1798097328-ce27",
+   "copiedAt": "2026-12-29T20:01:21Z"
+  }
+ ]
+}

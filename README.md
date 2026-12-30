@@ -12,5 +12,6 @@ Each design lives in `<name>/v<n>/`. A later iteration gets a new `v<n>` folder;
 | Design | Version | Tracking |
 |--------|---------|----------|
 | [Guided clarify](guided-clarify/v1/README.md) | v1, approved 2026-12-15 | [#1186](https://github.com/TMaYaD/Jeeves/issues/1186) |
+| [Places and time](places-and-time/v1/README.md) | v1, 2026-12-30 | [#46](https://github.com/TMaYaD/Jeeves/issues/46) |
 
 `tools/render.js <source-dir> <out-dir>` turns a canvas source folder into one static HTML page per screen.

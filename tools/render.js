@@ -55,10 +55,12 @@ for (const [file, board] of Object.entries(canvas.boards)) {
   const wrapped = source.match(/<dc-import[^>]*name="Main"[^>]*>/);
   const start = wrapped ? wrapped[0].match(/start="(\w+)"/)[1] : 'actionable';
   const { vals, template } = component(wrapped ? 'Main.dc.html' : file, { start });
+  // Stylesheets the board links beside the design system's, such as a canvas's own shared sheet.
+  const sheets = [...source.split('<x-dc>')[0].matchAll(/<link rel="stylesheet" href="([^":]+)">/g)].map((m) => m[1]).filter((href) => !href.startsWith('ds/')).map((href) => `<link rel="stylesheet" href="../../source/${href}">`).join('');
   const helmet = template.match(/<helmet>([\s\S]*?)<\/helmet>/)[1];
   const body = render(parse(template.replace(/<helmet>[\s\S]*?<\/helmet>/, '')), vals);
   const name = file.replace('.dc.html', '');
-  fs.writeFileSync(path.join(out, name + '.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(board.title)}</title><link rel="stylesheet" href="../../source/ds/jeeves/colors_and_type.css">${helmet}</head><body>${body}</body></html>\n`);
+  fs.writeFileSync(path.join(out, name + '.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(board.title)}</title><link rel="stylesheet" href="../../source/ds/jeeves/colors_and_type.css">${sheets}${helmet}</head><body>${body}</body></html>\n`);
   boards.push({ name, title: board.title, x: board.x, y: board.y });
 }
 fs.writeFileSync(path.join(out, 'boards.json'), JSON.stringify(boards, null, 1) + '\n');

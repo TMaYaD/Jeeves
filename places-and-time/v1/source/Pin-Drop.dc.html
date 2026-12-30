@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drop a pin: the same screen, name optional</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/jeeves/colors_and_type.css">
+<link rel="stylesheet" href="pt.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400..800&amp;family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="jv ph" style="width: 360px; height: 780px">
+<div class="bar"><button class="ib" aria-label="Back"><span class="ms s24" aria-hidden="true">arrow_back</span></button><div style="flex: 1; min-width: 0"><h1 class="ttl">Drop a pin</h1></div></div><div style="padding: 0 12px 10px; flex: none"><div class="inp "><span class="ms " aria-hidden="true" style="color: var(--mute)">search</span><input aria-label="Search" value="" placeholder="Address or coordinates" style="border: 0; outline: 0; flex: 1; min-width: 0; font-size: 15px; background: none"></div></div><div class="map" role="group" aria-label="Map" style="width: 360px; height: 330px"><svg width="360" height="330" viewBox="0 0 360 330" aria-hidden="true"><path d="M-412 133L-188 171L-220 347L-444 306Z" fill="#E0E9E2"/><path d="M-1302 -85L-982 -21L-1046 203L-1366 139Z" fill="#E0E9E2"/><path d="M394 491L618 475L554 619L378 639Z" fill="#E0E9E2"/><path d="M-1078 1131L-726 1115L-662 1451L-1110 1419Z" fill="#E0E9E2"/><path d="M-51 -16L165 26M165 26L382 68M-354 -4L80 80M80 80L224 108M224 108L658 193M-224 101L209 186M209 186L354 214M354 214L787 298M-95 205L50 233M50 233L194 262M194 262L483 318M-34 278L255 335M255 335L544 391M8 -116L-48 173M119 -319L34 114M145 -89L89 200M75 272L-9 705M236 -147L180 142M180 142L152 287M152 287L110 504M306 -133L250 156M236 228L208 373M401 -189L317 244M400 185L316 619" stroke="#fff" stroke-width="4.1" fill="none"/><path d="M-2166 1227C-1984 1190 -1382 1027 -1078 1003C-774 979 -528 1123 -342 1083C-155 1043 -107 830 42 763C192 697 416 766 554 683C693 601 688 331 874 267C1061 203 1541 294 1674 299" stroke="#CFDBE8" stroke-width="42" fill="none"/><path d="M-2166 555C-2006 537 -1478 476 -1206 443C-934 410 -731 369 -534 357C-336 345 -192 386 -22 370C149 354 208 305 490 261C773 217 1477 133 1674 107M-854 -1525C-822 -1333 -715 -686 -662 -373C-608 -59 -566 138 -534 357C-502 576 -454 613 -470 939C-486 1266 -603 2086 -630 2315M-22 -1525C-0 -1343 78 -743 106 -437C135 -130 116 86 148 315C180 545 225 606 298 939C371 1273 538 2086 586 2315M-534 357C-470 417 -288 618 -150 715C-11 812 -6 849 298 939C602 1030 1445 1206 1674 1259M-2166 -341C-1915 -346 -1040 -357 -662 -373C-283 -389 -139 -442 106 -437C352 -431 549 -346 810 -341C1072 -335 1530 -394 1674 -405" stroke="#D5DAE1" stroke-width="11.6" fill="none"/><path d="M-2166 555C-2006 537 -1478 476 -1206 443C-934 410 -731 369 -534 357C-336 345 -192 386 -22 370C149 354 208 305 490 261C773 217 1477 133 1674 107M-854 -1525C-822 -1333 -715 -686 -662 -373C-608 -59 -566 138 -534 357C-502 576 -454 613 -470 939C-486 1266 -603 2086 -630 2315M-22 -1525C-0 -1343 78 -743 106 -437C135 -130 116 86 148 315C180 545 225 606 298 939C371 1273 538 2086 586 2315M-534 357C-470 417 -288 618 -150 715C-11 812 -6 849 298 939C602 1030 1445 1206 1674 1259M-2166 -341C-1915 -346 -1040 -357 -662 -373C-283 -389 -139 -442 106 -437C352 -431 549 -346 810 -341C1072 -335 1530 -394 1674 -405" stroke="#fff" stroke-width="9.6" fill="none"/><circle cx="180" cy="165" r="48" fill="#2667B7" fill-opacity=".12" stroke="#2667B7" stroke-width="2"/></svg><button class="pin" style="left: 180px; top: 165px" aria-label="The point. Move the map under it"><span class="ball"></span><span class="stem"></span></button><span class="me" role="img" aria-label="You are here" style="left: -207px; top: 530px"></span><button class="mb " aria-label="Where I am. Bring the map back" style="right: 8px; bottom: 121px"><span class="ms " aria-hidden="true">location_searching</span></button><button class="mb " aria-label="Zoom in" style="right: 8px; bottom: 69px"><span class="ms " aria-hidden="true">add</span></button><button class="mb " aria-label="Zoom out" style="right: 8px; bottom: 26px"><span class="ms " aria-hidden="true">remove</span></button><span class="attr">© [map provider]</span></div><div style="padding: 12px 16px 0; display: flex; flex-direction: column; gap: 12px"><div class="help">A pin belongs to this Action alone.</div><div><label class="lbl" for="f6843">Name (optional)</label><input id="f6843" class="inp " value="" placeholder="Post office on Mill St"></div><div><div style="display: flex; justify-content: space-between; align-items: baseline"><span class="lbl" style="margin: 0">Area</span><span style="font-size: 15px; font-weight: 800">150 m</span></div><div class="sl" role="slider" aria-label="Area" aria-valuetext="150 m" tabindex="0"><i></i><u style="width: 12%"></u><s style="left: 12%"></s></div><div class="help" style="display: flex; justify-content: space-between; margin-top: -6px"><span>50 m</span><span>2 km</span></div></div></div><div class="foot" style="flex-direction: column; align-items: stretch"><button class="btn p full">Drop pin</button></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":360,"height":780}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

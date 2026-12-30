@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Both on, nothing matches</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/jeeves/colors_and_type.css">
+<link rel="stylesheet" href="pt.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400..800&amp;family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="jv ph" style="width: 360px; height: 780px">
+<div class="bar"><button class="ib" aria-label="Open menu"><span class="ms s24" aria-hidden="true">menu</span></button><div style="flex: 1; min-width: 0"><h1 class="ttl">Time</h1></div><button class="ib" aria-label="Capture"><span class="ms fill s24" aria-hidden="true">move_to_inbox</span></button><button class="ib" aria-label="Filter, on"><span class="ms fill s24" aria-hidden="true">filter_alt</span></button></div><div class="strip"><button class="chip sl" aria-label="Remove filter: Within 2 km of Office"><span class="ms s16" aria-hidden="true">place</span>Within 2 km of Office<span class="ms s14" aria-hidden="true">close</span></button><button class="chip sl" aria-label="Remove filter: Mon 06:00–08:00"><span class="ms s16" aria-hidden="true">date_range</span>Mon 06:00–08:00<span class="ms s14" aria-hidden="true">close</span></button><button style="min-height: 44px; padding: 0 6px; font-size: 13px; font-weight: 700; color: var(--mute); text-decoration: underline">Clear all</button></div><div class="hero"><span class="ms big" aria-hidden="true">filter_alt_off</span><div class="jl">Nothing answers to both, sir.</div><div class="js">Nothing near Office can be done on Monday between 06:00 and 08:00.</div><div style="display: flex; flex-direction: column; gap: 8px; margin-top: 14px"><button class="btn o sm">Leave out the Place</button><button class="btn o sm">Leave out the time</button></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":360,"height":780}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

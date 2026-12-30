@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A window past midnight</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/jeeves/colors_and_type.css">
+<link rel="stylesheet" href="pt.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400..800&amp;family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="jv ph" style="width: 360px; height: 780px">
+<div class="bar"><button class="ib" aria-label="Close"><span class="ms s24" aria-hidden="true">close</span></button><div style="flex: 1; min-width: 0"><h1 class="ttl">Edit time window</h1></div></div><div style="padding: 8px 16px; display: flex; flex-direction: column; gap: 16px"><div><label class="lbl" for="f4642">Name</label><input id="f4642" class="inp " value="Late bar" placeholder="Store hours"></div><div><span class="lbl">Hours</span><div class="seg" role="group"><button class="on" aria-pressed="true">Same hours</button><button class="" aria-pressed="false">By day</button></div></div><div style="display: flex; gap: 4px"><button class="dt" aria-label="Monday" aria-pressed="false">M</button><button class="dt" aria-label="Tuesday" aria-pressed="false">T</button><button class="dt" aria-label="Wednesday" aria-pressed="false">W</button><button class="dt" aria-label="Thursday" aria-pressed="false">T</button><button class="dt on" aria-label="Friday" aria-pressed="true">F</button><button class="dt on" aria-label="Saturday" aria-pressed="true">S</button><button class="dt" aria-label="Sunday" aria-pressed="false">S</button></div><div><span class="lbl">Between</span><div style="display: flex; align-items: center; gap: 8px"><button class="inp" style="width: 84px; justify-content: center; font-weight: 700">20:00</button><span class="help">and</span><button class="inp" style="width: 84px; justify-content: center; font-weight: 700">02:00</button><span class="help" style="font-weight: 700">next day</span></div></div><div class="note"><span class="ms " aria-hidden="true">bedtime</span><div><b style="color: var(--ink)">Fri, Sat 20:00–02:00 next day</b><br>Friday’s window ends on Saturday at 02:00. It counts as Friday.</div></div></div><div style="padding: 0 4px"><button class="btn t del"><span class="ms " aria-hidden="true">delete</span>Delete time window</button></div><div class="foot"><button class="btn p full">Save</button></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":360,"height":780}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

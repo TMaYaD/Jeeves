@@ -1,0 +1,740 @@
+[
+ {
+  "name": "Main",
+  "title": "Places: map and list",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Places-MapFull",
+  "title": "Full-screen map, one Place selected",
+  "x": 440,
+  "y": 0
+ },
+ {
+  "name": "Places-Close",
+  "title": "Many Places close together: the stack opens as a list",
+  "x": 880,
+  "y": 0
+ },
+ {
+  "name": "Places-Choose",
+  "title": "Choosing stops: numbered in the order chosen",
+  "x": 1320,
+  "y": 0
+ },
+ {
+  "name": "Places-Navigate",
+  "title": "Navigate: up to 10 stops",
+  "x": 1760,
+  "y": 0
+ },
+ {
+  "name": "Places-Navigate14",
+  "title": "Navigate: 14 stops become two routes",
+  "x": 2200,
+  "y": 0
+ },
+ {
+  "name": "Places-NoApp",
+  "title": "Navigate: an app that is not installed",
+  "x": 2640,
+  "y": 0
+ },
+ {
+  "name": "Places-Arrived",
+  "title": "Opened from an arrival notification, at Home",
+  "x": 3080,
+  "y": 0
+ },
+ {
+  "name": "Places-Offline",
+  "title": "Offline: the list stands on its own",
+  "x": 3520,
+  "y": 0
+ },
+ {
+  "name": "Places-Loading",
+  "title": "Map loading: pins and list first",
+  "x": 3960,
+  "y": 0
+ },
+ {
+  "name": "Places-Unknown",
+  "title": "Location unknown: no dot, nothing Elsewhere",
+  "x": 4400,
+  "y": 0
+ },
+ {
+  "name": "Places-Empty",
+  "title": "Nothing at any Place",
+  "x": 4840,
+  "y": 0
+ },
+ {
+  "name": "Places-Bulk",
+  "title": "Long press: bulk edit only, Navigate has moved out",
+  "x": 5280,
+  "y": 0
+ },
+ {
+  "name": "Editor-New",
+  "title": "1. New Place opens where you are, with the point already set",
+  "x": 0,
+  "y": 1580
+ },
+ {
+  "name": "Editor-Search",
+  "title": "Searching: an address, or coordinates in the same field",
+  "x": 440,
+  "y": 1580
+ },
+ {
+  "name": "Editor-Point",
+  "title": "Somewhere else: move the map under the pin. The locate icon brings it back",
+  "x": 880,
+  "y": 1580
+ },
+ {
+  "name": "Editor-Name",
+  "title": "2. A name, and Save. The rest can wait",
+  "x": 1320,
+  "y": 1580
+ },
+ {
+  "name": "Editor-FirstAsk",
+  "title": "The first map picker: the reason, then the phone asks",
+  "x": 1760,
+  "y": 1580
+ },
+ {
+  "name": "Editor-NoPoint",
+  "title": "After “Not now”: the whole world, with no point",
+  "x": 2200,
+  "y": 1580
+ },
+ {
+  "name": "Editor-NoPointTokyo",
+  "title": "The same on a phone set to Tokyo time: the world is turned",
+  "x": 2640,
+  "y": 1580
+ },
+ {
+  "name": "Editor-AddressBad",
+  "title": "An address that is not found: the map stays where it was",
+  "x": 3080,
+  "y": 1580
+ },
+ {
+  "name": "Editor-LocBad",
+  "title": "Where I am: the phone could not say",
+  "x": 3520,
+  "y": 1580
+ },
+ {
+  "name": "Editor-NoMap",
+  "title": "Offline: a message takes the place of the map",
+  "x": 3960,
+  "y": 1580
+ },
+ {
+  "name": "Editor-Edit",
+  "title": "Editing a Place",
+  "x": 4400,
+  "y": 1580
+ },
+ {
+  "name": "Editor-HoursWindow",
+  "title": "Hours from a time window",
+  "x": 4840,
+  "y": 1580
+ },
+ {
+  "name": "Editor-HoursZone",
+  "title": "Own hours at a Place in another time zone",
+  "x": 5280,
+  "y": 1580
+ },
+ {
+  "name": "Editor-Delete",
+  "title": "Deleting a Place that is in use",
+  "x": 5720,
+  "y": 1580
+ },
+ {
+  "name": "Pin-Drop",
+  "title": "Drop a pin: the same screen, name optional",
+  "x": 6160,
+  "y": 1580
+ },
+ {
+  "name": "Arrival-Ask",
+  "title": "Turning it on: Jeeves explains first",
+  "x": 0,
+  "y": 2900
+ },
+ {
+  "name": "Arrival-Refused",
+  "title": "Permission refused",
+  "x": 440,
+  "y": 2900
+ },
+ {
+  "name": "Arrival-Approx",
+  "title": "Only an approximate location is allowed",
+  "x": 880,
+  "y": 2900
+ },
+ {
+  "name": "Arrival-Notification",
+  "title": "The arrival notification",
+  "x": 1320,
+  "y": 2900
+ },
+ {
+  "name": "Filter-Sidebar",
+  "title": "Filter sidebar with Place and Time window",
+  "x": 0,
+  "y": 4320
+ },
+ {
+  "name": "Filter-SidebarOn",
+  "title": "Filter sidebar, both set: the tick now adds to the Place",
+  "x": 440,
+  "y": 4320
+ },
+ {
+  "name": "Filter-SidebarNoPlace",
+  "title": "Ticked with no Place chosen: only Outcomes without a Place",
+  "x": 880,
+  "y": 4320
+ },
+ {
+  "name": "Filter-PlaceHere",
+  "title": "Place filter: opens on where I am, and follows you",
+  "x": 1320,
+  "y": 4320
+ },
+ {
+  "name": "Filter-PlaceMap",
+  "title": "Move the map: a point between three Places, and 2 km",
+  "x": 1760,
+  "y": 4320
+ },
+ {
+  "name": "Filter-PlaceList",
+  "title": "Tapping the field: where I am, and your named Places",
+  "x": 2200,
+  "y": 4320
+ },
+ {
+  "name": "Filter-PlaceNoMap",
+  "title": "Place filter, offline: the same screen without the map",
+  "x": 2640,
+  "y": 4320
+ },
+ {
+  "name": "Filter-NextPlace",
+  "title": "Next, filtered by Place: hidden Outcomes return with a reason",
+  "x": 3080,
+  "y": 4320
+ },
+ {
+  "name": "Filter-NextNoPlace",
+  "title": "Next, only without a Place",
+  "x": 3520,
+  "y": 4320
+ },
+ {
+  "name": "Filter-NextOrNoPlace",
+  "title": "Next, near a Place or without one: a single chip",
+  "x": 3960,
+  "y": 4320
+ },
+ {
+  "name": "Filter-PlacesNoPlace",
+  "title": "The Places page, when only “Without a Place” is ticked",
+  "x": 4400,
+  "y": 4320
+ },
+ {
+  "name": "Filter-WhereUnknown",
+  "title": "“Where I am”, when that is not known",
+  "x": 4840,
+  "y": 4320
+ },
+ {
+  "name": "Filter-PlaceNothing",
+  "title": "Place filter, nothing matches",
+  "x": 5280,
+  "y": 4320
+ },
+ {
+  "name": "Filter-TimeDay",
+  "title": "Time filter: a day and hours",
+  "x": 0,
+  "y": 5560
+ },
+ {
+  "name": "Filter-TimeWindow",
+  "title": "Time filter: from a named window",
+  "x": 440,
+  "y": 5560
+ },
+ {
+  "name": "Filter-NextTime",
+  "title": "Next, filtered by time",
+  "x": 880,
+  "y": 5560
+ },
+ {
+  "name": "Filter-NextNoTime",
+  "title": "Next, only without a time",
+  "x": 1320,
+  "y": 5560
+ },
+ {
+  "name": "Filter-Both",
+  "title": "Both filters on, on the Places page",
+  "x": 1760,
+  "y": 5560
+ },
+ {
+  "name": "Filter-TimeNothing",
+  "title": "Both on, nothing matches",
+  "x": 2200,
+  "y": 5560
+ },
+ {
+  "name": "Outcome-Unset",
+  "title": "Outcome detail: nothing set. Every line keeps its place",
+  "x": 0,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-Set",
+  "title": "Outcome detail: the Place gives the hours. The dashed line ties them to it",
+  "x": 440,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-Own",
+  "title": "Outcome detail: a time of its own. No dashed line",
+  "x": 880,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-DueEarly",
+  "title": "Outcome detail: due before its time opens",
+  "x": 1320,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-Zone",
+  "title": "Outcome detail: hours in another time zone, with yours beneath",
+  "x": 1760,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-Lines",
+  "title": "Place, time and due date: every variation, in the same lines",
+  "x": 2200,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-Peek",
+  "title": "The sheet in Daily Planning: a pin and one-time hours",
+  "x": 2640,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-PlacePicker",
+  "title": "Place picker",
+  "x": 3080,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-TimeWindow",
+  "title": "Time context sheet: the Place’s hours are the first choice",
+  "x": 3520,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-ZoneSheet",
+  "title": "Time context sheet: the Place’s hours in both times",
+  "x": 3960,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-TimeOnce",
+  "title": "Time context sheet: one-time, in your own time unless you say otherwise",
+  "x": 4400,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-ZonePick",
+  "title": "Time zone: your time first, then the clocks of your Places",
+  "x": 4840,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-ZoneFind",
+  "title": "Searching by city or country. This works offline",
+  "x": 5280,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-ZoneNone",
+  "title": "Time zone, nothing found",
+  "x": 5720,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-ZoneOnce",
+  "title": "One-time, on New York’s clock, with yours beneath",
+  "x": 6160,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-ZoneOwn",
+  "title": "Outcome detail: its own time, in another time zone",
+  "x": 6600,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-Waiting",
+  "title": "Waiting For: the date replaces a window",
+  "x": 7040,
+  "y": 6880
+ },
+ {
+  "name": "Outcome-WaitingBulk",
+  "title": "Waiting For, several Outcomes",
+  "x": 7480,
+  "y": 6880
+ },
+ {
+  "name": "Window-Same",
+  "title": "Time window: same hours on chosen days",
+  "x": 0,
+  "y": 9310
+ },
+ {
+  "name": "Window-ByDay",
+  "title": "Store hours: day by day",
+  "x": 440,
+  "y": 9310
+ },
+ {
+  "name": "Window-Night",
+  "title": "A window past midnight",
+  "x": 880,
+  "y": 9310
+ },
+ {
+  "name": "Window-Delete",
+  "title": "Deleting a window that is in use",
+  "x": 1320,
+  "y": 9310
+ },
+ {
+  "name": "Settings-Manage",
+  "title": "Settings: Manage",
+  "x": 0,
+  "y": 10550
+ },
+ {
+  "name": "Settings-Places",
+  "title": "Settings: Places",
+  "x": 440,
+  "y": 10550
+ },
+ {
+  "name": "Settings-PlacesEmpty",
+  "title": "Settings: no Places",
+  "x": 880,
+  "y": 10550
+ },
+ {
+  "name": "Settings-Windows",
+  "title": "Settings: Time windows",
+  "x": 1320,
+  "y": 10550
+ },
+ {
+  "name": "Settings-WindowsEmpty",
+  "title": "Settings: no time windows",
+  "x": 1760,
+  "y": 10550
+ },
+ {
+  "name": "Time",
+  "title": "Time: the sister page, with the coming week on top",
+  "x": 0,
+  "y": 11650
+ },
+ {
+  "name": "Time-Empty",
+  "title": "Time, empty",
+  "x": 440,
+  "y": 11650
+ },
+ {
+  "name": "Next-Back",
+  "title": "Next at the shops: one Outcome has just come back",
+  "x": 0,
+  "y": 13110
+ },
+ {
+  "name": "Next-Hidden",
+  "title": "Everything is waiting: quiet, not empty",
+  "x": 440,
+  "y": 13110
+ },
+ {
+  "name": "Next-Nothing",
+  "title": "Nothing on Next: truly empty, for contrast",
+  "x": 880,
+  "y": 13110
+ },
+ {
+  "name": "Next-Unknown",
+  "title": "Location unknown: one calm line",
+  "x": 1320,
+  "y": 13110
+ },
+ {
+  "name": "Next-Refused",
+  "title": "Location refused: the same line, with a way on",
+  "x": 1760,
+  "y": 13110
+ },
+ {
+  "name": "Ritual-UpNext",
+  "title": "Daily Planning: Up Next",
+  "x": 0,
+  "y": 14350
+ },
+ {
+  "name": "Ritual-Timeline",
+  "title": "Today’s Schedule: placed after opening, or saying why not",
+  "x": 440,
+  "y": 14350
+ },
+ {
+  "name": "Ritual-Habits",
+  "title": "Daily Planning: Habits lead with the Place",
+  "x": 880,
+  "y": 14350
+ },
+ {
+  "name": "Ritual-Shutdown",
+  "title": "Evening Shutdown: the Place is closed tomorrow",
+  "x": 1320,
+  "y": 14350
+ },
+ {
+  "name": "Ritual-Weekly",
+  "title": "Weekly Review: when it opens this coming week",
+  "x": 1760,
+  "y": 14350
+ },
+ {
+  "name": "Habit-Detail",
+  "title": "Habit detail: a Place row after Labels",
+  "x": 0,
+  "y": 15590
+ },
+ {
+  "name": "Habit-List",
+  "title": "Habits list: the Place leads the second line",
+  "x": 440,
+  "y": 15590
+ },
+ {
+  "name": "Small-Window",
+  "title": "320 dp, text at 130%: hours stack under the day",
+  "x": 0,
+  "y": 16730
+ },
+ {
+  "name": "Small-Point",
+  "title": "320 dp, text at 130%: setting the point",
+  "x": 400,
+  "y": 16730
+ },
+ {
+  "name": "Small-Places",
+  "title": "320 dp, text at 130%: marks wrap, never cut",
+  "x": 800,
+  "y": 16730
+ },
+ {
+  "name": "Small-Outcome",
+  "title": "320 dp, text at 130%: the lines wrap under their glyph",
+  "x": 1200,
+  "y": 16730
+ },
+ {
+  "name": "Small-Time",
+  "title": "320 dp, text at 130%: the sheet scrolls, Save stays",
+  "x": 1600,
+  "y": 16730
+ },
+ {
+  "name": "Wide-Places",
+  "title": "Places: list and map side by side. The focused row rings its pin",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Wide-Choose",
+  "title": "Choosing stops on the map or in the list, then Navigate",
+  "x": 1520,
+  "y": 0
+ },
+ {
+  "name": "Wide-Editor",
+  "title": "Editing a Place: the map beside the form",
+  "x": 0,
+  "y": 1360
+ },
+ {
+  "name": "Wide-Picker",
+  "title": "Outcome detail: the Place picker opens beside its line",
+  "x": 1520,
+  "y": 1360
+ },
+ {
+  "name": "Wide-Filter",
+  "title": "Next: setting the Place filter from the sidebar",
+  "x": 0,
+  "y": 2720
+ },
+ {
+  "name": "Wide-NextFiltered",
+  "title": "Next, filtered by Place, on a computer that knows where it is",
+  "x": 1520,
+  "y": 2720
+ },
+ {
+  "name": "Wide-Time",
+  "title": "Time: list and week side by side, as Places has its map",
+  "x": 3040,
+  "y": 2720
+ },
+ {
+  "name": "Wide-Planning",
+  "title": "Daily Planning: the marks in Up Next and on the timeline",
+  "x": 4560,
+  "y": 2720
+ },
+ {
+  "name": "Mid-Places",
+  "title": "840 px: the map sits above the list again",
+  "x": 0,
+  "y": 4080
+ },
+ {
+  "name": "Mid-Editor",
+  "title": "840 px: the editor with its map on top",
+  "x": 920,
+  "y": 4080
+ },
+ {
+  "name": "iPhone-First",
+  "title": "The first map picker, after “Right ho”: the iPhone asks",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "iPhone-Ask",
+  "title": "Arrivals: Jeeves names the iPhone’s own words",
+  "x": 470,
+  "y": 0
+ },
+ {
+  "name": "iPhone-Always",
+  "title": "Then the iPhone asks its second question",
+  "x": 940,
+  "y": 0
+ },
+ {
+  "name": "iPhone-Refused",
+  "title": "Refused: the iPhone asks only once, so the way is Settings",
+  "x": 1410,
+  "y": 0
+ },
+ {
+  "name": "iPhone-Twenty",
+  "title": "More than 20 Places: the three not watched are named first",
+  "x": 1880,
+  "y": 0
+ },
+ {
+  "name": "iPhone-Unwatched",
+  "title": "The same, on the Place itself",
+  "x": 2350,
+  "y": 0
+ },
+ {
+  "name": "Mac-Ask",
+  "title": "Mac: arrivals, with the Mac’s own words",
+  "x": 0,
+  "y": 1420
+ },
+ {
+  "name": "Computer-NoArrival",
+  "title": "A computer that cannot tell arrivals: no switch, nothing greyed out",
+  "x": 1080,
+  "y": 1420
+ },
+ {
+  "name": "Computer-NoSearch",
+  "title": "No address search: the map and the typed point remain",
+  "x": 2160,
+  "y": 1420
+ },
+ {
+  "name": "Computer-Next",
+  "title": "Location not allowed on this computer: every Outcome shows, with its Place",
+  "x": 3240,
+  "y": 1420
+ },
+ {
+  "name": "Computer-Settings",
+  "title": "Refused: where to change it, on each system",
+  "x": 3800,
+  "y": 1420
+ },
+ {
+  "name": "Web-Editor",
+  "title": "Web: no locate icon, no arrivals",
+  "x": 0,
+  "y": 2700
+ },
+ {
+  "name": "Web-New",
+  "title": "Web: a new Place starts from the whole world",
+  "x": 1080,
+  "y": 2700
+ },
+ {
+  "name": "Web-Places",
+  "title": "Web: nothing is Elsewhere, and there is no “You” on the map",
+  "x": 2160,
+  "y": 2700
+ },
+ {
+  "name": "Web-Filter",
+  "title": "Web: the Place filter’s list without “Where I am”",
+  "x": 3240,
+  "y": 2700
+ },
+ {
+  "name": "Key",
+  "title": "Every mark and pin, and where each is used",
+  "x": 0,
+  "y": 3980
+ }
+]
