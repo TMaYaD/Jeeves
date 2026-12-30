@@ -9,6 +9,42 @@ How Places and times look and behave across Jeeves: the Places and Time pages, m
 
 Where this file and the canvas source differ, this file wins. The navigation drawer and the Settings list in the pictures are only a setting for the screens: "Projects" there is today's **Folders**, and the counts beside the pages are not part of this design.
 
+## Who builds what
+
+| Sections | Slice | Issue |
+|---|---|---|
+| E1–E4, E6, E9 | Set a Place's point on a map | [#1709](https://github.com/TMaYaD/Jeeves/issues/1709) |
+| E5, D3 | Choose from the matching addresses when I look for a Place | [#1710](https://github.com/TMaYaD/Jeeves/issues/1710) |
+| E7 | Read a Place's hours on the clock of where it is, without picking a time zone | [#1711](https://github.com/TMaYaD/Jeeves/issues/1711) |
+| O4 | See hours in another time zone in my own time as well | [#1712](https://github.com/TMaYaD/Jeeves/issues/1712) |
+| O6 | Set an Outcome's own time on another city's clock | [#1713](https://github.com/TMaYaD/Jeeves/issues/1713) |
+| O1, O2 | Read an Outcome's Place, time and due date as plain lines | [#1714](https://github.com/TMaYaD/Jeeves/issues/1714) |
+| O5 | Go back to the Place's hours from the time sheet | [#1715](https://github.com/TMaYaD/Jeeves/issues/1715) |
+| O3 | Be told when an Outcome is due before its time opens | [#1716](https://github.com/TMaYaD/Jeeves/issues/1716) |
+| P3, P4, P5 | Choose errand stops by Place, in the order I want them | [#1717](https://github.com/TMaYaD/Jeeves/issues/1717) |
+| P5 | Hand over every errand stop when there are two routes, or no map app | [#1718](https://github.com/TMaYaD/Jeeves/issues/1718) |
+| P2, T2 | See every reason an Outcome is waiting on the Places and Time pages | [#1719](https://github.com/TMaYaD/Jeeves/issues/1719) |
+| T1 | See when my windows are open over the coming week | [#1720](https://github.com/TMaYaD/Jeeves/issues/1720) |
+| N2, N3 | See what opens next, and what is nearest, when Next is quiet | [#1721](https://github.com/TMaYaD/Jeeves/issues/1721) |
+| N1 | See which Outcomes have just come back to Next | [#1722](https://github.com/TMaYaD/Jeeves/issues/1722) |
+| P7 | See what is due here when I open an arrival notification | [#1723](https://github.com/TMaYaD/Jeeves/issues/1723) |
+| O7 | See how far each Place is, and its hours, when choosing one | [#1724](https://github.com/TMaYaD/Jeeves/issues/1724) |
+| A1, A2, W1–W3, S | See what uses a Place or a time window, and what it does, before I change it | [#1725](https://github.com/TMaYaD/Jeeves/issues/1725) |
+| R3 | See when a Place opens next before rolling an Outcome over | [#1726](https://github.com/TMaYaD/Jeeves/issues/1726) |
+| R1, R2 | Read why an Outcome does not fit its time on the day's timeline | [#1727](https://github.com/TMaYaD/Jeeves/issues/1727) |
+| R4 | See a Place's opening times for the week in the Weekly Review | [#1728](https://github.com/TMaYaD/Jeeves/issues/1728) |
+| Marks, R1, H | Tell where and when from the rest at a glance on every list | [#1729](https://github.com/TMaYaD/Jeeves/issues/1729) |
+| F3, F4, F8 | Filter for Outcomes without a Place or without a time | [#1730](https://github.com/TMaYaD/Jeeves/issues/1730) |
+| F1, F4–F7, D4 | Filter for Outcomes near a point | [#1731](https://github.com/TMaYaD/Jeeves/issues/1731) |
+| F2, F4, F5, F7 | Filter for Outcomes I could do at a given time | [#1732](https://github.com/TMaYaD/Jeeves/issues/1732) |
+| P1, P6 | The map on the Places page | [#1091](https://github.com/TMaYaD/Jeeves/issues/1091) |
+| D1, D2 | Location and address search on iPhone and Mac | [#1455](https://github.com/TMaYaD/Jeeves/issues/1455) |
+| D3 | Location and address search on Linux and Windows | [#1498](https://github.com/TMaYaD/Jeeves/issues/1498) |
+| D1 | Arrivals on iPhone | [#1456](https://github.com/TMaYaD/Jeeves/issues/1456) |
+| D2 | Arrivals on the Mac | [#1490](https://github.com/TMaYaD/Jeeves/issues/1490) |
+
+Design issues this answers: [#1219](https://github.com/TMaYaD/Jeeves/issues/1219) (Place filter), [#1218](https://github.com/TMaYaD/Jeeves/issues/1218) (time filter). Already built as designed, so in no issue: O8 and the arrival steps in A3.
+
 ## Rules that apply everywhere
 
 - Only Next hides. No "Show all", no "N hidden", no "I am at…" picker. Without a location, nothing is hidden by Place.
