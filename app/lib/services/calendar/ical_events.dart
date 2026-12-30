@@ -4,6 +4,7 @@
 /// can carry an event's fields. An event that cannot be understood is left out.
 library;
 
+import 'package:rrule/rrule.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../models/place_time_zone.dart';
@@ -19,36 +20,62 @@ Set<String> unknownTimeZoneIds(Iterable<String> texts) => {
 
 /// The events in [texts] that overlap [from]..[to], in local time.
 ///
-/// Each text is a bare `VEVENT` or a `VCALENDAR` with several. Cancelled
-/// events are left out, as are those the attendee with [ownEmail] declined.
+/// Each text is a bare `VEVENT` or a `VCALENDAR` with several. A repeating
+/// event is expanded. Cancelled events and occurrences are left out, as are
+/// those the attendee with [ownEmail] declined. [timeZoneTexts] holds the
+/// `VTIMEZONE` text of each zone id the tz database does not know.
 List<CalendarEvent> icalEventsWithin(
   Iterable<String> texts, {
   required DateTime from,
   required DateTime to,
   required String calendarId,
   String? ownEmail,
+  Map<String, String> timeZoneTexts = const {},
 }) {
-  final found = <CalendarEvent>[];
+  final zones = _Zones(timeZoneTexts);
+  final events = <_Event>[];
   for (final component in _eventsIn(texts)) {
     try {
-      final event = _Event.read(component);
-      if (event.isCancelled || event.isDeclinedBy(ownEmail)) continue;
-      final start = event.start.instant;
-      final end = event.endFor(event.start);
-      if (!_overlaps(start, end, from, to)) continue;
-      found.add(CalendarEvent(
-        id: '$calendarId:${event.uid}:${start.millisecondsSinceEpoch}',
-        title: event.title,
-        start: start.toLocal(),
-        end: end.toLocal(),
-        isAllDay: event.start.isDate,
-      ));
+      events.add(_Event.read(component, zones));
     } on Object {
       // Not printed or rethrown: it may hold an event field.
       continue;
     }
   }
-  return found;
+
+  // The occurrences of a series that an event of their own replaces.
+  final replaced = <String, Set<DateTime>>{};
+  for (final event in events) {
+    if (event.replaces case final occurrence?) {
+      (replaced[event.uid] ??= {}).add(occurrence);
+    }
+  }
+
+  // By id, so that an occurrence handed over twice is one event.
+  final found = <String, CalendarEvent>{};
+  for (final event in events) {
+    if (event.isCancelled || event.isDeclinedBy(ownEmail)) continue;
+    try {
+      for (final (start, end) in event.occurrences(
+        from: from,
+        to: to,
+        replaced: replaced[event.uid] ?? const {},
+      )) {
+        if (!_overlaps(start, end, from, to)) continue;
+        final id = '$calendarId:${event.uid}:${start.millisecondsSinceEpoch}';
+        found[id] = CalendarEvent(
+          id: id,
+          title: event.title,
+          start: start.toLocal(),
+          end: end.toLocal(),
+          isAllDay: event.start.isDate,
+        );
+      }
+    } on Object {
+      continue;
+    }
+  }
+  return found.values.toList();
 }
 
 bool _overlaps(DateTime start, DateTime end, DateTime from, DateTime to) =>
@@ -71,6 +98,13 @@ class _Component {
   final String name;
   final List<_Property> properties = [];
   final List<_Component> children = [];
+
+  /// Every value of the properties called [name], lists taken apart.
+  List<String> values(String name) => [
+        for (final property in properties)
+          if (property.name == name)
+            ...name == 'RRULE' ? [property.value] : property.value.split(','),
+      ];
 
   _Property? property(String name) {
     for (final property in properties) {
@@ -147,14 +181,22 @@ Iterable<_Component> _eventsIn(Iterable<String> texts) sync* {
 
 abstract class _Zone {
   DateTime instantOf(DateTime wall);
+  DateTime wallOf(DateTime instant);
 }
 
-class _UtcZone implements _Zone {
-  const _UtcZone();
+class _FixedZone implements _Zone {
+  const _FixedZone(this.offset);
+
+  final Duration offset;
 
   @override
-  DateTime instantOf(DateTime wall) => wall;
+  DateTime instantOf(DateTime wall) => wall.subtract(offset);
+
+  @override
+  DateTime wallOf(DateTime instant) => instant.add(offset);
 }
+
+const _utcZone = _FixedZone(Duration.zero);
 
 class _LocalZone implements _Zone {
   const _LocalZone();
@@ -163,6 +205,13 @@ class _LocalZone implements _Zone {
   DateTime instantOf(DateTime wall) => DateTime(wall.year, wall.month,
           wall.day, wall.hour, wall.minute, wall.second)
       .toUtc();
+
+  @override
+  DateTime wallOf(DateTime instant) {
+    final local = instant.toLocal();
+    return DateTime.utc(local.year, local.month, local.day, local.hour,
+        local.minute, local.second);
+  }
 }
 
 class _DatabaseZone implements _Zone {
@@ -177,6 +226,98 @@ class _DatabaseZone implements _Zone {
             .millisecondsSinceEpoch,
         isUtc: true,
       );
+
+  @override
+  DateTime wallOf(DateTime instant) {
+    final there = tz.TZDateTime.from(instant, location);
+    return DateTime.utc(there.year, there.month, there.day, there.hour,
+        there.minute, there.second);
+  }
+}
+
+/// One `STANDARD` or `DAYLIGHT` part of a `VTIMEZONE`: from each of its
+/// onsets, the zone's clock is [offsetTo] ahead of UTC.
+class _Observance {
+  _Observance._(
+      this.start, this.offsetFrom, this.offsetTo, this.rule, this.dates);
+
+  factory _Observance.read(_Component part) {
+    DateTime wall(String value) => _readWall(value).$1;
+
+    final offsetFrom = _readOffset(part.property('TZOFFSETFROM')!.value);
+    final ruleValue = part.property('RRULE')?.value;
+    return _Observance._(
+      wall(part.property('DTSTART')!.value),
+      offsetFrom,
+      _readOffset(part.property('TZOFFSETTO')!.value),
+      ruleValue == null
+          ? null
+          : _readRule(ruleValue, _FixedZone(offsetFrom), isDate: false),
+      [for (final value in part.values('RDATE')) wall(value)],
+    );
+  }
+
+  final DateTime start;
+  final Duration offsetFrom;
+  final Duration offsetTo;
+  final RecurrenceRule? rule;
+  final List<DateTime> dates;
+
+  /// The latest onset at or before [wall], null when there is none.
+  DateTime? onsetAtOrBefore(DateTime wall) {
+    if (wall.isBefore(start)) return null;
+    var latest = start;
+    void take(Iterable<DateTime> onsets) {
+      for (final onset in onsets) {
+        if (!onset.isAfter(wall) && onset.isAfter(latest)) latest = onset;
+      }
+    }
+
+    take(dates);
+    if (rule case final rule?) {
+      Iterable<DateTime> onsets(DateTime? after) => rule.getInstances(
+            start: start,
+            after: after != null && after.isAfter(start) ? after : null,
+            before: wall,
+            includeBefore: true,
+          );
+      // Rules often start centuries back: look at the last two years first.
+      final recent =
+          onsets(wall.subtract(const Duration(days: 731))).toList();
+      take(recent.isEmpty ? onsets(null) : recent);
+    }
+    return latest;
+  }
+}
+
+/// A zone as the store describes it, for an id the tz database does not know.
+class _DescribedZone implements _Zone {
+  _DescribedZone(this.observances);
+
+  final List<_Observance> observances;
+
+  Duration _offsetAt(DateTime wall) {
+    DateTime? latest;
+    Duration? offset;
+    for (final observance in observances) {
+      final onset = observance.onsetAtOrBefore(wall);
+      if (onset != null && (latest == null || onset.isAfter(latest))) {
+        latest = onset;
+        offset = observance.offsetTo;
+      }
+    }
+    return offset ??
+        observances
+            .reduce((a, b) => a.start.isBefore(b.start) ? a : b)
+            .offsetFrom;
+  }
+
+  @override
+  DateTime instantOf(DateTime wall) => wall.subtract(_offsetAt(wall));
+
+  @override
+  DateTime wallOf(DateTime instant) =>
+      instant.add(_offsetAt(instant.add(_offsetAt(instant))));
 }
 
 /// The tz database's zone for [id], which may carry a prefix of its own, as in
@@ -190,6 +331,29 @@ tz.Location? _tzLocation(String id) {
               parts.sublist(parts.length - count).join('/')))
           .nonNulls
           .firstOrNull;
+}
+
+/// The zones of one read.
+class _Zones {
+  _Zones(this.texts);
+
+  final Map<String, String> texts;
+  final Map<String, _Zone> _known = {};
+
+  _Zone zone(String id) => _known[id] ??= _find(id);
+
+  _Zone _find(String id) {
+    final location = _tzLocation(id);
+    if (location != null) return _DatabaseZone(location);
+    final observances = [
+      for (final root in _parse(texts[id] ?? ''))
+        for (final zone in [root, ...root.children])
+          if (zone.name == 'VTIMEZONE')
+            for (final part in zone.children) _Observance.read(part),
+    ];
+    if (observances.isEmpty) throw const FormatException('Unknown time zone');
+    return _DescribedZone(observances);
+  }
 }
 
 // Values.
@@ -209,24 +373,61 @@ class _Time {
 final _dateTimePattern =
     RegExp(r'^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$');
 
-_Time _readTime(String value, String? zoneId) {
+/// The wall-clock fields of [value], whether it is a date, and whether it is
+/// in UTC.
+(DateTime, bool isDate, bool isUtc) _readWall(String value) {
   final match = _dateTimePattern.firstMatch(value.trim());
   if (match == null) throw const FormatException('Not a date or time');
   int field(int group) => int.parse(match.group(group) ?? '0');
-  final wall = DateTime.utc(
-      field(1), field(2), field(3), field(4), field(5), field(6));
-  final isDate = match.group(4) == null;
-  final _Zone zone;
-  if (match.group(7) != null) {
-    zone = const _UtcZone();
-  } else if (isDate || zoneId == null) {
-    zone = const _LocalZone();
-  } else {
-    final location = _tzLocation(zoneId);
-    if (location == null) throw const FormatException('Unknown time zone');
-    zone = _DatabaseZone(location);
-  }
+  return (
+    DateTime.utc(field(1), field(2), field(3), field(4), field(5), field(6)),
+    match.group(4) == null,
+    match.group(7) != null,
+  );
+}
+
+_Time _readTime(String value, String? zoneId, _Zones zones) {
+  final (wall, isDate, isUtc) = _readWall(value);
+  final _Zone zone = isUtc
+      ? _utcZone
+      : isDate || zoneId == null
+          ? const _LocalZone()
+          : zones.zone(zoneId);
   return _Time(wall, zone, isDate: isDate);
+}
+
+final _offsetPattern = RegExp(r'^([+-])(\d{2})(\d{2})(\d{2})?$');
+
+Duration _readOffset(String value) {
+  final match = _offsetPattern.firstMatch(value.trim());
+  if (match == null) throw const FormatException('Not a UTC offset');
+  int field(int group) => int.parse(match.group(group) ?? '0');
+  final offset =
+      Duration(hours: field(2), minutes: field(3), seconds: field(4));
+  return match[1] == '-' ? -offset : offset;
+}
+
+/// An `RRULE`, its `UNTIL` on the clock of [zone], as `rrule` compares it.
+RecurrenceRule _readRule(String value, _Zone zone, {required bool isDate}) {
+  final parts = <String>[];
+  for (var part in value.toUpperCase().split(';')) {
+    // `rrule` knows only weeks that start on Monday.
+    if (part.startsWith('WKST=') && part != 'WKST=MO') continue;
+    if (part.startsWith('UNTIL=')) {
+      var (until, untilIsDate, isUtc) = _readWall(part.substring(6));
+      if (isUtc) until = zone.wallOf(until);
+      // A date as the end of a timed series includes that day.
+      if (untilIsDate && !isDate) {
+        until = until.add(const Duration(hours: 23, minutes: 59, seconds: 59));
+      }
+      String two(int field) => '$field'.padLeft(2, '0');
+      part = 'UNTIL=${'${until.year}'.padLeft(4, '0')}${two(until.month)}'
+          '${two(until.day)}T${two(until.hour)}${two(until.minute)}'
+          '${two(until.second)}';
+    }
+    parts.add(part);
+  }
+  return RecurrenceRule.fromString('RRULE:${parts.join(';')}');
 }
 
 final _durationPattern = RegExp(
@@ -246,6 +447,11 @@ class _Length {
     );
   }
 
+  /// Whole days between dates, so a clock change does not move the end.
+  factory _Length.between(_Time start, _Time end) => start.isDate
+      ? _Length(days: end.wall.difference(start.wall).inDays)
+      : _Length(exact: end.instant.difference(start.instant));
+
   final int days;
   final Duration exact;
 
@@ -263,11 +469,11 @@ String _unescape(String text) => text.replaceAllMapped(_textEscape,
 // Events.
 
 class _Event {
-  _Event._(this.component, this.start, this.length);
+  _Event._(this.component, this.start, this.length, this.zones);
 
-  factory _Event.read(_Component component) {
+  factory _Event.read(_Component component, _Zones zones) {
     _Time time(_Property property) =>
-        _readTime(property.value, property.parameters['TZID']);
+        _readTime(property.value, property.parameters['TZID'], zones);
 
     final startProperty = component.property('DTSTART');
     if (startProperty == null) throw const FormatException('No start');
@@ -277,22 +483,19 @@ class _Event {
     final endProperty = component.property('DTEND');
     final durationProperty = component.property('DURATION');
     if (endProperty != null) {
-      final end = time(endProperty);
-      // Whole days between dates, so a clock change does not move the end.
-      length = start.isDate
-          ? _Length(days: end.wall.difference(start.wall).inDays)
-          : _Length(exact: end.instant.difference(start.instant));
+      length = _Length.between(start, time(endProperty));
     } else if (durationProperty != null) {
       length = _Length.parse(durationProperty.value);
     } else {
       length = _Length(days: start.isDate ? 1 : 0);
     }
-    return _Event._(component, start, length);
+    return _Event._(component, start, length, zones);
   }
 
   final _Component component;
   final _Time start;
   final _Length length;
+  final _Zones zones;
 
   String get uid => component.property('UID')?.value ?? '';
 
@@ -310,6 +513,85 @@ class _Event {
         property.parameters['PARTSTAT']?.toUpperCase() == 'DECLINED');
   }
 
-  /// The end of the occurrence that starts at [occurrence], in UTC.
-  DateTime endFor(_Time occurrence) => length.after(occurrence);
+  /// The instant of the occurrence of a series that this event stands in for,
+  /// null when it stands in for none or that cannot be read.
+  DateTime? get replaces {
+    final property = component.property('RECURRENCE-ID');
+    if (property == null) return null;
+    try {
+      return _readTime(property.value, property.parameters['TZID'], zones)
+          .instant;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// When this event takes place, as start and end in UTC. A series gives the
+  /// occurrences that can overlap [from]..[to], less those [replaced].
+  Iterable<(DateTime, DateTime)> occurrences({
+    required DateTime from,
+    required DateTime to,
+    required Set<DateTime> replaced,
+  }) {
+    final own = (start.instant, length.after(start));
+    final rules = component.values('RRULE');
+    final added = component.properties.where((p) => p.name == 'RDATE');
+    // An event that stands in for an occurrence happens once, as written.
+    if (component.property('RECURRENCE-ID') != null ||
+        (rules.isEmpty && added.isEmpty)) {
+      return [own];
+    }
+
+    final found = <DateTime, DateTime>{own.$1: own.$2};
+    void add(_Time time, _Length length) =>
+        found[time.instant] = length.after(time);
+
+    for (final property in added) {
+      final zoneId = property.parameters['TZID'];
+      for (final value in property.value.split(',')) {
+        // A period gives its own end, or how long it lasts.
+        final period = value.split('/');
+        final time = _readTime(period.first, zoneId, zones);
+        add(
+          time,
+          period.length < 2
+              ? length
+              : period[1].contains('P')
+                  ? _Length.parse(period[1])
+                  : _Length.between(
+                      time, _readTime(period[1], zoneId, zones)),
+        );
+      }
+    }
+
+    // `rrule` works on wall-clock times: expand on the event's own clock, with
+    // room to spare on both sides, and convert each occurrence.
+    const spare = Duration(days: 2);
+    final after = start.zone
+        .wallOf(from.toUtc())
+        .subtract(Duration(days: length.days) + length.exact + spare);
+    final before = start.zone.wallOf(to.toUtc()).add(spare);
+    if (!before.isBefore(start.wall)) {
+      for (final value in rules) {
+        final rule = _readRule(value, start.zone, isDate: start.isDate);
+        for (final wall in rule.getInstances(
+          start: start.wall,
+          after: after.isBefore(start.wall) ? null : after,
+          before: before,
+        )) {
+          add(_Time(wall, start.zone, isDate: start.isDate), length);
+        }
+      }
+    }
+
+    for (final property
+        in component.properties.where((p) => p.name == 'EXDATE')) {
+      for (final value in property.value.split(',')) {
+        found.remove(
+            _readTime(value, property.parameters['TZID'], zones).instant);
+      }
+    }
+    replaced.forEach(found.remove);
+    return [for (final MapEntry(:key, :value) in found.entries) (key, value)];
+  }
 }

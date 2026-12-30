@@ -14,6 +14,7 @@ List<CalendarEvent> _read(
   DateTime? from,
   DateTime? to,
   String? ownEmail,
+  Map<String, String> timeZoneTexts = const {},
 }) =>
     icalEventsWithin(
       texts,
@@ -21,7 +22,46 @@ List<CalendarEvent> _read(
       to: to ?? _to,
       calendarId: 'work',
       ownEmail: ownEmail,
+      timeZoneTexts: timeZoneTexts,
     );
+
+/// The start of each event read over March and April 2030, in order.
+List<DateTime> _starts(List<String> texts) => (_read(texts,
+        from: DateTime(2030, 3, 1), to: DateTime(2030, 5, 1))
+      ..sort((a, b) => a.start.compareTo(b.start)))
+    .map((e) => e.start)
+    .toList();
+
+/// Local 09:00 on each of [days] of March 2030 (a day past 31 is in April).
+List<DateTime> _nineOn(List<int> days) =>
+    [for (final day in days) DateTime(2030, 3, day, 9)];
+
+/// A repeating event at 09:00 local, first on [day] of March 2030.
+String _repeating(int day, String rule, [List<String> more = const []]) =>
+    _vevent([
+      'DTSTART:203003${'$day'.padLeft(2, '0')}T090000',
+      'DTEND:203003${'$day'.padLeft(2, '0')}T100000',
+      'RRULE:$rule',
+      ...more,
+    ]);
+
+/// A zone as Outlook writes it: its own name, rules starting in 1601.
+const _outlookZone = 'W. Europe Standard Time';
+const _outlookZoneText = 'BEGIN:VTIMEZONE\r\n'
+    'TZID:$_outlookZone\r\n'
+    'BEGIN:STANDARD\r\n'
+    'DTSTART:16010101T030000\r\n'
+    'TZOFFSETFROM:+0200\r\n'
+    'TZOFFSETTO:+0100\r\n'
+    'RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10\r\n'
+    'END:STANDARD\r\n'
+    'BEGIN:DAYLIGHT\r\n'
+    'DTSTART:16010101T020000\r\n'
+    'TZOFFSETFROM:+0100\r\n'
+    'TZOFFSETTO:+0200\r\n'
+    'RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\n'
+    'END:DAYLIGHT\r\n'
+    'END:VTIMEZONE\r\n';
 
 CalendarEvent _single(List<String> lines) => _read([_vevent(lines)]).single;
 
@@ -211,5 +251,199 @@ void main() {
 
     expect(unknownTimeZoneIds(texts), {'W. Europe Standard Time'});
     expect(_read(texts), isEmpty);
+  });
+
+  group('repeating events', () {
+    test('daily, up to its COUNT', () {
+      expect(
+        _starts([_repeating(15, 'FREQ=DAILY;COUNT=3')]),
+        _nineOn([15, 16, 17]),
+      );
+    });
+
+    test('weekly on two days', () {
+      expect(
+        _starts([_repeating(11, 'FREQ=WEEKLY;BYDAY=MO,TH;COUNT=4')]),
+        _nineOn([11, 14, 18, 21]),
+      );
+    });
+
+    test('monthly on the second Tuesday', () {
+      expect(
+        _starts([_repeating(12, 'FREQ=MONTHLY;BYDAY=2TU')]),
+        _nineOn([12, 40]),
+      );
+    });
+
+    test('the start counts even where the rule does not give it', () {
+      expect(
+        _starts([_repeating(15, 'FREQ=WEEKLY;BYDAY=MO;UNTIL=20300320')]),
+        _nineOn([15, 18]),
+      );
+    });
+
+    test('a UTC UNTIL still gives the last day in a zone ahead of UTC', () {
+      final text = _vevent([
+        'DTSTART;TZID=Pacific/Auckland:20300315T090000',
+        'RRULE:FREQ=DAILY;UNTIL=20300316T200000Z',
+      ]);
+
+      // 09:00 on the 17th in Auckland (UTC+13) is 20:00 UTC on the 16th.
+      expect(_starts([text]), [_utc(14, 20), _utc(15, 20), _utc(16, 20)]);
+    });
+
+    test('a meeting keeps its time of day across a clock change', () {
+      final text = _vevent([
+        'DTSTART;TZID=Europe/Berlin:20300322T090000',
+        'RRULE:FREQ=WEEKLY;COUNT=3',
+      ]);
+
+      expect(_starts([text]), [
+        _utc(22, 8),
+        _utc(29, 8),
+        DateTime.utc(2030, 4, 5, 7).toLocal(),
+      ]);
+    });
+
+    test('a series that began years ago is read today', () {
+      final text = _vevent([
+        'DTSTART:20200103T090000',
+        'RRULE:FREQ=WEEKLY',
+      ]);
+
+      expect(
+        _read([text], from: DateTime(2030, 3, 15), to: DateTime(2030, 3, 16))
+            .single
+            .start,
+        DateTime(2030, 3, 15, 9),
+      );
+    });
+
+    test('an all-day series covers each day', () {
+      final events = _read([
+        _vevent([
+          'DTSTART;VALUE=DATE:20300315',
+          'RRULE:FREQ=DAILY;UNTIL=20300316',
+        ]),
+      ]);
+
+      expect(events.map((e) => (e.start, e.end, e.isAllDay)), [
+        (DateTime(2030, 3, 15), DateTime(2030, 3, 16), true),
+        (DateTime(2030, 3, 16), DateTime(2030, 3, 17), true),
+      ]);
+    });
+
+    test('EXDATE removes occurrences, RDATE adds them', () {
+      final text = _repeating(15, 'FREQ=DAILY;COUNT=4', [
+        'EXDATE:20300316T090000,20300317T090000',
+        'RDATE:20300325T090000',
+      ]);
+
+      expect(_starts([text]), _nineOn([15, 18, 25]));
+    });
+
+    String changed(String recurrenceId, List<String> lines) =>
+        _vevent(['RECURRENCE-ID:$recurrenceId', ...lines]);
+
+    test('an occurrence moved into the range is there, one moved out is not',
+        () {
+      final texts = [
+        _repeating(14, 'FREQ=DAILY;COUNT=3'),
+        // The 14th moves to the 20th, the 20th is not otherwise in the series.
+        changed('20300314T090000', ['DTSTART:20300320T120000']),
+      ];
+
+      expect(
+        _read(texts, from: DateTime(2030, 3, 14), to: DateTime(2030, 3, 15)),
+        isEmpty,
+      );
+      expect(
+        _read(texts, from: DateTime(2030, 3, 20), to: DateTime(2030, 3, 21))
+            .single
+            .start,
+        DateTime(2030, 3, 20, 12),
+      );
+    });
+
+    test('a cancelled or declined occurrence is left out', () {
+      final texts = [
+        _repeating(14, 'FREQ=DAILY;COUNT=3'),
+        changed('20300314T090000',
+            ['DTSTART:20300314T090000', 'STATUS:CANCELLED']),
+        changed('20300315T090000', [
+          'DTSTART:20300315T090000',
+          'ATTENDEE;PARTSTAT=DECLINED:mailto:me@example.org',
+        ]),
+      ];
+
+      expect(
+        _read(texts, ownEmail: 'me@example.org').map((e) => e.start),
+        _nineOn([16]),
+      );
+    });
+
+    test('an occurrence handed over twice is one event', () {
+      final override = changed('20300314T090000', ['DTSTART:20300314T110000']);
+
+      expect(_read([override, override]), hasLength(1));
+    });
+
+    test('a week that starts on Sunday does not lose the series', () {
+      expect(
+        _starts([_repeating(15, 'FREQ=WEEKLY;WKST=SU;COUNT=2')]),
+        _nineOn([15, 22]),
+      );
+    });
+
+    test('a rule that cannot be understood does not hide other events', () {
+      final events = _read([
+        _repeating(15, 'FREQ=SOMETIMES'),
+        _vevent(uid: 'good', ['DTSTART:20300315T090000']),
+      ]);
+
+      expect(events.map((e) => e.id.split(':')[1]), ['good']);
+    });
+  });
+
+  group('a zone the store has to describe', () {
+    CalendarEvent read(String start) => _read(
+          [
+            _vevent(['DTSTART;TZID=$_outlookZone:$start']),
+          ],
+          from: DateTime(2030),
+          to: DateTime(2031),
+          timeZoneTexts: {_outlookZone: _outlookZoneText},
+        ).single;
+
+    test('is read in summer', () {
+      expect(read('20300715T090000').start,
+          DateTime.utc(2030, 7, 15, 7).toLocal());
+    });
+
+    test('is read in winter', () {
+      expect(read('20300115T090000').start,
+          DateTime.utc(2030, 1, 15, 8).toLocal());
+      expect(read('20301115T090000').start,
+          DateTime.utc(2030, 11, 15, 8).toLocal());
+    });
+
+    test('keeps a series on its clock', () {
+      final events = _read(
+        [
+          _vevent([
+            'DTSTART;TZID=$_outlookZone:20300329T090000',
+            'RRULE:FREQ=WEEKLY;UNTIL=20300405T070000Z',
+          ]),
+        ],
+        from: DateTime(2030, 3, 1),
+        to: DateTime(2030, 5, 1),
+        timeZoneTexts: {_outlookZone: _outlookZoneText},
+      );
+
+      expect(events.map((e) => e.start), [
+        _utc(29, 8),
+        DateTime.utc(2030, 4, 5, 7).toLocal(),
+      ]);
+    });
   });
 }
