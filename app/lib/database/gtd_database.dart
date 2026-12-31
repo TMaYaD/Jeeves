@@ -52,7 +52,7 @@ export 'daos/focus_session_dao.dart'
 part 'gtd_database.g.dart';
 
 @DriftDatabase(
-  tables: [Todos, Tags, TodoTags, TimeLogs, Sprints, FocusSessions, FocusSessionTasks, FocusSessionDispositions, FocusSessionPlanningBypasses, FocusSessionReschedules, OutcomeBypassDecisions, UserPreferences, Captures, CaptureAttachments, CaptureOutcomes, CaptureTags, Actions, Places, TimeWindows, LocalMigrationMarkers, PendingChanges, DeviceClockIdentity, Habits, HabitCommitments, HabitCheckIns, HabitInactivePeriods, HabitTags, HabitTimeLogs, HabitSprints],
+  tables: [Todos, Tags, TodoTags, TimeLogs, Sprints, FocusSessions, FocusSessionTasks, FocusSessionDispositions, FocusSessionPlanningBypasses, FocusSessionReschedules, OutcomeBypassDecisions, UserPreferences, Captures, CaptureAttachments, CaptureOutcomes, CaptureTags, Actions, Places, TimeWindows, Projects, LocalMigrationMarkers, PendingChanges, DeviceClockIdentity, Habits, HabitCommitments, HabitCheckIns, HabitInactivePeriods, HabitTags, HabitTimeLogs, HabitSprints],
   daos: [TagDao, TodoDao, TimeLogDao, SprintDao, FocusSessionDao, CaptureDao, ActionDao, HabitDao, HabitFocusDao, PlaceDao, TimeWindowDao],
 )
 class GtdDatabase extends _$GtdDatabase {
@@ -218,7 +218,7 @@ class GtdDatabase extends _$GtdDatabase {
   /// build refuses it: opening it would relabel the file with a version it
   /// does not understand, and the newer build would then find a store it
   /// believes is old.
-  static const int supportedSchemaVersion = 23;
+  static const int supportedSchemaVersion = 24;
 
   /// Completes with the [OpeningDetails] of this store's one open.
   ///
@@ -307,7 +307,9 @@ class GtdDatabase extends _$GtdDatabase {
           // `PRAGMA foreign_keys` itself, so `time_logs.task_id` survives the
           // swap.
           if (from < 2) {
-            await m.alterTable(TableMigration(todos));
+            await m.alterTable(
+              TableMigration(todos, newColumns: [todos.projectId]),
+            );
           }
           // v3 (issue #605): drop `UNIQUE (name, type)` from `tags`. Tag ids are
           // client-random, so two devices each creating "Alice"/`person` offline
@@ -341,7 +343,9 @@ class GtdDatabase extends _$GtdDatabase {
           // and an interruption rolls the whole swap back. A row that somehow
           // held `clarified = 0` stays an Outcome rather than being deleted.
           if (from < 5) {
-            await m.alterTable(TableMigration(todos));
+            await m.alterTable(
+              TableMigration(todos, newColumns: [todos.projectId]),
+            );
           }
           // v6 (issue #107): the Bypassed Outcome tables. Created only;
           // nothing is dropped or altered, so no row of an existing store moves.
@@ -674,6 +678,24 @@ class GtdDatabase extends _$GtdDatabase {
               await m.addColumn(habitCommitments, habitCommitments.startsOn);
             }
           }
+          // v24 (issue #1761): the `projects` table and `todos.project_id`.
+          // Additive and guarded, so a repeated run is safe: no row is changed
+          // or removed, and no op is authored.
+          if (from < 24) {
+            final tableRows = await m.database
+                .customSelect(
+                  "SELECT name FROM sqlite_master "
+                  "WHERE type = 'table' AND name = 'projects'",
+                )
+                .get();
+            if (tableRows.isEmpty) await m.createTable(projects);
+            final columns = await m.database
+                .customSelect('PRAGMA table_info(todos)')
+                .get();
+            if (!columns.any((r) => r.read<String>('name') == 'project_id')) {
+              await m.addColumn(todos, todos.projectId);
+            }
+          }
         }),
       );
 
@@ -814,5 +836,10 @@ class GtdDatabase extends _$GtdDatabase {
   /// The [notifyTodosViewWrite] analogue for `time_windows` (issue #239).
   void notifyTimeWindowsViewWrite() => notifyUpdates({
         const TableUpdate('time_windows'),
+      });
+
+  /// The [notifyTodosViewWrite] analogue for `projects` (issue #1761).
+  void notifyProjectsViewWrite() => notifyUpdates({
+        const TableUpdate('projects'),
       });
 }

@@ -86,6 +86,13 @@ class Todos extends Table {
   /// so existing values keep round-tripping through sync and import.
   DateTimeColumn get lastNextActionCompletionAt => dateTime().nullable()();
 
+  /// The Project this Outcome is in, or null. One value, so two devices that
+  /// choose different Projects agree on the later choice.
+  ///
+  /// No foreign key: rows arrive from sync in any order, so a value that names
+  /// no Project has to be storable. It reads as "No Project".
+  TextColumn get projectId => text().nullable()();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 }
@@ -882,6 +889,39 @@ class TimeWindows extends Table {
   DateTimeColumn get createdAt => dateTime()();
 
   /// Null while the window has never been edited.
+  DateTimeColumn get updatedAt => dateTime().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+// ---------------------------------------------------------------------------
+// projects  (issue #1761)
+// ---------------------------------------------------------------------------
+
+/// One row per Project.
+///
+/// The id is random and never derived from the name: two devices that make the
+/// same name keep both. No CHECK constraints: the DAO validates what it writes,
+/// so a row a later build writes is not refused by the store.
+class Projects extends Table {
+  /// The longest name a row holds. Refused in the DAO, not by the column.
+  static const int maxNameLength = 100;
+
+  TextColumn get id => text().clientDefault(() => uuid.v4())();
+  TextColumn get userId => text()();
+  TextColumn get name => text()();
+
+  /// The Project's place: `next`, `maybe`, `done` or `trash`. A value this
+  /// build does not know reads as `next`.
+  TextColumn get projectPlace => text().withDefault(const Constant('next'))();
+
+  /// ISO-8601 UTC: when the Project was made, or an Outcome was last put in it.
+  TextColumn get lastUsedAt => text().nullable()();
+
+  DateTimeColumn get createdAt => dateTime()();
+
+  /// Null while the Project has never been edited.
   DateTimeColumn get updatedAt => dateTime().nullable()();
 
   @override

@@ -96,6 +96,8 @@ const String areaTagType = 'area';
 /// sensibly, not for correctness.
 const List<String> initialUploadCollectionOrder = [
   tagsCollection,
+  // Before the Outcomes that are in them (issue #1761).
+  projectsCollection,
   todosCollection,
   capturesCollection,
   // The places and the time windows an Action may point at (issue #239),

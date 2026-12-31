@@ -58,6 +58,14 @@ Future<void> _seed(GtdDatabase db, {String userId = _userId}) async {
       type: const Value('person'),
       userId: Value(userId)));
 
+  // --- a Project, and the Outcome below that is in it ---
+  await db.into(db.projects).insert(ProjectsCompanion(
+      id: const Value('project-1'),
+      userId: Value(userId),
+      name: const Value('Move house'),
+      lastUsedAt: const Value('2026-07-28T05:00:00.000Z'),
+      createdAt: Value(_utc(28, 5, 0, 0))));
+
   // --- todos: a next Outcome with instants, and a done maybe Outcome ---
   await db.into(db.todos).insert(TodosCompanion(
       id: const Value('todo-next'),
@@ -72,7 +80,8 @@ Future<void> _seed(GtdDatabase db, {String userId = _userId}) async {
       energyLevel: const Value('medium'),
       captureSource: const Value('manual'),
       userId: Value(userId),
-      lastClarifiedAt: Value(_utc(28, 6, 0, 0))));
+      lastClarifiedAt: Value(_utc(28, 6, 0, 0)),
+      projectId: const Value('project-1')));
   await db.into(db.todos).insert(TodosCompanion(
       id: const Value('todo-done'),
       title: const Value('Renew passport'),
