@@ -14,6 +14,8 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_settings_provider.dart';
 import 'package:jeeves/providers/sprint_timer_provider.dart';
 import 'package:jeeves/services/notification_service.dart';
+import 'package:jeeves/sync/collection_codecs.dart';
+import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
@@ -90,12 +92,14 @@ void main() {
   setUpAll(configureSqliteForTests);
 
   late GtdDatabase db;
+  late RecordingDomainOpCapture capture;
   late _EndAlerts alerts;
   late ProviderContainer container;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    db = GtdDatabase(NativeDatabase.memory());
+    capture = RecordingDomainOpCapture();
+    db = GtdDatabase(NativeDatabase.memory(), opCapture: capture);
     alerts = _EndAlerts();
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
@@ -412,4 +416,65 @@ void main() {
     await expectOnlyTheEndedSprintClosed(
         (sprintTimer) => sprintTimer.stopSprint());
   });
+
+  /// Runs [end] with the cancel held back while a peer's end of the same Sprint
+  /// arrives, [peerEndAfter] the user asked, and checks that the earlier of the
+  /// two ends stands.
+  Future<void> expectTheEarlierEndToStand(
+    Future<void> Function(SprintTimerNotifier) end, {
+    required Duration peerEndAfter,
+  }) async {
+    await record(startedMinutesAgo: 5);
+    final mine = (await db.sprintDao.getAllRecords()).single;
+    final gate = alerts.cancelGate = Completer<void>();
+    final sprintTimer = timer();
+    // Lets the timer read the record, so there is a Sprint to end.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    capture.recorded.clear();
+
+    final askedFrom = DateTime.now().toUtc();
+    final ended = end(sprintTimer);
+    await alerts.cancelEntered.future;
+    final askedBy = DateTime.now().toUtc();
+    final peerEnd = askedBy.add(peerEndAfter);
+    // A row as sync projects it: no op of this device's own.
+    await (db.update(db.sprints)..where((s) => s.id.equals(mine.id)))
+        .write(SprintsCompanion(endedAt: Value(peerEnd.toIso8601String())));
+    gate.complete();
+    await ended;
+
+    final stored =
+        (await db.sprintDao.getAllRecords()).single.storedEndedAtUtc!.toUtc();
+    final captured = capture.forCollection(sprintsCollection);
+    if (peerEndAfter.isNegative) {
+      expect(stored, closeToTime(peerEnd));
+      expect(captured, isEmpty);
+    } else {
+      // Stored instants are millisecond-truncated.
+      expect(stored.millisecondsSinceEpoch,
+          greaterThanOrEqualTo(askedFrom.millisecondsSinceEpoch));
+      expect(stored.isAfter(askedBy), isFalse);
+      expect(DateTime.parse(captured.single.fields['ended_at']! as String),
+          stored);
+    }
+  }
+
+  final endActions = <String, Future<void> Function(SprintTimerNotifier)>{
+    'a Complete': (sprintTimer) => sprintTimer.completeSprint(),
+    'a Stop': (sprintTimer) => sprintTimer.stopSprint(),
+    'starting a Break': (sprintTimer) => sprintTimer.startBreak(),
+  };
+
+  for (final MapEntry(key: name, value: end) in endActions.entries) {
+    test('$name records its end over a later one that arrives during it',
+        () async {
+      await expectTheEarlierEndToStand(end,
+          peerEndAfter: const Duration(seconds: 1));
+    });
+
+    test('$name keeps an earlier end that arrives during it', () async {
+      await expectTheEarlierEndToStand(end,
+          peerEndAfter: const Duration(minutes: -1));
+    });
+  }
 }

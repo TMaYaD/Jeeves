@@ -193,19 +193,22 @@ class SprintDao extends DatabaseAccessor<GtdDatabase> with _$SprintDaoMixin {
   Future<String?> runningSprintId({required String userId}) =>
       _runningSprintIdOn(attachedDatabase, userId);
 
-  /// Ends the Sprint [sprintId] at [now], when it has no stored end; otherwise
-  /// writes and captures nothing.
+  /// Ends the Sprint [sprintId] at [now], when it is open or its stored end is
+  /// later: the earlier of two ends stands (`docs/SYNC.md`). Otherwise writes
+  /// and captures nothing.
   ///
-  /// For a caller that chose the Sprint before it could end it: a later Sprint
-  /// that has arrived since is left running.
+  /// For a caller that chose the Sprint before it could end it. A peer's end of
+  /// the same Sprint may have arrived since, and a later Sprint that has arrived
+  /// is left running.
   Future<void> endSprint(String sprintId, {required DateTime now}) {
     return attachedDatabase.capturing(() async {
-      final open = await (select(sprints)
-            ..where((s) => s.id.equals(sprintId) & s.endedAt.isNull()))
+      final sprint = await (select(sprints)
+            ..where((s) => s.id.equals(sprintId)))
           .getSingleOrNull();
-      if (open != null) {
-        await _endSprintById(attachedDatabase, now, sprintId);
-      }
+      if (sprint == null) return;
+      final storedEnd = DateTime.tryParse(sprint.endedAt ?? '');
+      if (storedEnd != null && !now.isBefore(storedEnd)) return;
+      await _endSprintById(attachedDatabase, now, sprintId);
     });
   }
 
@@ -239,11 +242,12 @@ class SprintDao extends DatabaseAccessor<GtdDatabase> with _$SprintDaoMixin {
     return latest == null || latest.endedAt != null ? null : latest.id;
   }
 
+  /// The caller has read, in the same transaction, that [ts] is this Sprint's
+  /// end: it is open, or its stored end is later.
   static Future<void> _endSprintById(
       GtdDatabase db, DateTime ts, String sprintId) async {
     final endedAtIso = encodeInstant(ts.toUtc())!;
-    await (db.update(db.sprints)
-          ..where((s) => s.id.equals(sprintId) & s.endedAt.isNull()))
+    await (db.update(db.sprints)..where((s) => s.id.equals(sprintId)))
         .write(SprintsCompanion(endedAt: Value(endedAtIso)));
     db.opCapture.write(
       collection: sprintsCollection,
