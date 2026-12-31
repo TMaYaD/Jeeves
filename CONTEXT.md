@@ -42,7 +42,7 @@ A desired result the user is committed to achieving. The product of clarifying o
 _Avoid_: Todo, Task, Subtask, Goal
 
 **Project**:
-A name the user gives to Outcomes that together reach one goal. It is stored and shown, and it is not an Outcome: it has no estimate, Place or time. It has a place of its own (not a **Place**): Next, Someday/Maybe, Done or Trash. The user chooses it, and it is never worked out from the Outcomes. No Outcome in a Project is in Someday/Maybe by itself: it goes where its Project is. Why: ADR-0053. Design: [Projects, v1](https://github.com/TMaYaD/Jeeves/blob/design/projects/v1/README.md).
+A name the user gives to Outcomes that together reach one goal. It is stored and shown, and it is not an Outcome: it has no estimate, Place or time. It has a place of its own (not a **Place**): Next, Someday/Maybe, Done or Trash. The user chooses it, and it is never worked out from the Outcomes. No Outcome in a Project is in Someday/Maybe by itself: it goes where its Project is. Why: ADR-0053. Design: [Projects](https://github.com/TMaYaD/Jeeves/blob/ec325aeeb4553a24cbd4531da6d448de8427e738/projects/README.md).
 _Avoid_: On hold, Archive, All done; Milestone, Parent; Folder (a name only, with no goal and no place)
 
 **Starts after**:
