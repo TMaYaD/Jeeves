@@ -6,6 +6,32 @@ import 'package:jeeves/widgets/app_title_bar/action_budget.dart';
 /// breakpoint, never of measured available width, so it is testable as
 /// arithmetic and stays deterministic across devices.
 void main() {
+  group('splitActions with menu actions', () {
+    test('keeps a slot for the ⋮ even when the page actions fit', () {
+      expect(
+        splitActions(
+            budget: 3, actionCount: 1, pinnedCount: 1, hasMenu: true),
+        (visible: 1, hasOverflow: true),
+      );
+    });
+
+    test('overflows the action that the ⋮ leaves no room for', () {
+      expect(
+        splitActions(
+            budget: 3, actionCount: 2, pinnedCount: 1, hasMenu: true),
+        (visible: 1, hasOverflow: true),
+      );
+    });
+
+    test('with no page actions is the ⋮ alone', () {
+      expect(
+        splitActions(
+            budget: 3, actionCount: 0, pinnedCount: 1, hasMenu: true),
+        (visible: 0, hasOverflow: true),
+      );
+    });
+  });
+
   group('actionBudget', () {
     test('phone widths get 3 slots', () {
       expect(actionBudget(0), 3);

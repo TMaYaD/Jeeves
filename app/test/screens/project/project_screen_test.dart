@@ -2,7 +2,7 @@
 /// two folds, the empty page and leaving a page whose Project has gone.
 library;
 
-import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/drift.dart' hide Column, isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,23 +11,43 @@ import 'package:go_router/go_router.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/screens/project/project_screen.dart';
+import 'package:jeeves/widgets/project_line.dart';
 
+import '../../helpers/app_title_bar_test_helpers.dart';
 import '../../helpers/settle.dart';
 import '../../test_helpers.dart';
 
 const _userId = 'local';
 final _ts = DateTime.utc(2026, 12, 1, 9);
 
+/// Fails the next write of a Project, then lets writes through.
+class _FailOnce extends QueryInterceptor {
+  bool armed = false;
+
+  @override
+  Future<int> runUpdate(
+      QueryExecutor executor, String statement, List<Object?> args) {
+    if (armed && statement.contains('"projects"')) {
+      armed = false;
+      throw StateError('the store refused');
+    }
+    return super.runUpdate(executor, statement, args);
+  }
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
+  late _FailOnce fail;
   late GtdDatabase db;
   late int made;
 
   setUp(() async {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    db = GtdDatabase(NativeDatabase.memory());
+    fail = _FailOnce();
+    db = GtdDatabase(NativeDatabase.memory().interceptWith(fail));
     made = 0;
     await db.into(db.projects).insert(ProjectsCompanion(
         id: const Value('house'),
@@ -85,8 +105,23 @@ void main() {
         ),
         GoRoute(
           path: '/task/:id',
-          builder: (context, state) =>
-              Scaffold(body: Text('task ${state.pathParameters['id']}')),
+          builder: (context, state) {
+            final id = state.pathParameters['id']!;
+            return Scaffold(
+              body: Column(
+                children: [
+                  Text('task $id'),
+                  Consumer(builder: (context, ref, _) {
+                    final outcome =
+                        ref.watch(taskDetailTodoProvider(id)).asData?.value;
+                    return outcome == null
+                        ? const SizedBox.shrink()
+                        : ProjectLine(outcome: outcome);
+                  }),
+                ],
+              ),
+            );
+          },
         ),
         GoRoute(
           path: '/next-actions',
@@ -228,6 +263,108 @@ void main() {
     await drainRealAsync(tester);
 
     expect(find.text('next actions'), findsOneWidget);
+    await leave(tester);
+  });
+
+  Future<void> openRename(WidgetTester tester) async {
+    await tapBarAction(tester, const Key('project_rename'));
+  }
+
+  Future<String> storedName(WidgetTester tester) async => (await tester
+          .runAsync(() => db.select(db.projects).getSingle()))!
+      .name;
+
+  TextButton save(WidgetTester tester) => tester
+      .widget<TextButton>(find.byKey(const Key('rename_project_save')));
+
+  testWidgets('Rename changes the page, the line and the picker',
+      (tester) async {
+    await outcome('a', 'Chase the solicitor');
+    await pump(tester);
+
+    await openRename(tester);
+    expect(find.text('Rename Project'), findsOneWidget);
+    expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Move house');
+
+    await tester.enterText(find.byType(TextField), '  Buy the house ');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('rename_project_save')));
+    await drainRealAsync(tester);
+
+    expect(find.text('Rename Project'), findsNothing);
+    expect(find.text('Buy the house'), findsOneWidget);
+    expect(await storedName(tester), 'Buy the house');
+
+    await tester.tap(find.text('Chase the solicitor'));
+    await drainRealAsync(tester);
+    final line = find.byKey(const Key('project_line'));
+    expect(find.descendant(of: line, matching: find.text('Buy the house')),
+        findsOneWidget);
+
+    await tester.tap(line);
+    await drainRealAsync(tester);
+    expect(find.text('Buy the house'), findsWidgets);
+    expect(find.textContaining('Move house'), findsNothing);
+    await leave(tester);
+  });
+
+  testWidgets('a blank name cannot be saved, and Cancel changes nothing',
+      (tester) async {
+    await pump(tester);
+
+    await openRename(tester);
+    await tester.enterText(find.byType(TextField), '   ');
+    await tester.pump();
+    expect(save(tester).onPressed, isNull);
+
+    await tester.enterText(find.byType(TextField), 'Something else');
+    await tester.pump();
+    await tester.tap(find.text('Cancel'));
+    await drainRealAsync(tester);
+
+    expect(await storedName(tester), 'Move house');
+    await leave(tester);
+  });
+
+  testWidgets('a name another Project has is allowed', (tester) async {
+    await db.into(db.projects).insert(ProjectsCompanion(
+        id: const Value('concert'),
+        userId: const Value(_userId),
+        name: const Value('Village concert'),
+        createdAt: Value(_ts)));
+    await pump(tester);
+
+    await openRename(tester);
+    await tester.enterText(find.byType(TextField), 'Village concert');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('rename_project_save')));
+    await drainRealAsync(tester);
+
+    expect(find.text('Village concert'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('a save that fails says so, and Try again saves',
+      (tester) async {
+    await pump(tester);
+    fail.armed = true;
+
+    await openRename(tester);
+    await tester.enterText(find.byType(TextField), 'Buy the house');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('rename_project_save')));
+    await drainRealAsync(tester);
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byKey(projectNotSavedSnackBarKey), findsOneWidget);
+    expect(await storedName(tester), 'Move house');
+
+    await tester.tap(find.text('Try again'));
+    await drainRealAsync(tester);
+
+    expect(await storedName(tester), 'Buy the house');
     await leave(tester);
   });
 

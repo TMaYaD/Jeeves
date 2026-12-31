@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../../providers/projects_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/capture/capture_action.dart';
 import '../../widgets/outcome_row.dart';
+import 'rename_project_sheet.dart';
 
 /// What the page of a Project with no Outcomes says.
 const projectEmptyPool = [
@@ -58,21 +60,43 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
     }
     final outcomes =
         ref.watch(projectOutcomesProvider(widget.projectId)).value;
+    final name = project.value?.name;
 
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppTitleBar(
-        title: project.value?.name ?? '',
-        overline: const AppTitleBarOverline(
-          label: 'PROJECT',
-          icon: Icons.account_tree_outlined,
-        ),
-        onLeadingPressed: _back,
-        pinnedAction: captureAction(context),
+      // The bar is in the body, not in `Scaffold.appBar`: a long name wraps.
+      body: Column(
+        children: [
+          AppTitleBar(
+            title: name ?? '',
+            wrapTitle: true,
+            overline: const AppTitleBarOverline(
+              label: 'PROJECT',
+              icon: Icons.account_tree_outlined,
+            ),
+            onLeadingPressed: _back,
+            pinnedAction: captureAction(context),
+            menuActions: [
+              if (name != null)
+                AppTitleBarAction(
+                  key: const Key('project_rename'),
+                  icon: Icons.edit_outlined,
+                  label: 'Rename',
+                  onPressed: () => unawaited(showRenameProjectSheet(
+                    context,
+                    projectId: widget.projectId,
+                    name: name,
+                  )),
+                ),
+            ],
+          ),
+          Expanded(
+            child: outcomes == null
+                ? const SizedBox.shrink()
+                : SafeArea(top: false, child: _body(outcomes)),
+          ),
+        ],
       ),
-      body: outcomes == null
-          ? const SizedBox.shrink()
-          : SafeArea(top: false, child: _body(outcomes)),
     );
   }
 

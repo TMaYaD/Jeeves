@@ -18,13 +18,17 @@ int actionBudget(double width) => width < 600 ? 3 : (width < 1024 ? 4 : 5);
 /// never overflows and always costs a slot when present; the ⋮ costs a slot
 /// too, but only when something actually overflows — when everything fits
 /// there is no ⋮ at all.
+///
+/// [hasMenu] says the screen has actions that live in the ⋮ whatever the
+/// width: the ⋮ is then always there and always costs its slot.
 ({int visible, bool hasOverflow}) splitActions({
   required int budget,
   required int actionCount,
   required int pinnedCount,
+  bool hasMenu = false,
 }) {
-  if (actionCount + pinnedCount <= budget) {
-    return (visible: actionCount, hasOverflow: false);
+  if (actionCount + pinnedCount + (hasMenu ? 1 : 0) <= budget) {
+    return (visible: actionCount, hasOverflow: hasMenu);
   }
   final visible = budget - pinnedCount - 1;
   return (visible: visible < 0 ? 0 : visible, hasOverflow: true);
