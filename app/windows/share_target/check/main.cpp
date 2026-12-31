@@ -3,6 +3,11 @@
 //
 //   share_check    reads and queues each kind of share into a temporary folder
 //                  and compares what it queued; exit code 1 names what failed
+//   share_check queue <text|link|image> <value> <result file>
+//                  reads and queues one share, of the text, the link or the
+//                  image file named, into the app's own folder, and writes `ok`
+//                  or what failed to the result file. Run inside the installed
+//                  package, so that Windows redirects its files as the app's.
 //
 // Built by `cmake --build <build folder> --config Release --target share_check`.
 
@@ -304,9 +309,50 @@ int CheckCases() {
   return 0;
 }
 
+// Queues one share where the app looks for it, and says how that went. Whoever
+// started this does not wait for it, so the result file appears complete.
+int QueueIntoApp(const std::wstring& kind, const std::wstring& value,
+                 const fs::path& result_file) {
+  std::string outcome = "ok";
+  try {
+    transfer::DataPackage package;
+    if (kind == L"text") {
+      package.SetText(value);
+    } else if (kind == L"link") {
+      package.SetWebLink(foundation::Uri(value));
+    } else if (kind == L"image") {
+      SetFiles(package,
+               {storage::StorageFile::GetFileFromPathAsync(value).get()});
+    } else {
+      winrt::throw_hresult(E_INVALIDARG);
+    }
+    share_target::QueueSharedItem(
+        share_target::ReadSharedItem(package.GetView()),
+        share_target::AppFolder());
+  } catch (const winrt::hresult_error& error) {
+    outcome = "failed: " + winrt::to_string(error.message());
+  } catch (...) {
+    outcome = "failed";
+  }
+
+  fs::path temporary = result_file;
+  temporary += L".tmp";
+  std::ofstream(temporary, std::ios::binary) << outcome;
+  std::error_code error;
+  fs::rename(temporary, result_file, error);
+  return outcome == "ok" && !error ? 0 : 1;
+}
+
 }  // namespace
 
-int wmain() {
+int wmain(int argument_count, wchar_t** arguments) {
   winrt::init_apartment(winrt::apartment_type::multi_threaded);
-  return CheckCases();
+  if (argument_count == 1) {
+    return CheckCases();
+  }
+  if (argument_count == 5 && std::wstring_view(arguments[1]) == L"queue") {
+    return QueueIntoApp(arguments[2], arguments[3], arguments[4]);
+  }
+  std::printf("Usage: share_check [queue <text|link|image> <value> <result>]\n");
+  return 1;
 }

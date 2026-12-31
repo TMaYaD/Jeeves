@@ -7,10 +7,17 @@
 # It trusts a certificate machine-wide and empties the app's data, so it runs in
 # CI only. The certificate stays trusted for the steps that follow.
 #
-# Usage, in Windows PowerShell: infra/ci/windows-install-check.ps1 <folder>
-#   <folder>  what `make windows-installer` wrote: Jeeves.msix and Jeeves.cer
+# While the app is installed it also shares into it (windows-share-check.ps1).
+#
+# Usage, in Windows PowerShell:
+#   infra/ci/windows-install-check.ps1 <folder> -ShareCheck <share_check.exe>
+#   <folder>      what `make windows-installer` wrote: Jeeves.msix and Jeeves.cer
+#   <ShareCheck>  the built share_check program, outside the build folder
 
-param([Parameter(Mandatory = $true)][string]$Folder)
+param(
+    [Parameter(Mandatory = $true)][string]$Folder,
+    [Parameter(Mandatory = $true)][string]$ShareCheck
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -152,7 +159,11 @@ try {
         throw "The stores changed on reopening:`n$($storesAfter -join "`n")"
     }
 
-    # 8. Uninstalling leaves nothing.
+    # 8. What other apps share reaches it.
+    & (Join-Path $PSScriptRoot 'windows-share-check.ps1') `
+        -PackageFamilyName $package.PackageFamilyName -StartId $startId -ShareCheck $ShareCheck
+
+    # 9. Uninstalling leaves nothing.
     Remove-AppxPackage -Package $package.PackageFullName
     Wait-For { -not (Get-AppxPackage -Name $name) } 30 'The package is still installed.'
     Wait-For { -not (Get-StartApps | Where-Object { $_.Name -ceq 'Jeeves' }) } 30 'Start still lists Jeeves.'
