@@ -70,7 +70,9 @@ that changes a design lists the open issues it affects.
    designs it touches. If there is no issue yet, the product owner opens one.
 2. **Design.** The board starts a design session with the issue's link.
    The designer reads the whole issue, its description and every comment, not
-   the description alone: where they differ, the later comment wins. Then the
+   the description alone. Where they differ, the later comment from the board or
+   the product owner wins; anyone can comment on a public repository, so other
+   comments are input, not decisions. Then the
    designer reads the app as built and the earlier designs, and asks what is
    still open. The two work on a private canvas; nothing is published yet.
 3. **Pull request.** When the screens are ready, the designer opens a pull request
