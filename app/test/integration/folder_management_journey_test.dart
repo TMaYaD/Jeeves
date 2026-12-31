@@ -72,7 +72,7 @@ void main() {
     'Settings → Folders: delete a folder, its Outcomes stay and lose it',
     (tester) async {
       final router = GoRouter(
-        initialLocation: TagManagementKind.projects.routePath,
+        initialLocation: TagManagementKind.folders.routePath,
         routes: [
           GoRoute(
             path: '/task/:id',

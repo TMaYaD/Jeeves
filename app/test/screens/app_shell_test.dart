@@ -67,7 +67,7 @@ List<Override> _shellOverrides({
   List<Capture> items = const [],
   Stream<List<Capture>>? inboxStream,
   VoidCallback? onLogout,
-  List<Tag> projectTags = const [],
+  List<Tag> folderTags = const [],
   FocusSession? activeSession,
   List<Todo> sessionTasks = const [],
   FocusSessionPlanningSettings planningSettings =
@@ -83,7 +83,7 @@ List<Override> _shellOverrides({
     nextProvider.overrideWith((_) => Stream.value([])),
     waitingForProvider.overrideWith((_) => Stream.value([])),
     somedayMaybeProvider.overrideWith((_) => Stream.value([])),
-    folderTagsProvider.overrideWith((_) => Stream.value(projectTags)),
+    folderTagsProvider.overrideWith((_) => Stream.value(folderTags)),
     // The Sublists the drawer lists under Someday/Maybe — none here.
     orderedSublistsProvider.overrideWithValue(const []),
     contextTagsProvider.overrideWith((_) => Stream.value([])),
@@ -162,9 +162,9 @@ GoRouter _shellRouter({required String initialLocation}) {
             builder: (_, _) => const Scaffold(body: Text('Places body')),
           ),
           GoRoute(
-            path: '/projects/:id',
+            path: '/folders/:id',
             builder: (_, state) => Scaffold(
-                body: Text('Project body ${state.pathParameters['id']}')),
+                body: Text('Folder body ${state.pathParameters['id']}')),
           ),
           GoRoute(
             path: '/sublists/:id',
@@ -211,7 +211,7 @@ Widget _buildShellOnly({
   Stream<List<Capture>>? inboxStream,
   VoidCallback? onLogout,
   String initialLocation = '/inbox',
-  List<Tag> projectTags = const [],
+  List<Tag> folderTags = const [],
   FocusSession? activeSession,
   List<Todo> sessionTasks = const [],
   FocusSessionPlanningSettings planningSettings =
@@ -224,7 +224,7 @@ Widget _buildShellOnly({
       items: items,
       inboxStream: inboxStream,
       onLogout: onLogout,
-      projectTags: projectTags,
+      folderTags: folderTags,
       activeSession: activeSession,
       sessionTasks: sessionTasks,
       planningSettings: planningSettings,
@@ -330,8 +330,8 @@ void main() {
   testWidgets('tapping a Folders tile opens that folder, closes the drawer, '
       'titles the bar with its name and marks the tile selected',
       (tester) async {
-    final project = Tag(id: 'p1', name: 'Garden', type: 'project', userId: 'u');
-    await tester.pumpWidget(_buildShellOnly(projectTags: [project]));
+    final folder = Tag(id: 'p1', name: 'Garden', type: 'project', userId: 'u');
+    await tester.pumpWidget(_buildShellOnly(folderTags: [folder]));
     await tester.pump();
     await tester.tap(find.byKey(appTitleBarLeadingKey));
     await tester.pumpAndSettle();
@@ -341,10 +341,10 @@ void main() {
     await tester.tap(find.text('Garden'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Project body p1'), findsOneWidget);
+    expect(find.text('Folder body p1'), findsOneWidget);
     expect(find.text('Ctrl+K'), findsNothing, reason: 'drawer should close');
     expect(find.text('Garden'), findsOneWidget,
-        reason: 'title bar shows the project name; the drawer is closed');
+        reason: 'title bar shows the folder name; the drawer is closed');
 
     await tester.tap(find.byKey(appTitleBarLeadingKey));
     await tester.pumpAndSettle();
@@ -701,7 +701,7 @@ void main() {
         '/inbox',
         '/focus',
         '/habits',
-        '/projects/p1',
+        '/folders/p1',
       ]) {
         await tester.pumpWidget(_buildShellOnly(initialLocation: path));
         await tester.pump();
@@ -759,7 +759,7 @@ void main() {
         '/inbox',
         '/focus',
         '/habits',
-        '/projects/p1',
+        '/folders/p1',
       ]) {
         late WidgetRef capturedRef;
         await tester.pumpWidget(_buildShellOnly(
