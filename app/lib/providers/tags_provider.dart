@@ -17,7 +17,7 @@ export '../models/sublist_choice.dart' show kSublistOrderPrefKey;
 /// Stream of all project tags.
 final projectTagsProvider = StreamProvider<List<Tag>>((ref) {
   final db = ref.watch(databaseProvider);
-  return db.tagDao.watchByType('project');
+  return db.tagDao.watchByType(folderTagType);
 });
 
 /// Stream of all context tags.

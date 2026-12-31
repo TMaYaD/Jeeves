@@ -875,7 +875,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// `{todo id: [project tag ids]}`. A link whose Tag has no row is not counted;
   /// the rehome pass owns it.
   Future<Map<String, List<String>>> outcomesWithMultipleProjects() =>
-      outcomesWithMultipleLinksOfType('project');
+      outcomesWithMultipleLinksOfType(folderTagType);
 
   /// Outcomes holding more than one link to a live Tag of [type], as
   /// `{todo id: [tag ids]}`. A link whose Tag has no row is not counted; the
@@ -1099,7 +1099,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       await _setExclusiveLink(
         todoId: todoId,
         userId: userId,
-        type: 'project',
+        type: folderTagType,
         newTagId: newProjectTagId,
       );
       return OrganisingOutcome.organised;
@@ -1121,7 +1121,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
       await _setExclusiveLink(
         todoId: todoId,
         userId: '',
-        type: 'project',
+        type: folderTagType,
       );
     });
   }
@@ -1486,7 +1486,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
         outcome = OrganisingOutcome.destinationGone;
         return;
       }
-      if (tag.type != 'project') {
+      if (tag.type != folderTagType) {
         throw ArgumentError.value(
             projectTagId, 'projectTagId', 'is not a project tag');
       }
@@ -1495,13 +1495,13 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
 
       // The Folder ids are read once for the whole selection, so the
       // exclusive write below does not read them per Outcome.
-      final projectTagIds = await _tagIdsOfType('project');
+      final projectTagIds = await _tagIdsOfType(folderTagType);
 
       for (final id in writable) {
         await _setExclusiveLink(
           todoId: id,
           userId: userId,
-          type: 'project',
+          type: folderTagType,
           newTagId: projectTagId,
           typeTagIds: projectTagIds,
         );
@@ -1516,7 +1516,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
 
   static void _requireBulkTagType(Tag tag) {
     if (tag.type == 'person' ||
-        tag.type == 'project' ||
+        tag.type == folderTagType ||
         tag.type == sublistTagType) {
       throw ArgumentError.value(tag.id, 'tagId',
           'bulk tag edits do not accept a ${tag.type} tag');

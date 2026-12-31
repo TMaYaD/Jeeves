@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../database/daos/todo_dao.dart' show BulkAddCandidate;
+import '../../database/gtd_database.dart' show folderTagType;
 import '../../providers/bulk_add_provider.dart';
 import '../../providers/outcome_filter_provider.dart';
 import '../../providers/auth_provider.dart';
@@ -298,7 +299,7 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
 
     final targetAsync = ref.watch(bulkAddTargetProvider(widget.targetTagId));
     final target = targetAsync.value;
-    final targetIsProject = target?.type == 'project';
+    final targetIsProject = target?.type == folderTagType;
     final targetName = target?.name ?? '';
 
     // A target that cannot be filled — gone, a Person, or an Area — ends the

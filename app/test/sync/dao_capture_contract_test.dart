@@ -966,6 +966,19 @@ void main() {
           collectionCodecs[tagsCollection]!.columns.keys.toSet());
     });
 
+    test('a Folder authored through folderTagType travels as project', () async {
+      // The constant names the stored `tags.type` of a Folder, and the stored
+      // value has not changed: a row, an op and an export still carry the
+      // literal 'project'.
+      await db.tagDao.upsertTag(const TagsCompanion(
+        name: Value('Home'),
+        type: Value(folderTagType),
+        userId: Value(_userId),
+      ));
+      final op = only(tagsCollection);
+      expect(op.fields['type'], 'project');
+    });
+
     test('creation asserts the row; a colour edit asserts only the colour',
         () async {
       final tagId = await db.tagDao.findOrCreateTag('errand', 'context', _userId);

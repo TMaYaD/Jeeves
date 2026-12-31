@@ -119,7 +119,7 @@ class DomainReconciler {
   /// at most one of each, and the two passes are independent — a Folder and a
   /// Sublist are different types, so neither displaces the other.
   Future<void> resolveMultipleExclusiveLinks() async {
-    await resolveMultipleExclusiveLinksOfType('project');
+    await resolveMultipleExclusiveLinksOfType(folderTagType);
     await resolveMultipleExclusiveLinksOfType('sublist');
   }
 
@@ -127,7 +127,7 @@ class DomainReconciler {
   /// (ties go to the smaller tag id), and every other link is unassigned through
   /// [TagDao.unassignTag] so the tombstone travels to peers.
   Future<void> resolveMultipleProjects() =>
-      resolveMultipleExclusiveLinksOfType('project');
+      resolveMultipleExclusiveLinksOfType(folderTagType);
 
   /// Leave each Outcome with one link of the exclusive [type]: the link with
   /// the greatest clock wins (ties go to the smaller tag id), and every other

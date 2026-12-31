@@ -373,6 +373,13 @@ const String retiredLabelTagType = 'label';
 /// older build can still send the retired value.
 const Set<String> labelTagTypes = {labelTagType, retiredLabelTagType};
 
+/// The `tags.type` value that backs a Folder.
+///
+/// **`'project'` is the stored value, and it stays `'project'`.** It keeps the
+/// old word because stored rows, sync ops and exports carry it; #1788 changes
+/// it.
+const String folderTagType = 'project';
+
 class Tags extends Table {
   TextColumn get id => text().clientDefault(() => uuid.v4())();
   TextColumn get name => text().withLength(max: 100)();

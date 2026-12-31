@@ -243,7 +243,8 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           }
 
           final tags = tagsAsync.asData?.value ?? [];
-          final projectTag = tags.where((t) => t.type == 'project').firstOrNull;
+          final projectTag =
+              tags.where((t) => t.type == folderTagType).firstOrNull;
           final sublistTag = tags.where((t) => t.type == 'sublist').firstOrNull;
           return Scaffold(
             backgroundColor: Colors.white,

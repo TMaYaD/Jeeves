@@ -767,7 +767,7 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
         return OrganisingOutcome.subjectGone;
       }
       if (!await _tagExists(tagId)) return OrganisingOutcome.destinationGone;
-      await _deleteHintsOfType(captureId, 'project');
+      await _deleteHintsOfType(captureId, folderTagType);
       await assignTagHint(captureId, tagId, userId);
       return OrganisingOutcome.organised;
     });
@@ -783,7 +783,7 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   /// Drop the Capture's project-typed tag hint, if any.
   Future<void> clearProjectHint(String captureId) async {
     await attachedDatabase.capturing(() async {
-      await _deleteHintsOfType(captureId, 'project');
+      await _deleteHintsOfType(captureId, folderTagType);
       attachedDatabase.notifyCapturesViewWrite();
     });
   }

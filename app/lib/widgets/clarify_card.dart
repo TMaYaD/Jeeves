@@ -989,7 +989,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             // ids, not types, and a pick that has not landed yet is not in
             // the hint list.
             _draftProjectId =
-                hints.where((t) => t.type == 'project').firstOrNull?.id;
+                hints.where((t) => t.type == folderTagType).firstOrNull?.id;
           }
         } else {
           // draftInputOnly: the one-shot read from [initState]. Deliberately
@@ -1094,7 +1094,8 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     // intentionally excluded here — they are edited via the Waiting For
     // routing button (which opens PersonTagPickerSheet), never on this card.
     final allTags = tags;
-    final projectTags = allTags.where((t) => t.type == 'project').toList();
+    final projectTags =
+        allTags.where((t) => t.type == folderTagType).toList();
     final projectTag = projectTags.isEmpty ? null : projectTags.first;
     final contextTags = allTags.where((t) => t.type == 'context').toList();
 

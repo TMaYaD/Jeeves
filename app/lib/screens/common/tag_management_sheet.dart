@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../database/daos/tag_dao.dart' show sublistTagType;
-import '../../database/gtd_database.dart' show Tag;
+import '../../database/gtd_database.dart' show Tag, folderTagType;
 import '../../providers/tags_provider.dart';
 import '../tag_management/sublist_review_frequency_dialog.dart';
 
@@ -11,7 +11,7 @@ import '../tag_management/sublist_review_frequency_dialog.dart';
 /// `project` rows "folders", `person` rows "people" (singular "person") and
 /// `sublist` rows "sublists".
 String tagKindNoun(String type) => switch (type) {
-      'project' => 'folder',
+      folderTagType => 'folder',
       'person' => 'person',
       'sublist' => 'sublist',
       _ => 'label',
@@ -253,7 +253,7 @@ class TagManagementSheet extends ConsumerWidget {
   void _showDeleteDialog(BuildContext context, ProviderContainer container) {
     final noun = tagKindNoun(tag.type);
     final consequence = switch (tag.type) {
-      'project' => 'Its outcomes stay, without a folder.',
+      folderTagType => 'Its outcomes stay, without a folder.',
       'sublist' => 'Its Outcomes move back to Someday/Maybe.',
       _ => 'It is removed from every item that carries it; the items stay.',
     };

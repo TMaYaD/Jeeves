@@ -607,11 +607,11 @@ EXISTS (
       'SELECT ${todoProjectionSql('todos')}, '
       "(SELECT pt.tag_id FROM todo_tags pt "
       "JOIN tags ptag ON ptag.id = pt.tag_id "
-      "WHERE pt.todo_id = todos.id AND ptag.type = 'project' LIMIT 1) "
+      "WHERE pt.todo_id = todos.id AND ptag.type = '$folderTagType' LIMIT 1) "
       'AS project_tag_id, '
       "(SELECT ptag.name FROM todo_tags pt "
       "JOIN tags ptag ON ptag.id = pt.tag_id "
-      "WHERE pt.todo_id = todos.id AND ptag.type = 'project' LIMIT 1) "
+      "WHERE pt.todo_id = todos.id AND ptag.type = '$folderTagType' LIMIT 1) "
       'AS project_name, '
       'EXISTS (SELECT 1 FROM todo_tags it '
       'WHERE it.todo_id = todos.id AND it.tag_id = ?) AS in_target '

@@ -42,7 +42,7 @@ class _PickerCopy {
 /// The copy for the tag types the app offers today. A type with no entry
 /// falls back to its own name, capitalised.
 const _kPickerCopyByType = <String, _PickerCopy>{
-  'project': _PickerCopy(
+  folderTagType: _PickerCopy(
     emptyLabel: 'No folder',
     selectTitle: 'Select folder',
     removeLabel: 'Remove folder',
@@ -103,7 +103,7 @@ class ProjectPickerWidget extends ConsumerWidget {
     required this.onAssign,
     required this.onClear,
     this.customChild,
-    this.tagType = 'project',
+    this.tagType = folderTagType,
     this.onCreateFailed,
     this.showClearRow,
   });
@@ -142,7 +142,7 @@ class ProjectPickerWidget extends ConsumerWidget {
     // The Sublists come in the order the user put them in, not in name
     // order: the chooser offers them the way the nav lists them.
     final List<Tag> tags;
-    if (tagType == 'project') {
+    if (tagType == folderTagType) {
       tags = ref.watch(projectTagsProvider).asData?.value ?? const <Tag>[];
     } else if (tagType == sublistTagType) {
       tags = ref.watch(orderedSublistsProvider);
