@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:jeeves/database/gtd_database.dart' show Project;
 import 'package:jeeves/models/focus_session_planning_settings.dart';
 import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/auth_provider.dart';
@@ -15,6 +16,7 @@ import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/outcome_filter_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
+import 'package:jeeves/providers/projects_provider.dart';
 import 'package:jeeves/providers/sync_health_detail_provider.dart';
 import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
@@ -68,6 +70,7 @@ List<Override> _shellOverrides({
   Stream<List<Capture>>? inboxStream,
   VoidCallback? onLogout,
   List<Tag> folderTags = const [],
+  List<ProjectWithCounts> projects = const [],
   FocusSession? activeSession,
   List<Todo> sessionTasks = const [],
   FocusSessionPlanningSettings planningSettings =
@@ -84,6 +87,8 @@ List<Override> _shellOverrides({
     waitingForProvider.overrideWith((_) => Stream.value([])),
     somedayMaybeProvider.overrideWith((_) => Stream.value([])),
     folderTagsProvider.overrideWith((_) => Stream.value(folderTags)),
+    // The Projects the drawer's one entry counts (#1333).
+    projectsProvider.overrideWith((_) => Stream.value(projects)),
     // The Sublists the drawer lists under Someday/Maybe — none here.
     orderedSublistsProvider.overrideWithValue(const []),
     contextTagsProvider.overrideWith((_) => Stream.value([])),
@@ -180,6 +185,10 @@ GoRouter _shellRouter({required String initialLocation}) {
             builder: (_, _) => const Scaffold(body: Text('Someday body')),
           ),
           GoRoute(
+            path: '/projects',
+            builder: (_, _) => const Scaffold(body: Text('Projects body')),
+          ),
+          GoRoute(
             path: '/focus',
             builder: (_, _) => const Scaffold(body: Text('Focus body')),
           ),
@@ -212,6 +221,7 @@ Widget _buildShellOnly({
   VoidCallback? onLogout,
   String initialLocation = '/inbox',
   List<Tag> folderTags = const [],
+  List<ProjectWithCounts> projects = const [],
   FocusSession? activeSession,
   List<Todo> sessionTasks = const [],
   FocusSessionPlanningSettings planningSettings =
@@ -225,6 +235,7 @@ Widget _buildShellOnly({
       inboxStream: inboxStream,
       onLogout: onLogout,
       folderTags: folderTags,
+      projects: projects,
       activeSession: activeSession,
       sessionTasks: sessionTasks,
       planningSettings: planningSettings,
@@ -258,6 +269,19 @@ Widget _buildShellApp({String initialLocation = '/inbox'}) {
     ),
   );
 }
+
+/// One Project as the Projects tab reads it.
+ProjectWithCounts _project(String id, String name) => (
+      project: Project(
+        id: id,
+        userId: 'u',
+        name: name,
+        projectPlace: 'next',
+        createdAt: DateTime.utc(2026, 12, 1),
+      ),
+      openCount: 1,
+      doneCount: 0,
+    );
 
 FocusSession _openSession() => FocusSession(
       id: 'test-session',
@@ -369,12 +393,13 @@ void main() {
     // execution home (design review: Focus ↔ Now); its route stays /focus, so
     // tapping it lands on 'Focus body'. Done and Trash sit in the record group
     // at the bottom of the scrollable nav column, so their tiles need the
-    // drawer scrolled before they are tappable. Statistics sits below the
-    // fold on a short screen for the same reason.
+    // drawer scrolled before they are tappable. Projects and Statistics sit
+    // below the fold on a short screen for the same reason.
     const cases = <({String label, String body, bool scroll})>[
       (label: 'Next', body: 'Next body', scroll: false),
       (label: 'Waiting For', body: 'Waiting For body', scroll: false),
       (label: 'Someday/Maybe', body: 'Someday body', scroll: false),
+      (label: 'Projects', body: 'Projects body', scroll: true),
       (label: 'Now', body: 'Focus body', scroll: false),
       (label: 'Statistics', body: 'Statistics body', scroll: true),
       (label: 'Done', body: 'Done body', scroll: true),
@@ -400,6 +425,45 @@ void main() {
           reason: 'tapping ${c.label} should navigate to ${c.body}');
       await tester.pump(const Duration(milliseconds: 100));
     }
+  });
+
+  testWidgets('the drawer has one Projects entry, counting the Projects',
+      (tester) async {
+    final projects = [
+      _project('house', 'Move house'),
+      _project('concert', 'Village concert'),
+    ];
+    await tester.pumpWidget(_buildShellOnly(
+      projects: projects,
+      folderTags: [
+        Tag(id: 'f1', name: 'Garden', type: 'project', userId: 'u'),
+        Tag(id: 'f2', name: 'Work', type: 'project', userId: 'u'),
+      ],
+    ));
+    await tester.pump();
+
+    await tester.tap(find.byKey(appTitleBarLeadingKey));
+    await tester.pumpAndSettle();
+
+    final tiles = tester
+        .widgetList<ListTile>(find.descendant(
+            of: find.byType(Drawer), matching: find.byType(ListTile)))
+        .toList();
+    final titles = tiles.map((tile) => (tile.title as Text).data).toList();
+
+    // One entry, right before Habits; a Project gets none of its own.
+    expect(titles.where((title) => title == 'Projects'), hasLength(1));
+    expect(titles.indexOf('Projects'), titles.indexOf('Habits') - 1);
+    expect(titles, isNot(contains('Move house')));
+    expect(titles, isNot(contains('Village concert')));
+    // Folders keep theirs.
+    expect(titles, containsAll(['Garden', 'Work']));
+    // The count beside it is the number of Projects.
+    expect(
+        find.descendant(
+            of: find.widgetWithText(ListTile, 'Projects'),
+            matching: find.text('2')),
+        findsOneWidget);
   });
 
   testWidgets('the Statistics tile sits under Habits in the drawer',
@@ -702,6 +766,7 @@ void main() {
         '/focus',
         '/habits',
         '/folders/p1',
+        '/projects',
       ]) {
         await tester.pumpWidget(_buildShellOnly(initialLocation: path));
         await tester.pump();
@@ -760,6 +825,7 @@ void main() {
         '/focus',
         '/habits',
         '/folders/p1',
+        '/projects',
       ]) {
         late WidgetRef capturedRef;
         await tester.pumpWidget(_buildShellOnly(

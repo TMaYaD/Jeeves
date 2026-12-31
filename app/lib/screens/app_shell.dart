@@ -8,6 +8,7 @@ import '../models/ritual.dart';
 import '../providers/focus_session_planning_provider.dart';
 import '../providers/inbox_provider.dart';
 import '../providers/gtd_lists_provider.dart';
+import '../providers/projects_provider.dart';
 import '../providers/sync_status_provider.dart';
 import '../providers/tags_provider.dart';
 import '../widgets/app_title_bar/app_title_bar.dart';
@@ -22,11 +23,11 @@ import 'statistics/statistics_screen.dart';
 import 'sync_health/sync_health_copy.dart';
 import 'sync_health/sync_health_screen.dart';
 
-/// The shared title-bar title for each of the seven shell list routes, keyed
-/// by [GoRouterState] path. The bar's title is a pure function of route state,
-/// owned above the child screens — the children no longer hand-roll
-/// their own header. "Now" is the user-facing label for `/focus` (epic #35);
-/// the route and internal identifiers stay Focus (CONTEXT.md divergence list).
+/// The shared title-bar title for each shell route, keyed by [GoRouterState]
+/// path. The bar's title is a pure function of route state, owned above the
+/// child screens — the children no longer hand-roll their own header. "Now" is
+/// the user-facing label for `/focus` (epic #35); the route and internal
+/// identifiers stay Focus (CONTEXT.md divergence list).
 const Map<String, String> shellRouteTitles = {
   '/inbox': 'Inbox',
   '/focus': 'Now',
@@ -35,6 +36,7 @@ const Map<String, String> shellRouteTitles = {
   '/places': 'Places',
   '/waiting-for': 'Waiting For',
   '/someday-maybe': 'Someday/Maybe',
+  '/projects': 'Projects',
   '/habits': 'Habits',
   '/statistics': 'Statistics',
   '/done': 'Done',
@@ -269,6 +271,9 @@ class CustomDrawer extends ConsumerWidget {
     final folderTags = ref.watch(folderTagsProvider).asData?.value ?? [];
     // The Sublists the user made, in the order they put them in.
     final sublists = ref.watch(orderedSublistsProvider);
+    // The number of rows on the Projects tab: the Projects themselves, not
+    // their Outcomes.
+    final projectCount = ref.watch(projectsProvider).asData?.value.length ?? 0;
 
     return Drawer(
       backgroundColor: Colors.white,
@@ -370,6 +375,14 @@ class CustomDrawer extends ConsumerWidget {
                   // number of Outcomes filed under it.
                   ...sublists.map((sublist) => _buildSublistTile(
                       context, ref, sublist.id, sublist.name, location)),
+                  // One entry for every Project (#1333): a Project gets no
+                  // row of its own here. Its count is the number of Projects.
+                  _buildNavItem(context,
+                      icon: Icons.account_tree_outlined,
+                      title: 'Projects',
+                      path: '/projects',
+                      location: location,
+                      count: projectCount),
                   _buildNavItem(context,
                       icon: Icons.repeat,
                       title: 'Habits',

@@ -23,6 +23,7 @@ import 'package:jeeves/models/focus_session_planning_settings.dart';
 import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/focus_session_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
+import 'package:jeeves/providers/projects_provider.dart';
 import 'package:jeeves/providers/sync_health_detail_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
@@ -75,6 +76,8 @@ Widget _buildShell({
       waitingForProvider.overrideWith((_) => Stream.value([])),
       somedayMaybeProvider.overrideWith((_) => Stream.value([])),
       folderTagsProvider.overrideWith((_) => Stream.value([])),
+      // The Projects the drawer's one entry counts (#1333) — none here.
+      projectsProvider.overrideWith((_) => Stream.value([])),
       // The Sublists the drawer lists under Someday/Maybe — none here.
       orderedSublistsProvider.overrideWithValue(const []),
       contextTagsProvider
@@ -469,6 +472,8 @@ void main() {
           waitingForProvider.overrideWith((_) => Stream.value([])),
               somedayMaybeProvider.overrideWith((_) => Stream.value([])),
           folderTagsProvider.overrideWith((_) => Stream.value([])),
+          // The Projects the drawer's one entry counts (#1333) — none here.
+          projectsProvider.overrideWith((_) => Stream.value([])),
           // The Sublists the drawer lists under Someday/Maybe — none here.
           orderedSublistsProvider.overrideWithValue(const []),
           contextTagsProvider.overrideWith((_) => Stream.value([tag])),

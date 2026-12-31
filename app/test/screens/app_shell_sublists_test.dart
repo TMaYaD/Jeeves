@@ -10,6 +10,7 @@ import 'package:jeeves/providers/focus_session_planning_settings_provider.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
+import 'package:jeeves/providers/projects_provider.dart';
 import 'package:jeeves/providers/sync_health_detail_provider.dart';
 import 'package:jeeves/providers/tags_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
@@ -74,6 +75,8 @@ Widget _buildShell({
       waitingForProvider.overrideWith((_) => Stream.value([])),
       somedayMaybeProvider.overrideWith((_) => Stream.value([])),
       folderTagsProvider.overrideWith((_) => Stream.value([])),
+      // The Projects the drawer's one entry counts (#1333) — none here.
+      projectsProvider.overrideWith((_) => Stream.value([])),
       contextTagsProvider.overrideWith((_) => Stream.value([])),
       contextTagsWithCountProvider.overrideWith((_) => Stream.value([])),
       focusSessionPlanningSelectedTasksProvider
