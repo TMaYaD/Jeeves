@@ -414,6 +414,7 @@ class DeviceLink implements SyncTransport, UserTransport {
     final before = beforeKeyWraps;
     beforeKeyWraps = null;
     await before?.call(workspaceId);
+    _requireOnline();
     return _member.putKeyWraps(
       workspaceId,
       epoch: epoch,

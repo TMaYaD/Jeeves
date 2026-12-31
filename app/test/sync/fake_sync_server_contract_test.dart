@@ -1515,6 +1515,17 @@ void main() {
     Future<List<KeyWrapRecord>> keyEpochZero() =>
         putWraps([author], epoch: 0, includeDigest: true);
 
+    // A sealed body is a size class plus the AEAD tag, and the real server
+    // holds it to that length.
+    Future<Uint8List> sealedEnvelope() => author.nextEnvelopeWithBody(
+          workspaceId,
+          Uint8List.fromList([
+            ...frameBody(Uint8List.fromList(utf8.encode('{}'))),
+            ...Uint8List(aeadTagBytes),
+          ]),
+          suite: suiteAeadV1,
+        );
+
     for (final opClass in [opClassContent, opClassCompaction]) {
       test('keying epoch zero over content is refused (op_class $opClass)', () async {
         await session.postOps(workspaceId, [
@@ -1528,7 +1539,7 @@ void main() {
       test('plaintext content after keying epoch zero is refused (op_class $opClass)',
           () async {
         await keyEpochZero();
-        final sealed = await author.nextEnvelope(workspaceId, suite: suiteAeadV1);
+        final sealed = await sealedEnvelope();
         final inTheClear = await author.nextEnvelope(workspaceId, opClass: opClass);
         await expectLater(
           session.postOps(workspaceId, [sealed, inTheClear]),
@@ -1548,7 +1559,7 @@ void main() {
     test('replaying the epoch zero wrap set over content succeeds', () async {
       await keyEpochZero();
       await session.postOps(workspaceId, [
-        await author.nextEnvelope(workspaceId, suite: suiteAeadV1),
+        await sealedEnvelope(),
       ]);
       expect(await keyEpochZero(), hasLength(1));
     });
