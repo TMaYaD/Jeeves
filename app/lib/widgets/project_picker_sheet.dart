@@ -150,28 +150,13 @@ class _ProjectPickerState extends ConsumerState<ProjectPicker> {
   Widget _title(Project? current) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            current == null
-                ? 'What would you call the whole thing?'
-                : 'Project',
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: _ink,
-            ),
-          ),
-          if (current != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Moving it cuts its ties to the rest of ${current.name}.',
-                style: const TextStyle(fontSize: 13, color: _muted),
-              ),
-            ),
-        ],
+      child: Text(
+        current == null ? 'What would you call the whole thing?' : 'Project',
+        style: const TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          color: _ink,
+        ),
       ),
     );
   }

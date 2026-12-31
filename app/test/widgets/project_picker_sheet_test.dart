@@ -213,17 +213,13 @@ void main() {
     expect((choices.single as NewProjectName).name, 'x' * 100);
   });
 
-  testWidgets('with a Project it says the cost, ticks it and offers to take '
-      'it out', (tester) async {
+  testWidgets('with a Project it ticks it and offers to take it out', (tester) async {
     await open(tester,
         [_project('Move house'), _project('Village concert', openCount: 6)],
         currentProjectId: 'Village concert');
 
     expect(find.text('Project'), findsOneWidget);
-    expect(
-        find.text(
-            'Moving it cuts its ties to the rest of Village concert.'),
-        findsOneWidget);
+    expect(find.textContaining('ties'), findsNothing);
     expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
 
     await tester.tap(takeOut());

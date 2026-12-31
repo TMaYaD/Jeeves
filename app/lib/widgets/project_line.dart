@@ -184,11 +184,9 @@ class _ProjectChange {
       TakeOutOfProject() => null,
     };
     if (name == null) {
-      return 'Taken out of $fromName. Its ties there are cut.';
+      return 'Taken out of $fromName.';
     }
-    final said = fromName == null
-        ? 'Put in $name.'
-        : 'Moved to $name. Its ties to $fromName are cut.';
+    final said = fromName == null ? 'Put in $name.' : 'Moved to $name.';
     return change.movedFromMaybe
         ? '$said It has left Someday/Maybe for Next.'
         : said;

@@ -165,10 +165,7 @@ void main() {
     await choose(tester, 'house');
 
     expect(await stored(tester), ('house', 'next'));
-    expect(
-        find.text(
-            'Moved to Move house. Its ties to Village concert are cut.'),
-        findsOneWidget);
+    expect(find.text('Moved to Move house.'), findsOneWidget);
 
     await tap(tester, find.text('Undo'));
     expect(await stored(tester), ('concert', 'next'));
@@ -183,10 +180,7 @@ void main() {
     await tap(tester, find.byKey(const Key('project_picker_take_out')));
 
     expect(await stored(tester), (null, 'next'));
-    expect(
-        find.text(
-            'Taken out of Village concert. Its ties there are cut.'),
-        findsOneWidget);
+    expect(find.text('Taken out of Village concert.'), findsOneWidget);
 
     await tap(tester, find.text('Undo'));
     expect(await stored(tester), ('concert', 'next'));
