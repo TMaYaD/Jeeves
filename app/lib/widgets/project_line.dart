@@ -22,13 +22,29 @@ const projectNotSavedSnackBarKey = Key('project_not_saved');
 const projectNotSavedMessage =
     'That change was not saved. Nothing was altered.';
 
-class ProjectLine extends ConsumerWidget {
+class ProjectLine extends ConsumerStatefulWidget {
   const ProjectLine({super.key, required this.outcome});
 
   final Todo outcome;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProjectLine> createState() => _ProjectLineState();
+}
+
+class _ProjectLineState extends ConsumerState<ProjectLine> {
+  /// Where the focus returns when the picker closes.
+  final _focus = FocusNode();
+
+  Todo get outcome => widget.outcome;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // Watched only when the Outcome names a Project: one row, not the list.
     final projectId = outcome.projectId;
     final read =
@@ -46,9 +62,10 @@ class ProjectLine extends ConsumerWidget {
         Expanded(
           child: InkWell(
             key: const Key('project_line'),
+            focusNode: _focus,
             borderRadius: BorderRadius.circular(4),
-            onTap: () => unawaited(
-                _change(context, ref).pick(project?.id, project?.name)),
+            onTap: () =>
+                unawaited(_change().pick(project?.id, project?.name)),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
@@ -80,12 +97,17 @@ class ProjectLine extends ConsumerWidget {
 
   /// Everything a change needs, read before the first `await`: the line may be
   /// gone by the time Undo or "Try again" is tapped.
-  _ProjectChange _change(BuildContext context, WidgetRef ref) => _ProjectChange(
-        actions: ref.read(projectActionsProvider),
-        messenger: ScaffoldMessenger.maybeOf(context),
-        navigator: Navigator.of(context, rootNavigator: true),
-        outcomeId: outcome.id,
-      );
+  _ProjectChange _change() {
+    final line = context.findRenderObject()! as RenderBox;
+    return _ProjectChange(
+      actions: ref.read(projectActionsProvider),
+      messenger: ScaffoldMessenger.maybeOf(context),
+      navigator: Navigator.of(context, rootNavigator: true),
+      outcomeId: outcome.id,
+      lineRect: line.localToGlobal(Offset.zero) & line.size,
+      lineFocus: _focus,
+    );
+  }
 }
 
 class _ProjectChange {
@@ -94,7 +116,13 @@ class _ProjectChange {
     required this.messenger,
     required this.navigator,
     required this.outcomeId,
+    required this.lineRect,
+    required this.lineFocus,
   });
+
+  /// Where the line stood when it was tapped, for the card on a wide screen.
+  final Rect lineRect;
+  final FocusNode lineFocus;
 
   final ProjectActions actions;
   final ScaffoldMessengerState? messenger;
@@ -108,6 +136,8 @@ class _ProjectChange {
     final choice = await showProjectPickerSheet(
       navigator.context,
       currentProjectId: projectId,
+      lineRect: lineRect,
+      lineFocus: lineFocus,
     );
     if (choice == null) return;
     await _apply(choice, projectId, projectName);

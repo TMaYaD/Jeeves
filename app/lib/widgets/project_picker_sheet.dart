@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/gtd_database.dart' show Project, Projects;
 import '../providers/projects_provider.dart';
+import 'anchored_picker.dart';
 
 /// What the user chose in the picker.
 sealed class ProjectChoice {
@@ -52,22 +53,19 @@ const _ink = Color(0xFF1A1A2E);
 const _muted = Color(0xFF6B7280);
 const _blue = Color(0xFF2563EB);
 
-/// Opens the picker as a bottom sheet. [currentProjectId] is the Project the
-/// Outcome is in.
+/// Opens the picker: a bottom sheet, or on a wide screen a card beside the
+/// line at [lineRect]. [currentProjectId] is the Project the Outcome is in.
 Future<ProjectChoice?> showProjectPickerSheet(
   BuildContext context, {
   String? currentProjectId,
+  Rect? lineRect,
+  FocusNode? lineFocus,
 }) {
-  return showModalBottomSheet<ProjectChoice>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    backgroundColor: Colors.white,
-    builder: (context) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: ProjectPicker(currentProjectId: currentProjectId),
-    ),
+  return showPickerBesideLine<ProjectChoice>(
+    context,
+    lineRect: lineRect,
+    lineFocus: lineFocus,
+    builder: (_) => ProjectPicker(currentProjectId: currentProjectId),
   );
 }
 
