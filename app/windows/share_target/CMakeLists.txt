@@ -27,5 +27,5 @@ foreach(target share_target share_check)
 endforeach()
 
 target_include_directories(share_target PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(share_target PUBLIC "windowsapp.lib")
+target_link_libraries(share_target PUBLIC "windowsapp.lib" "ShCore.lib")
 target_link_libraries(share_check PRIVATE share_target)

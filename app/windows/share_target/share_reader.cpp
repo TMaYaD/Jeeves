@@ -3,19 +3,28 @@
 
 #include <unknwn.h>
 
+#include <shcore.h>
+
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.Storage.h>
 
 #include "share_reader.h"
 
 #include <algorithm>
+#include <cwchar>
 #include <cwctype>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace share_target {
 namespace {
 
 namespace transfer = winrt::Windows::ApplicationModel::DataTransfer;
+namespace storage = winrt::Windows::Storage;
+namespace streams = winrt::Windows::Storage::Streams;
 
 // A value of nothing but spaces was not shared.
 std::optional<std::wstring> NonBlank(std::wstring_view value) {
@@ -43,6 +52,48 @@ std::optional<std::wstring> ReadLink(const transfer::DataPackageView& view) {
   return std::nullopt;
 }
 
+// Every byte of an image the sender offers as a stream.
+std::vector<uint8_t> ReadBytes(
+    const streams::IRandomAccessStreamWithContentType& source) {
+  winrt::com_ptr<IStream> stream;
+  winrt::check_hresult(::CreateStreamOverRandomAccessStream(
+      winrt::get_unknown(source), IID_PPV_ARGS(stream.put())));
+  std::vector<uint8_t> bytes;
+  std::vector<uint8_t> chunk(1 << 16);
+  for (;;) {
+    ULONG read = 0;
+    winrt::check_hresult(stream->Read(
+        chunk.data(), static_cast<ULONG>(chunk.size()), &read));
+    if (read == 0) {
+      return bytes;
+    }
+    bytes.insert(bytes.end(), chunk.begin(), chunk.begin() + read);
+  }
+}
+
+// The first shared file that is an image, or else the shared bitmap.
+std::optional<SharedImage> ReadImage(const transfer::DataPackageView& view) {
+  if (view.Contains(transfer::StandardDataFormats::StorageItems())) {
+    for (const auto& entry : view.GetStorageItemsAsync().get()) {
+      const auto file = entry.try_as<storage::StorageFile>();
+      if (!file) {
+        continue;
+      }
+      const winrt::hstring type = file.ContentType();
+      if (::_wcsnicmp(type.c_str(), L"image/", 6) != 0) {
+        continue;
+      }
+      return SharedImage{ReadBytes(file.OpenReadAsync().get()),
+                         std::wstring(type)};
+    }
+  }
+  if (view.Contains(transfer::StandardDataFormats::Bitmap())) {
+    const auto source = view.GetBitmapAsync().get().OpenReadAsync().get();
+    return SharedImage{ReadBytes(source), std::wstring(source.ContentType())};
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 SharedItem ReadSharedItem(const transfer::DataPackageView& view) {
@@ -59,6 +110,7 @@ SharedItem ReadSharedItem(const transfer::DataPackageView& view) {
     }
   }
   item.subject = NonBlank(view.Properties().Title());
+  item.image = ReadImage(view);
 
   if (!item.text && !item.image) {
     winrt::throw_hresult(E_INVALIDARG);

@@ -10,7 +10,10 @@
 
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
 #include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.Storage.h>
 
 #include <cstdio>
 #include <filesystem>
@@ -19,6 +22,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "share_queue.h"
@@ -29,6 +33,8 @@ namespace {
 namespace foundation = winrt::Windows::Foundation;
 namespace transfer = winrt::Windows::ApplicationModel::DataTransfer;
 namespace json = winrt::Windows::Data::Json;
+namespace storage = winrt::Windows::Storage;
+namespace streams = winrt::Windows::Storage::Streams;
 namespace fs = std::filesystem;
 
 int failures = 0;
@@ -83,25 +89,71 @@ bool Holds(const json::JsonObject& share, const wchar_t* key,
          std::wstring_view(value.GetString()) == *expected;
 }
 
+// What an image is expected to be queued as.
+struct QueuedImage {
+  std::string bytes;
+  std::wstring extension;
+  std::wstring mime_type;
+};
+
+// A PNG's first bytes and then enough others that it is read in several parts.
+std::string ImageBytes() {
+  std::string bytes("\x89PNG\r\n\x1a\n", 8);
+  for (int i = 0; i < 200000; ++i) {
+    bytes.push_back(static_cast<char>(i % 251));
+  }
+  return bytes;
+}
+
+storage::StorageFile NewFile(const fs::path& folder, const wchar_t* name,
+                             const std::string& contents) {
+  const fs::path file = folder / name;
+  std::ofstream(file, std::ios::binary) << contents;
+  return storage::StorageFile::GetFileFromPathAsync(file.wstring()).get();
+}
+
+void SetFiles(const transfer::DataPackage& package,
+              std::vector<storage::IStorageItem> files) {
+  package.SetStorageItems(
+      winrt::single_threaded_vector<storage::IStorageItem>(std::move(files)));
+}
+
+// A bitmap held in memory, which says nothing of what kind it is.
+void SetBitmap(const transfer::DataPackage& package,
+               const std::string& contents) {
+  const streams::InMemoryRandomAccessStream stream;
+  const streams::DataWriter writer(stream);
+  const auto* bytes = reinterpret_cast<const uint8_t*>(contents.data());
+  writer.WriteBytes({bytes, bytes + contents.size()});
+  writer.StoreAsync().get();
+  writer.DetachStream();
+  stream.Seek(0);
+  package.SetBitmap(
+      streams::RandomAccessStreamReference::CreateFromStream(stream));
+}
+
 // Reads `package` as `jeeves.exe` would, queues it, and compares what was
 // queued.
 void ExpectQueued(const char* test_case, const transfer::DataPackage& package,
                   const std::optional<std::wstring>& text,
-                  const std::optional<std::wstring>& subject) {
+                  const std::optional<std::wstring>& subject,
+                  const std::optional<QueuedImage>& image = std::nullopt) {
   try {
     const fs::path folder = NewFolder(test_case);
     share_target::QueueSharedItem(
         share_target::ReadSharedItem(package.GetView()), folder);
 
     const std::vector<fs::path> files = Files(folder);
-    Expect(files.size() == 1, test_case, "not exactly one file was queued");
-    if (files.size() != 1) {
+    const size_t expected_files = image ? 2 : 1;
+    Expect(files.size() == expected_files, test_case,
+           "the wrong number of files was queued");
+    const std::vector<fs::path> queue = Files(folder / L"share_inbox");
+    Expect(queue.size() == 1 && queue.front().extension() == L".json",
+           test_case, "the queue is not one share_inbox/<id>.json");
+    if (files.size() != expected_files || queue.size() != 1) {
       return;
     }
-    const fs::path queued = files.front();
-    Expect(queued.parent_path().filename() == L"share_inbox" &&
-               queued.extension() == L".json",
-           test_case, "the file is not share_inbox/<id>.json");
+    const fs::path queued = queue.front();
 
     const std::string contents = Contents(queued);
     Expect(!contents.empty() && contents.front() == '{', test_case,
@@ -117,9 +169,22 @@ void ExpectQueued(const char* test_case, const transfer::DataPackage& package,
            "receivedAt is not UTC");
     Expect(Holds(share, L"text", text), test_case, "text");
     Expect(Holds(share, L"subject", subject), test_case, "subject");
-    Expect(share.GetNamedValue(L"attachment").ValueType() ==
-               json::JsonValueType::Null,
-           test_case, "attachment");
+    if (!image) {
+      Expect(share.GetNamedValue(L"attachment").ValueType() ==
+                 json::JsonValueType::Null,
+             test_case, "attachment");
+      return;
+    }
+    const json::JsonObject attachment = share.GetNamedObject(L"attachment");
+    const std::wstring name = id + L"." + image->extension;
+    Expect(std::wstring_view(attachment.GetNamedString(L"relativePath")) ==
+               L"capture_attachments/" + name,
+           test_case, "relativePath");
+    Expect(std::wstring_view(attachment.GetNamedString(L"mimeType")) ==
+               image->mime_type,
+           test_case, "mimeType");
+    Expect(Contents(folder / L"capture_attachments" / name) == image->bytes,
+           test_case, "the image is not the one shared");
   } catch (...) {
     Expect(false, test_case, "it threw");
   }
@@ -194,6 +259,42 @@ int CheckCases() {
   {
     transfer::DataPackage package;
     ExpectRefused("nothing", package);
+  }
+  const std::string image = ImageBytes();
+  const QueuedImage png = {image, L"png", L"image/png"};
+  {
+    const fs::path sent = NewFolder("png-file-sent");
+    transfer::DataPackage package;
+    SetFiles(package, {NewFile(sent, L"photo.png", image)});
+    ExpectQueued("png-file", package, std::nullopt, std::nullopt, png);
+  }
+  {
+    transfer::DataPackage package;
+    SetBitmap(package, image);
+    ExpectQueued("bitmap", package, std::nullopt, std::nullopt,
+                 QueuedImage{image, L"bin", L"image/*"});
+  }
+  {
+    const fs::path sent = NewFolder("png-after-text-file-sent");
+    transfer::DataPackage package;
+    SetFiles(package, {NewFile(sent, L"notes.txt", "Not an image"),
+                       NewFile(sent, L"photo.png", image)});
+    ExpectQueued("png-after-text-file", package, std::nullopt, std::nullopt,
+                 png);
+  }
+  {
+    const fs::path sent = NewFolder("image-with-text-sent");
+    transfer::DataPackage package;
+    package.SetText(L"Look at this");
+    SetFiles(package, {NewFile(sent, L"photo.png", image)});
+    ExpectQueued("image-with-text", package, L"Look at this", std::nullopt,
+                 png);
+  }
+  {
+    const fs::path sent = NewFolder("only-a-text-file-sent");
+    transfer::DataPackage package;
+    SetFiles(package, {NewFile(sent, L"notes.txt", "Not an image")});
+    ExpectRefused("only-a-text-file", package);
   }
 
   if (failures > 0) {

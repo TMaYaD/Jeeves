@@ -8,8 +8,9 @@
 namespace share_target {
 
 // Reads what Jeeves takes from a share: the text, a link on a line below it if
-// the text does not hold it already, and the title as the subject. Throws if
-// there is nothing to take; a title alone is nothing.
+// the text does not hold it already, the title as the subject, and one image,
+// the first among shared files or else a shared bitmap. Throws if there is
+// nothing to take; a title alone, or files that are not images, are nothing.
 //
 // Waits for the sender, so the calling thread must be in a multithreaded
 // apartment. Never logs what it reads.

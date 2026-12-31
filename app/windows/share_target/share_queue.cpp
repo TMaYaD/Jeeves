@@ -19,6 +19,31 @@ namespace {
 
 namespace json = winrt::Windows::Data::Json;
 
+// What an image is filed as. One of no listed type is `bin`.
+struct ImageType {
+  const wchar_t* content_type;
+  const wchar_t* extension;
+};
+
+constexpr ImageType kImageTypes[] = {
+    {L"image/png", L"png"},   {L"image/jpeg", L"jpg"},
+    {L"image/gif", L"gif"},   {L"image/webp", L"webp"},
+    {L"image/bmp", L"bmp"},   {L"image/heic", L"heic"},
+    {L"image/heif", L"heif"}, {L"image/avif", L"avif"},
+    {L"image/tiff", L"tif"},
+};
+
+constexpr ImageType kOtherImage = {L"image/*", L"bin"};
+
+ImageType TypeOfImage(const std::wstring& content_type) {
+  for (const ImageType& type : kImageTypes) {
+    if (::_wcsicmp(content_type.c_str(), type.content_type) == 0) {
+      return type;
+    }
+  }
+  return kOtherImage;
+}
+
 // A new GUID, lower case, without braces.
 std::wstring NewShareId() {
   GUID guid;
@@ -103,7 +128,22 @@ void QueueSharedItem(const SharedItem& item,
                       json::JsonValue::CreateStringValue(NowUtc()));
   share.SetNamedValue(L"text", StringOrNull(item.text));
   share.SetNamedValue(L"subject", StringOrNull(item.subject));
-  share.SetNamedValue(L"attachment", json::JsonValue::CreateNullValue());
+  std::filesystem::path image_file;
+  if (item.image) {
+    const ImageType type = TypeOfImage(item.image->content_type);
+    const std::wstring name = id + L"." + type.extension;
+    image_file = folder / L"capture_attachments" / name;
+    json::JsonObject attachment;
+    attachment.SetNamedValue(L"relativePath",
+                             json::JsonValue::CreateStringValue(
+                                 L"capture_attachments/" + name));
+    attachment.SetNamedValue(
+        L"mimeType",
+        json::JsonValue::CreateStringValue(type.content_type));
+    share.SetNamedValue(L"attachment", attachment);
+  } else {
+    share.SetNamedValue(L"attachment", json::JsonValue::CreateNullValue());
+  }
   // UTF-8, without a byte order mark.
   const std::string contents = winrt::to_string(share.Stringify());
 
@@ -112,11 +152,19 @@ void QueueSharedItem(const SharedItem& item,
   const std::filesystem::path queued = inbox / (id + L".json");
   const std::filesystem::path temporary = inbox / (id + L".json.tmp");
   try {
+    if (item.image) {
+      CreateFolder(image_file.parent_path());
+      WriteToDisk(image_file, item.image->bytes.data(),
+                  item.image->bytes.size());
+    }
     WriteToDisk(temporary, contents.data(), contents.size());
     winrt::check_bool(::MoveFileExW(temporary.c_str(), queued.c_str(),
                                     MOVEFILE_WRITE_THROUGH));
   } catch (...) {
     ::DeleteFileW(temporary.c_str());
+    if (item.image) {
+      ::DeleteFileW(image_file.c_str());
+    }
     throw;
   }
 }
