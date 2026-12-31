@@ -1,30 +1,30 @@
-# Guided clarify, v1
+# Guided clarify
 
 Clarifying a Capture by answering one question at a time. Tracking issue: [#1186](https://github.com/TMaYaD/Jeeves/issues/1186).
 
-- **This file** is the specification: every rule and every string. Element IDs (F, S, P, G, X) are what issues cite.
+- **This file** is the specification: every rule and every string. Section IDs (F, S, P, G, B, X) are what issues cite.
 - **`screens/`** has a picture of every screen; `screens/html/` has the same screens as static HTML.
 - **`source/`** is the design canvas source. `source/Main.dc.html` is a small state machine that holds the exact behaviour. Sample names, dates and pre-filled answers in it are prototype data, not defaults.
-- A [live canvas](https://claude.ai/artifact/JrRo6NaGYNAVSqeePUidsy) exists for people. This folder is the frozen copy to build from.
+- A [live canvas](https://claude.ai/artifact/JrRo6NaGYNAVSqeePUidsy) exists for people. This folder is the copy to build from.
 
 Where this file and the canvas source differ, this file wins.
 
 ## Who builds what
 
-| Slice | Elements |
-|-------|----------|
-| Guided flow, one Outcome per Capture (#1186) | F1–F4, S1–S9, S13–S15, G1 |
-| Two-minute rule (#1383) | S9a, S10, S11, S12 |
-| Later today (#1384) | S6a |
-| Several Outcomes from one Capture (#1385) | P1, P2, P3 (first two choices), P4, P6 |
-| Plan it first (#1386) | P3c, P5 |
-| Plan-and-clarify flow (#1387, not designed yet) | X1 |
+| Sections | Slice | Issue |
+|---|---|---|
+| F1–F4, S1–S9, S13–S15, G1, B1–B3 | Clarify a Capture through guided questions, one at a time | [#1186](https://github.com/TMaYaD/Jeeves/issues/1186) |
+| S9a, S10, S11, S12 | Do a two-minute Capture on the spot, with a two-minute timer | [#1383](https://github.com/TMaYaD/Jeeves/issues/1383) |
+| S6a | Put a Capture out of the way until later today | [#1384](https://github.com/TMaYaD/Jeeves/issues/1384) |
+| P1, P2, P3 (first two choices), P4, P6, P7 | Clarify one Capture into several Outcomes, in order or in any order | [#1385](https://github.com/TMaYaD/Jeeves/issues/1385) |
+| P3c, P5 | Plan a tangled set of Outcomes first, and clarify the rest later | [#1386](https://github.com/TMaYaD/Jeeves/issues/1386) |
+| X1 (not designed yet) | Plan and clarify a Project from its planning Outcome | [#1387](https://github.com/TMaYaD/Jeeves/issues/1387) |
 
-## Rules that apply everywhere
+## F4 Rules that apply everywhere
 
 - One question per screen.
 - Choice rows carry no internal-term subtitle: never "Defer", "Time context", "Place", "Waiting For" or "Project". Dates appear as subtitles.
-- The guided flow's own copy never says "project". The word is allowed elsewhere in the app.
+- The guided flow's own copy never says "project". The word is allowed elsewhere in the app. One exception since 2026-12-30: P2 may say it (see [Decisions](#decisions)).
 - Answers are phrased as answers ("It's not worth keeping"). The filed message uses the verdict's name ("Capture discarded").
 - Nothing is written before the flow ends. Leaving mid-flow leaves the Capture in the Inbox, unclarified. Back keeps the earlier answers.
 - The Capture's own text is never rewritten (ADR-0023).
@@ -36,7 +36,7 @@ Where this file and the canvas source differ, this file wins.
 - **F1** Header "Clarify Inbox", "<k> of <n> clarified", progress bar. The screen opened from a single Inbox row keeps its own title and shows no counter.
 - **F2** Card under the header. Before "Who does it?": eyebrow "Capture · <relative time>" and the Capture's raw title. From then on: eyebrow "Outcome" and the outcome. In a multi-Outcome pass: "<name> · <i> of <n>" or "Planning · <name>", with an optional note.
 - **F3** Footer Back and Skip. Back returns to the previous question actually visited. Skip keeps the host's meaning. Hidden on the timer screens and the filed screen.
-- **F4** The "everywhere" rules above.
+- **F4** The rules that apply everywhere, above.
 
 ## Single Outcome
 
@@ -172,6 +172,8 @@ A check mark and one of: "Filed to Next Action", "Filed to Waiting For", "Filed 
 
 With two or more new Outcomes, Continue asks "What would you call the whole thing?", with "OR ADD TO ONE YOU HAVE" chips. Continue needs a name or a chip.
 
+**Changed on 2026-12-30 by [Projects](../projects/README.md), C1 to C3:** its field and list take the place of the chips, here and in the picture. The question stays, and Continue still needs a name or a choice.
+
 ### P3 In what order?
 
 <img src="screens/Order.png" width="260" alt="Order">
@@ -203,22 +205,54 @@ For the first two choices, every new Outcome goes through S4 onward. One that wa
 
 In a multi-Outcome pass the Someday row reads "Someday, all of <name>" and ends the pass: every Outcome created in this sitting goes to Someday/Maybe; filed "All of <name> is in Someday". When adding to an existing one, Outcomes already there keep their own state, the row reads "Someday, all of these" and the message "These are in Someday".
 
-## Writes
+**Changed on 2026-12-30 by [Projects](../projects/README.md), C5 and M:** this answer is shown only when the pass names a new whole, which is then made in Someday/Maybe with every Outcome of the sitting. When adding to an existing one the Someday row is not shown, because an Outcome goes where its Project is. "Someday, all of these" and "These are in Someday" are no longer used.
+
+### P7 Writes
 
 A multi-Outcome sitting writes everything at the end, in one transaction.
 
-## Settings
+## G Settings
 
 <img src="screens/Settings.png" width="260" alt="Settings">
 
 **G1** Section "CLARIFY · LAYOUT": "One question at a time" ("Jeeves asks, you answer.") and "All on one screen" ("Every field and destination together."). Guided is the default, and the preference syncs. Clarify Mode (1-1 / n-m) applies only to "All on one screen"; under it: "Today's 1-1 / n-m setting applies to “All on one screen”. Asking one question at a time, Jeeves always lets you name several outcomes." (The second sentence ships with P1.)
 
+## B Left to the builder
+
+- **B1** Pickers behind "Pick a date", "From a date, or other hours", "Somewhere new", Priority, Due date, Folder and Labels: the existing ones.
+- **B2** Wide screens: one centred column at phone width.
+- **B3** Chips in S9 may wrap.
+
+## Decisions
+
+**2026-12-15**, when the design was approved:
+
+- Reference, calendar and hard-landscape answers are not part of this flow (S1).
+- No Label is required before an Outcome goes to Next. Labels are an optional row on the last screen (S14).
+- The next physical action is optional free text. Nothing makes it start with a verb (S2).
+- The user never declares "this is a project". Several Outcomes come from "Add another outcome" (P1).
+- Clarify Mode (1-1 / n-m) applies only to "All on one screen" (G1).
+
+**2026-12-30**, while the Projects design was turned into stories:
+
+- P2 uses the find-or-name list of [Projects](../projects/README.md), C1 to C3, in place of the chips, which do not hold 50 to 60 Projects. The word "Project" is allowed on this one screen (F4).
+- P6: when adding to a Project the user already has, the Someday answer is not shown. The new Outcomes go where that Project is.
+
+## What this changes in the issues
+
+| Issue | What the design means for it |
+|---|---|
+| [#1186](https://github.com/TMaYaD/Jeeves/issues/1186): the "Design" section of its description | Replaced by this design |
+| [#1385](https://github.com/TMaYaD/Jeeves/issues/1385) | Written with the two changes of 2026-12-30 to P2 and P6 |
+| [#1305](https://github.com/TMaYaD/Jeeves/issues/1305): a Sublist can be chosen when clarifying to Someday | S14 gets a "Sublist" row after Labels, only when the destination is Someday/Maybe |
+| [#1175](https://github.com/TMaYaD/Jeeves/issues/1175), [#1176](https://github.com/TMaYaD/Jeeves/issues/1176): people from the phone's contacts | S13 uses the same Waiting For picker, so they apply there too |
+| [#1170](https://github.com/TMaYaD/Jeeves/issues/1170): the running Sprint in the Ceremony shell | Its indicator stays visible beside the two-minute timer (S11) and does not merge with it |
+| [#1246](https://github.com/TMaYaD/Jeeves/issues/1246): the number of Priority levels | The Priority row in S14 uses the shared picker, so it offers the new levels |
+
+## Not decided
+
+Nothing.
+
 ## Out of scope
 
 **X1** A flow that plans and clarifies the whole, launched from a link in the planning Outcome's notes. Designed separately.
-
-## Left to the builder
-
-- Pickers behind "Pick a date", "From a date, or other hours", "Somewhere new", Priority, Due date, Folder and Labels: the existing ones.
-- Wide screens: one centred column at phone width.
-- Chips in S9 may wrap.

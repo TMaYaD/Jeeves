@@ -1,11 +1,11 @@
-# Projects, v1
+# Projects
 
 How a Project looks and behaves across Jeeves: the Projects tab, the Project page, what needs what, choosing a Project, an Outcome's screen, Someday/Maybe, Done and Trash, the lists, Search, the day and Focus Mode. Epic: [#1340](https://github.com/TMaYaD/Jeeves/issues/1340).
 
-- **This file** is the specification. Section IDs (T, P, N, C, O, M, E, L, S, D, F, W) are what issues cite.
+- **This file** is the specification. Section IDs (G, K, T, P, N, C, O, M, E, L, S, D, F, W) are what issues cite.
 - **`screens/`** has a picture of every screen; `screens/html/` has the same screens as static HTML.
 - **`source/`** is the design canvas source. Names, dates and counts in it are sample data.
-- A [live canvas](https://claude.ai/code/artifact/b056ed71-562e-4258-87d1-e8ede1c6bd62) exists for people. This folder is the frozen copy to build from.
+- A [live canvas](https://claude.ai/code/artifact/b056ed71-562e-4258-87d1-e8ede1c6bd62) exists for people. This folder is the copy to build from.
 
 Where this file and the canvas source differ, this file wins. Where this file and an issue written before it differ, see [What this changes](#what-this-changes-in-the-issues): those are decisions, not slips.
 
@@ -15,7 +15,7 @@ In build order; what each one waits for is in the issue.
 
 | Sections | Slice | Issue |
 |---|---|---|
-| Rules that apply everywhere | Say what a Project is in the docs, and which words we no longer use | [#1332](https://github.com/TMaYaD/Jeeves/issues/1332) |
+| G | Say what a Project is in the docs, and which words we no longer use | [#1332](https://github.com/TMaYaD/Jeeves/issues/1332) |
 | P1, P4, P5 (Rename), C1–C4, O1 (the Project line) | Put an Outcome in a Project, and see the Project on its own page | [#1761](https://github.com/TMaYaD/Jeeves/issues/1761) |
 | T1–T3 | See all my Projects on one Projects tab | [#1333](https://github.com/TMaYaD/Jeeves/issues/1333) |
 | C6, C7, P5 (Add Outcomes) | Put several Outcomes in a Project at once | [#1775](https://github.com/TMaYaD/Jeeves/issues/1775) |
@@ -23,12 +23,12 @@ In build order; what each one waits for is in the issue.
 | E3–E5, L3 (Done and Trash), P5 (Mark as done, Trash) | Mark a Project as done, trash it, or bring it back | [#1341](https://github.com/TMaYaD/Jeeves/issues/1341) |
 | M1–M4, L3 (its Sublist, which no screen here shows) | Choose the Sublist for a Project in Someday/Maybe | [#1777](https://github.com/TMaYaD/Jeeves/issues/1777) |
 | N1–N7, O2, P1 (Later), P5 (What needs what), P2 (what a screen reader hears) | Say what starts after what in a Project | [#1334](https://github.com/TMaYaD/Jeeves/issues/1334) |
-| Rules that apply everywhere, P1 (Later), L1 (a blocked row) | Keep an Outcome off Next until what it starts after is done | [#1335](https://github.com/TMaYaD/Jeeves/issues/1335) |
+| G, P1 (Later), L1 (a blocked row) | Keep an Outcome off Next until what it starts after is done | [#1335](https://github.com/TMaYaD/Jeeves/issues/1335) |
 | O3, P5 (Add next step), T3 | Add a next step to an Outcome | [#1339](https://github.com/TMaYaD/Jeeves/issues/1339) |
 | E1, E2, T2 (Is it done?) | Be asked whether a Project is done when its last Outcome is | [#1778](https://github.com/TMaYaD/Jeeves/issues/1778) |
 | P2, P3, P4 | See what starts after what as lines on the Project page | [#1779](https://github.com/TMaYaD/Jeeves/issues/1779) |
 | L1, L2 | Keep the Outcomes of a Project together in lists | [#1342](https://github.com/TMaYaD/Jeeves/issues/1342) |
-| L4, Marks | See at a glance which Outcomes can start, on every list | [#1780](https://github.com/TMaYaD/Jeeves/issues/1780) |
+| L4, K | See at a glance which Outcomes can start, on every list | [#1780](https://github.com/TMaYaD/Jeeves/issues/1780) |
 | S1–S3 | Find a Project in Search | [#1781](https://github.com/TMaYaD/Jeeves/issues/1781) |
 | D1–D3 | Plan an Outcome together with the one it starts after | [#1336](https://github.com/TMaYaD/Jeeves/issues/1336) |
 | D4 | See on Now and in Focus Mode what has to finish first | [#1782](https://github.com/TMaYaD/Jeeves/issues/1782) |
@@ -41,27 +41,27 @@ In build order; what each one waits for is in the issue.
 
 Part of the same work, with no section here: [#1189](https://github.com/TMaYaD/Jeeves/issues/1189) (Folder names in the code), [#1785](https://github.com/TMaYaD/Jeeves/issues/1785) (removing what is left of Actions) and [#1788](https://github.com/TMaYaD/Jeeves/issues/1788) (the stored Folder type). In no issue: an Outcome beside its list (`Wide-Outcome`), which concerns every list and not only Projects.
 
-## Rules that apply everywhere
+## G Rules that apply everywhere
 
-- **A Project follows the same rules as an Outcome.** It is on Next, in Someday/Maybe, Done or in Trash, and Restore brings it back. It has no state of its own beyond these: no "on hold", no "archive", no "All done".
-- **Someday/Maybe is the user's choice about the whole Project.** It is never worked out from one Outcome, and no Outcome in a Project can be in Someday/Maybe by itself.
-- An Outcome is in at most one Project, and separately in at most one Folder. "Starts after" exists only inside one Project.
-- An Outcome with an unfinished earlier Outcome is off Next and returns by itself when the last of them is done. A trashed one counts as done. One that waits for a Person does not.
-- **Nothing is reordered.** There are no drag handles and no "set order". The user says what starts after what, and the rows place themselves.
-- Jeeves notes and never blocks. He interrupts with a question only in M2, E1 and E3; every other change is done at once, with Undo.
-- Every state has its own shape and words. Nothing depends on colour, and no mark uses amber or red.
-- Anything done by dragging can be done without it.
-- Lines marked as Jeeves's are drawn from a pool.
-- At 320 dp with text at 130%, words wrap and are never cut.
-- On screen: Outcome, Project, Folder, next action, next step, Starts after, Someday/Maybe, Done, Trash. Never: task, todo, item, subtask, dependency, prerequisite, graph, blocker, milestone, parent, on hold, archive, or "Waits for" between Outcomes. "Action" appears only in "next action".
+- **G1** **A Project follows the same rules as an Outcome.** It is on Next, in Someday/Maybe, Done or in Trash, and Restore brings it back. It has no state of its own beyond these: no "on hold", no "archive", no "All done".
+- **G2** **Someday/Maybe is the user's choice about the whole Project.** It is never worked out from one Outcome, and no Outcome in a Project can be in Someday/Maybe by itself.
+- **G3** An Outcome is in at most one Project, and separately in at most one Folder. "Starts after" exists only inside one Project.
+- **G4** An Outcome with an unfinished earlier Outcome is off Next and returns by itself when the last of them is done. A trashed one counts as done. One that waits for a Person does not.
+- **G5** **Nothing is reordered.** There are no drag handles and no "set order". The user says what starts after what, and the rows place themselves.
+- **G6** Jeeves notes and never blocks. He interrupts with a question only in M2, E1 and E3; every other change is done at once, with Undo.
+- **G7** Every state has its own shape and words. Nothing depends on colour, and no mark uses amber or red.
+- **G8** Anything done by dragging can be done without it.
+- **G9** Lines marked as Jeeves's are drawn from a pool.
+- **G10** At 320 dp with text at 130%, words wrap and are never cut.
+- **G11** On screen: Outcome, Project, Folder, next action, next step, Starts after, Someday/Maybe, Done, Trash. Never: task, todo, item, subtask, dependency, prerequisite, graph, blocker, milestone, parent, on hold, archive, or "Waits for" between Outcomes. "Action" appears only in "next action".
 
 <img src="screens/Small-Page.png" width="200" alt="The Project page"> <img src="screens/Small-Order.png" width="200" alt="What needs what"> <img src="screens/Small-Outcome.png" width="200" alt="The Outcome’s screen"> <img src="screens/Small-Hold.png" width="200" alt="The Someday/Maybe question">
 
 More screens: [The selection bar: a count and four words](screens/Small-Bulk.png).
 
-One plain error, not in Jeeves's voice, for any change that could not be saved: "That change was not saved. Nothing was altered." / "Try again" ([screen](screens/State-Error.png)).
+**G12** One plain error, not in Jeeves's voice, for any change that could not be saved: "That change was not saved. Nothing was altered." / "Try again" ([screen](screens/State-Error.png)).
 
-### Marks
+## K Marks
 
 <img src="screens/Key.png" width="560" alt="The marks">
 
@@ -147,7 +147,7 @@ More screens: [Add next step, in a Project: one question](screens/Step-In.png) �
 - **O3 "Add next step"** makes an Outcome that starts after this one, in the same Project. With no Project, C1 comes first and then the step.
 - **O4 Next action** is one line. Empty: "Where to start, in a line".
 - **O5 History** is read-only: each finished next action, how it ended (Done, Abandoned, Stopped at the limit) and the time logged, if any.
-- **O6** Place, time, due date and Labels are the lines of [Places and time](../../places-and-time/v1/README.md), O1 and O2, unchanged. The sheet in Daily Planning has the same parts.
+- **O6** Place, time, due date and Labels are the lines of [Places and time](../places-and-time/README.md), O1 and O2, unchanged. The sheet in Daily Planning has the same parts.
 
 ## M Someday/Maybe
 
@@ -184,7 +184,7 @@ Jeeves's lines. Last one done: "That was the last of Move house, sir. Is it done
 - **L1 The Project's name is a small line above its first Outcome.** A thin line at the left joins the others to it. It is one size below a heading, so Places, windows and People still lead on their own pages. Next, Time, Places, Waiting For.
 - **L2 Sort.** Projects come before Outcomes with no Project, with a short rule between. A Project stands where its first Outcome would have, and its Outcomes keep the list's own sort.
 - **L3 In Someday/Maybe, Done and Trash a Project is one row** that opens it. The finished Outcomes of a Project still going are a group in Done, as on Next.
-- **L4 Every Outcome row starts with its ring** (see Marks), and titles line up, on every list, on Now and in Daily Planning. The checkbox takes its place while selecting. Timeline tiles and the Evening Shutdown card have none.
+- **L4 Every Outcome row starts with its ring** (see K), and titles line up, on every list, on Now and in Daily Planning. The checkbox takes its place while selecting. Timeline tiles and the Evening Shutdown card have none.
 
 ## S Search
 
@@ -230,9 +230,41 @@ More screens: [Dragging into a loop: refused before you let go](screens/Wide-Dra
 - **W3 Removing:** select a line, or Tab to it and press Delete. Arrows move between Outcomes, Enter opens N4, O opens the Outcome.
 - **W4 At 840 px** with the side menu open, the list and the Project take turns, without the drawing.
 
+## Decisions
+
+**2026-12-30**, while designing. These replace what the issues said until then; the full list is in [What this changes in the issues](#what-this-changes-in-the-issues).
+
+- Someday/Maybe belongs to the whole Project, and an Outcome goes where its Project is (G2, C5, M1–M4).
+- A Project is on Next, in Someday/Maybe, Done or in Trash, and has no other state: no "on hold" and no "archive" (G1).
+- Any Project can be trashed, and its open Outcomes go with it (E4).
+
+**2026-12-30**, questions the design had left open:
+
+- Restoring a trashed Project brings back the Outcomes that went to Trash with it, not those trashed earlier (E5).
+- Outcomes marked done together with a Project stay done when it is restored later (E3, E5).
+- When two devices put one Project in different places while apart, the later choice stands. Outcomes that were marked done stay done. If a Done Project gets a new open Outcome from the other device, it goes back to Next (E, M).
+- At Evening Shutdown, an Outcome that starts after two unfinished ones goes on the next Plan only if both do. No screen shows this (D5).
+- Guided clarify uses the sheet of C1 to C3, and the word "Project", on the one screen that names the whole thing. When adding to an existing Project, it does not offer Someday. See P2 and P6 in [Guided clarify](../guided-clarify/README.md).
+
+**2026-12-30**, cases no screen shows:
+
+- Moving one Outcome of a Someday/Maybe Project to Next moves the whole Project. Nothing is asked, and there is Undo (M4).
+- Daily Planning does not ask about an Outcome only because it has no next action (O4).
+- Restore always puts a Project on Next (E5).
+- If the last open Outcome is trashed or moved out, Jeeves does not interrupt. The Project waits on the tab with "Is it done?" (E2).
+- Two devices that make a Project with the same name while apart keep both (T2).
+- A Folder's page groups Outcomes by Project, as Next does (L1).
+- Search shows a Done Project only when Done is included, and never a trashed one (S).
+- In the update that ends Actions, an Outcome already in a Project adds its steps to that Project. A trashed Outcome with several Actions becomes a trashed Project, and Restore brings back the Outcome and its unfinished steps (O1).
+- A time limit counts only the time on the current next action (O5).
+
+**2026-12-31:**
+
+- A Project in Someday/Maybe goes in the default list or in the Sublist the user chooses. It uses the "Move to Sublist" sheet and the Sublist line that Outcomes have today, with no new drawing (M, L3).
+
 ## What this changes in the issues
 
-These were settled with the user while designing, after the issues were written.
+These were settled with the user while designing, after the issues were written. The issues were brought in line on 2026-12-30.
 
 | Issue says | The design says |
 |---|---|
@@ -248,15 +280,11 @@ These were settled with the user while designing, after the issues were written.
 | [#1342](https://github.com/TMaYaD/Jeeves/issues/1342): Someday/Maybe, Done and Search group Outcomes | A Project is one row in Someday/Maybe and Done (L3); Search shows only what matched (S) |
 | [#1336](https://github.com/TMaYaD/Jeeves/issues/1336): Evening Shutdown does not ask about the later one | It does after "Done", as it can now be worked on (D5) |
 
-[Guided clarify v1](../../guided-clarify/v1/README.md) is affected too: its Someday answer for Outcomes added to an existing Project (P6) does not fit C5, and its chips of existing Projects (P2) do not hold 50 to 60.
+[Guided clarify](../guided-clarify/README.md) is affected too: its Someday answer for Outcomes added to an existing Project (P6) does not fit C5, and its chips of existing Projects (P2) do not hold 50 to 60. Both sections there now say what replaces them, and [#1385](https://github.com/TMaYaD/Jeeves/issues/1385) builds it.
 
 ## Not decided
 
-- Restoring a trashed Project: do Outcomes that were trashed before it come back too? Suggested: only those that went with it.
-- What becomes of a Project's Outcomes that were marked done together with it (E3) when it is restored later, after Undo has gone. Suggested: they stay done.
-- Two devices that put one Project in different places (say Done and Someday/Maybe) while apart.
-- Evening Shutdown for an Outcome that starts after two unfinished ones with different answers. [#1336](https://github.com/TMaYaD/Jeeves/issues/1336) has a rule; no screen shows it.
-- What the words for a Project in the guided clarify flow become (see above).
+Nothing.
 
 ## Out of scope
 
