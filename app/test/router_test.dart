@@ -311,13 +311,19 @@ void main() {
     expect(paths, containsAll({'/done', '/trash'}));
   });
 
-  test('a Folder page is at /folders/:id, and /projects/:id is gone', () {
-    // The Folder page moved: the side-menu tile opens the new path, and the
-    // old one no longer answers.
+  test('a Folder page is at /folders/:id in the shell, and /projects/:id '
+      'is pushed over it', () {
+    // The shell's old Folder path stays gone. A Project's page (#1761) is
+    // another thing, at the top level beside an Outcome's page.
     final shell =
         appRouter.configuration.routes.whereType<ShellRoute>().single;
     final paths = shell.routes.whereType<GoRoute>().map((r) => r.path).toSet();
     expect(paths, contains('/folders/:id'));
     expect(paths, isNot(contains('/projects/:id')));
+    final top = appRouter.configuration.routes
+        .whereType<GoRoute>()
+        .map((r) => r.path)
+        .toSet();
+    expect(top, containsAll({'/task/:id', '/projects/:id'}));
   });
 }

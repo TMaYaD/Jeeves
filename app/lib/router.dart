@@ -19,6 +19,7 @@ import 'screens/inbox/inbox_screen.dart';
 import 'screens/next/next_screen.dart';
 import 'screens/folder/folder_screen.dart';
 import 'screens/periodic_review/periodic_review_screen.dart';
+import 'screens/project/project_screen.dart';
 import 'screens/place_management/place_management_screen.dart';
 import 'screens/place_page/place_page_screen.dart';
 import 'screens/planning/focus_session_planning_screen.dart';
@@ -248,6 +249,12 @@ final appRouter = GoRouter(
     GoRoute(
       path: ClarifyInboxFlowScreen.routePath,
       builder: (context, state) => const ClarifyInboxFlowScreen(),
+    ),
+    // A Project's page (#1761), pushed over the shell like an Outcome's page.
+    GoRoute(
+      path: '/projects/:id',
+      builder: (context, state) =>
+          ProjectScreen(projectId: state.pathParameters['id']!),
     ),
     GoRoute(
       path: '/habits/new',
