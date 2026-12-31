@@ -33,7 +33,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
             SnackBar(
               content: Text(
                 'Imported ${r.importedCount} tasks'
-                '${r.projectTagsCreated > 0 ? ', ${r.projectTagsCreated} folders created' : ''}'
+                '${r.folderTagsCreated > 0 ? ', ${r.folderTagsCreated} folders created' : ''}'
                 '${r.skippedCount > 0 ? ' (${r.skippedCount} skipped)' : ''}'
                 '${r.failedRecords.isNotEmpty ? ' — ${r.failedRecords.length} left out' : ''}',
               ),
@@ -293,7 +293,7 @@ class _SummaryCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           _SummaryRow(label: 'Tasks imported', value: result.importedCount),
-          _SummaryRow(label: 'Folders created', value: result.projectTagsCreated),
+          _SummaryRow(label: 'Folders created', value: result.folderTagsCreated),
           if (result.skippedCount > 0)
             _SummaryRow(label: 'Items skipped', value: result.skippedCount),
           if (result.failedRecords.isNotEmpty) ...[

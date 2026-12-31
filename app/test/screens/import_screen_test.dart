@@ -53,7 +53,7 @@ void main() {
       final result = ImportResult(
         importedCount: 0,
         skippedCount: 0,
-        projectTagsCreated: 0,
+        folderTagsCreated: 0,
         failedRecords: [
           for (var i = 0; i < 1000; i++)
             ImportFailure(record: 'todos/$i', reason: 'the store refused it'),
@@ -86,7 +86,7 @@ void main() {
       final result = ImportResult(
         importedCount: 3,
         skippedCount: 0,
-        projectTagsCreated: 2,
+        folderTagsCreated: 2,
         failedRecords: const [],
       );
 
