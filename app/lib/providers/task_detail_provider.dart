@@ -453,7 +453,7 @@ class TaskDetailNotifier {
   /// Folder that is not there — and [OrganisingOutcome.subjectGone] when the
   /// Outcome itself has gone.
   Future<OrganisingOutcome> assignProject(String tagId) =>
-      _db.tagDao.enforceSingleProject(_todoId, _userId, tagId);
+      _db.tagDao.enforceSingleFolder(_todoId, _userId, tagId);
 
   /// Clears this Outcome's Project link, leaving the Project Tag itself.
   ///
@@ -462,7 +462,7 @@ class TaskDetailNotifier {
   /// this device until the next pull restores the Project.
   Future<OrganisingOutcome> clearProject() async {
     final present = await _ifOutcomePresent(
-        () => _db.tagDao.removeProjectFromTodo(_todoId));
+        () => _db.tagDao.removeFolderFromTodo(_todoId));
     return present ? OrganisingOutcome.organised : OrganisingOutcome.subjectGone;
   }
 

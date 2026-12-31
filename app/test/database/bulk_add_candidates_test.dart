@@ -195,7 +195,7 @@ void main() {
         isTrue);
     expect(emissions.current, ['o1:out']);
 
-    await db.tagDao.setProjectForOutcomes({'o1'}, 'proj', _userId);
+    await db.tagDao.setFolderForOutcomes({'o1'}, 'proj', _userId);
 
     expect(await emissions.moveNext().timeout(const Duration(seconds: 5)),
         isTrue);

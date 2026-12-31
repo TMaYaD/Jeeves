@@ -156,7 +156,7 @@ class OutcomeSelectionBar extends ConsumerWidget {
                       messenger: messenger,
                       destinationNoun: 'Folder',
                       write: () async => (await database.tagDao
-                              .setProjectForOutcomes(
+                              .setFolderForOutcomes(
                                   selectedIds, tag.id, userId))
                           .outcome,
                     )),

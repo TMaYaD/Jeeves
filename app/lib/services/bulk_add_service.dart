@@ -37,7 +37,7 @@ class BulkAddService {
     if (targetType == folderTagType) {
       // The single-Folder rule: an Outcome that sat in another Folder
       // moves, and its old link is tombstoned.
-      final written = await _db.tagDao.setProjectForOutcomes(
+      final written = await _db.tagDao.setFolderForOutcomes(
           selectedIds, targetTagId, userId);
       return written.written;
     }

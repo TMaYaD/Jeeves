@@ -1053,9 +1053,9 @@ void main() {
       final outcome = await seedOutcome();
       final first = await db.tagDao.findOrCreateTag('p1', 'project', _userId);
       final second = await db.tagDao.findOrCreateTag('p2', 'project', _userId);
-      await db.tagDao.enforceSingleProject(outcome, _userId, first);
+      await db.tagDao.enforceSingleFolder(outcome, _userId, first);
       capture.clear();
-      await db.tagDao.enforceSingleProject(outcome, _userId, second);
+      await db.tagDao.enforceSingleFolder(outcome, _userId, second);
       final byKey = {
         for (final op in capture.forCollection(todoTagsCollection))
           op.entityId: op.tombstone,
@@ -1072,7 +1072,7 @@ void main() {
       capture.clear();
 
       await db.tagDao.assignTagToOutcomes({a, b}, tag, _userId);
-      await db.tagDao.setProjectForOutcomes({a, b}, project, _userId);
+      await db.tagDao.setFolderForOutcomes({a, b}, project, _userId);
       await db.tagDao.removeTagFromOutcomes({a, b}, tag);
 
       expect(capture.recorded.map((o) => o.collection).toSet(),

@@ -88,7 +88,7 @@ void main() {
       final project = await db.tagDao.findOrCreateTag('P', 'project', _userId);
 
       await db.tagDao.assignTagToOutcomes({'a', 'b'}, tag, _userId);
-      await db.tagDao.setProjectForOutcomes({'a', 'b'}, project, _userId);
+      await db.tagDao.setFolderForOutcomes({'a', 'b'}, project, _userId);
 
       final after = await row('a');
       expect(after.lastClarifiedAt, before.lastClarifiedAt);
@@ -101,11 +101,11 @@ void main() {
       await seed(['a', 'b']);
       final first = await db.tagDao.findOrCreateTag('P1', 'project', _userId);
       final second = await db.tagDao.findOrCreateTag('P2', 'project', _userId);
-      await db.tagDao.enforceSingleProject('a', _userId, first);
+      await db.tagDao.enforceSingleFolder('a', _userId, first);
       capture.clear();
 
       final written =
-          await db.tagDao.setProjectForOutcomes({'a', 'b', 'gone'}, second, _userId);
+          await db.tagDao.setFolderForOutcomes({'a', 'b', 'gone'}, second, _userId);
 
       expect(written.written, {'a', 'b'});
       expect(written.outcome, OrganisingOutcome.organised);
@@ -125,7 +125,7 @@ void main() {
         () async {
       await seed(['a']);
       final written =
-          await db.tagDao.setProjectForOutcomes({'a'}, 'no-such-tag', _userId);
+          await db.tagDao.setFolderForOutcomes({'a'}, 'no-such-tag', _userId);
       expect(written.written, isEmpty);
       expect(written.outcome, OrganisingOutcome.destinationGone,
           reason: 'the write says the Folder has gone');
@@ -256,7 +256,7 @@ void main() {
       await seed(['a', 'b']);
       final first = await db.tagDao.findOrCreateTag('P1', 'project', _userId);
       final second = await db.tagDao.findOrCreateTag('P2', 'project', _userId);
-      await db.tagDao.enforceSingleProject('a', _userId, first);
+      await db.tagDao.enforceSingleFolder('a', _userId, first);
       expect(await db.todoDao.openOutcomeIds({'a', 'b'}), {'a', 'b'});
 
       await db.uncapturedTransaction(() => db.customStatement(
@@ -264,7 +264,7 @@ void main() {
       capture.clear();
 
       final written =
-          await db.tagDao.setProjectForOutcomes({'a', 'b'}, second, _userId);
+          await db.tagDao.setFolderForOutcomes({'a', 'b'}, second, _userId);
 
       expect(written.written, {'b'});
       expect(written.outcome, OrganisingOutcome.organised);
@@ -318,7 +318,7 @@ void main() {
       capture.clear();
 
       final written =
-          await db.tagDao.setProjectForOutcomes({'a', 'b'}, project, _userId);
+          await db.tagDao.setFolderForOutcomes({'a', 'b'}, project, _userId);
 
       expect(written.written, {'b'});
       expect(written.outcome, OrganisingOutcome.organised);

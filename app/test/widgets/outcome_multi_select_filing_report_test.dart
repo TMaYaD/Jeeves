@@ -106,7 +106,7 @@ void main() {
         await _insertTag(db, 'folder-b', 'project');
         await _insertOutcome(db, 'x', 'Call the plumber', 'next');
         await _insertOutcome(db, 'y', 'Water the plants', 'next');
-        await db.tagDao.setProjectForOutcomes({'x', 'y'}, 'folder-a', 'local');
+        await db.tagDao.setFolderForOutcomes({'x', 'y'}, 'folder-a', 'local');
       });
 
   void expectNoFilingReport() {

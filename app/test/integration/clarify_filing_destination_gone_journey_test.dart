@@ -274,7 +274,7 @@ void main() {
     await insertOutcome();
     await insertTag('folder-a', 'project');
     await insertTag('folder-b', 'project');
-    await db.tagDao.enforceSingleProject('o1', 'local', 'folder-a');
+    await db.tagDao.enforceSingleFolder('o1', 'local', 'folder-a');
     await pumpClarifyCard(tester);
     try {
       await pickAfterDeleting(tester, 'folder-b');
@@ -293,7 +293,7 @@ void main() {
       (tester) async {
     await insertOutcome();
     await insertTag('folder-a', 'project');
-    await db.tagDao.enforceSingleProject('o1', 'local', 'folder-a');
+    await db.tagDao.enforceSingleFolder('o1', 'local', 'folder-a');
     await pumpClarifyCard(tester);
     try {
       await tester.tap(find.byType(ProjectPickerWidget));
@@ -313,7 +313,7 @@ void main() {
     await insertOutcome();
     await insertTag('folder-a', 'project');
     await insertTag('folder-b', 'project');
-    await db.tagDao.enforceSingleProject('o1', 'local', 'folder-a');
+    await db.tagDao.enforceSingleFolder('o1', 'local', 'folder-a');
     await pumpClarifyCard(tester);
     try {
       await tester.tap(find.byType(ProjectPickerWidget));

@@ -169,7 +169,7 @@ final projectOutcomesProvider =
     StreamProvider.family<List<Todo>, String>((ref, projectTagId) {
   final db = ref.watch(databaseProvider);
   return db.todoDao
-      .watchByProject(projectTagId)
+      .watchByFolder(projectTagId)
       .map((all) => sortedByPriorityThenDue(all, (todo) => todo));
 });
 

@@ -123,10 +123,10 @@ class DomainReconciler {
     await resolveMultipleExclusiveLinksOfType('sublist');
   }
 
-  /// Leave each Outcome with one Project: the link with the greatest clock wins
+  /// Leave each Outcome with one Folder: the link with the greatest clock wins
   /// (ties go to the smaller tag id), and every other link is unassigned through
   /// [TagDao.unassignTag] so the tombstone travels to peers.
-  Future<void> resolveMultipleProjects() =>
+  Future<void> resolveMultipleFolders() =>
       resolveMultipleExclusiveLinksOfType(folderTagType);
 
   /// Leave each Outcome with one link of the exclusive [type]: the link with
