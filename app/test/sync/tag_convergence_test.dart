@@ -974,6 +974,18 @@ void main() {
         await expectReducedStateAgrees(devices);
       }
 
+      Future<void> expectFiledOnce(
+        SimDevice device,
+        String outcome,
+        String tagId,
+      ) async {
+        final rows = await device.domain.customSelect(
+          'SELECT tag_id FROM todo_tags WHERE todo_id = ?',
+          variables: [Variable<String>(outcome)],
+        ).get();
+        expect([for (final row in rows) row.read<String>('tag_id')], [tagId]);
+      }
+
       test('a later $type choice still wins', () async {
         final (:workspace, :devices, :outcome, :merged, :survivor, :other) =
             await threeDevices();
@@ -1016,6 +1028,53 @@ void main() {
 
         await expectOnly(devices, outcome, survivor);
       });
+
+      // Two choices made at one wall millisecond and counter are ordered by the
+      // member id that made them. The Device that moves a link authors the op,
+      // and must not lend the choice its own place in that order.
+      for (final movedTwice in [false, true]) {
+        test(
+            'a tied $type choice still wins after a third device moved the '
+            'other one${movedTwice ? ' twice' : ''}', () async {
+          final (:workspace, :devices, :outcome, :merged, :survivor, :other) =
+              await threeDevices();
+          // By member id: the chooser that loses the tie, the one that wins it,
+          // and the repairer above both.
+          final [loser, winner, repairer] = [...devices]..sort((x, y) => x
+              .client.identity.memberIdHex
+              .compareTo(y.client.identity.memberIdHex));
+          final third = _id('late-third');
+          await tagWithId(repairer, third, name: 'Pond', type: type);
+          await settle(devices);
+
+          loser.goOffline();
+          winner.goOffline();
+          workspace.clock.advance(60000);
+          await loser.domain.tagDao.assignTag(outcome, merged, _userId);
+          await winner.domain.tagDao.assignTag(outcome, other, _userId);
+          workspace.clock.advance(60000);
+          await repairer.domain.tagDao.merge(merged, survivor);
+
+          // Sent but nothing pulled, so the loser does not repair its own link.
+          loser.goOnline();
+          await loser.client.flushOutbox();
+          loser.goOffline();
+          await repairer.sync();
+          await expectFiledOnce(repairer, outcome, survivor);
+
+          if (movedTwice) {
+            // The winner has not seen the move, so its merge leaves the link to
+            // be moved a second time.
+            workspace.clock.advance(60000);
+            await winner.domain.tagDao.merge(survivor, third);
+          }
+          loser.goOnline();
+          winner.goOnline();
+          await settle([repairer, winner, loser]);
+
+          await expectOnly(devices, outcome, other);
+        });
+      }
     }
   });
 

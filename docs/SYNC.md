@@ -212,7 +212,7 @@ representable and folded, not prevented
 **One stored value for Label.** Label is `type='context'`; the reconciler
 retypes any `'label'` Tag to it before folding.
 
-**A merged Tag names its survivor.** The tombstone of a merged or folded Tag carries `merged_into_tag_id` at its own clock; the rehome pass follows it, else `(name, type)`, moving Folder and Sublist links at their own clocks.
+**A merged Tag names its survivor.** The tombstone of a merged or folded Tag carries `merged_into_tag_id` at its own clock; the rehome pass follows it, else `(name, type)`, moving Folder and Sublist links in their original order.
 
 **One Folder and one Sublist per Outcome.** A Sublist is a Tag of type
 `'sublist'`. Each Outcome–Folder or Outcome–Sublist link is its own entity:

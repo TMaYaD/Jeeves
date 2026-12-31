@@ -315,7 +315,8 @@ void main() {
           reason: 'the op\'s own clock is when the removal happened');
     });
 
-    test('a moved link is authored at the clock it was chosen at', () async {
+    test('a moved link is authored at the time it was chosen at, naming who '
+        'chose it', () async {
       final phone = await enrolledPhone();
       final junctionId = await linkedPhone(phone);
       final link = await linkClock(phone, junctionId);
@@ -326,11 +327,14 @@ void main() {
         userId: Value(_userId),
       ));
 
+      // Another member chose it; the op still has to name this one.
+      final chooser = 'f' * link.memberIdHex.length;
+      final chosen = Hlc(link.wallMs, link.counter, chooser);
       clock.advance(1000);
       await phone.domain.tagDao.repointTagReferences(
         from: _tagId,
         to: _ownTagId,
-        linkClocks: {_outcomeAfterEnrolment: link},
+        linkClocks: {_outcomeAfterEnrolment: (stored: link, chosen: chosen)},
       );
       await phone.stack.defaultClient.flushOutbox();
 
@@ -341,6 +345,7 @@ void main() {
           if (op.header?.opClass == opClassContent) await payloadOf(phone, op),
       ].singleWhere((payload) => payload.entityId == movedId);
       expect(authored.hlc, link);
+      expect(authored.fields['chosen_by_member_id']?.value, chooser);
       expect(await tombstoneClock(phone, junctionId), link);
     });
 

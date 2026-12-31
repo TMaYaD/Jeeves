@@ -57,6 +57,15 @@ const String tagsCollection = 'tags';
 /// lives only in merge state, not in the `tags` table, so it is not in the
 /// codec's `columns`.
 const String tagMergedIntoField = 'merged_into_tag_id';
+
+/// The `todo_tags` field on a moved Folder or Sublist link that names the member
+/// who chose the link it was moved from.
+///
+/// An op's clock names its author, the Device that moved the link, so the
+/// chooser travels beside it: the choice is ordered by the clock's time and this
+/// member. It counts only at the clock of the link's newest assignment, and it
+/// lives only in merge state.
+const String tagLinkChosenByField = 'chosen_by_member_id';
 const String capturesCollection = 'captures';
 const String timeLogsCollection = 'time_logs';
 const String sprintsCollection = 'sprints';
