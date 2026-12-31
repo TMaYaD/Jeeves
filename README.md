@@ -61,14 +61,18 @@ that changes a design lists the open issues it affects.
 
 ## How a design runs
 
-1. **Brief.** The product owner proposes a design task as a tracking issue, which
-   is the brief. Beside its template's sections it says: the surfaces, platforms,
-   widths and themes to cover, the decisions already taken, the open questions,
-   and the earlier designs it touches.
+1. **Brief.** The brief lives on the issue the work started from, usually the
+   design epic; nobody opens a second issue just to start the design. An epic is
+   rarely complete when it is filed, so the product owner works the requirements
+   out in interviews and posts the result as a comment on that issue. Beside the
+   template's sections the brief says: the surfaces, platforms, widths and themes
+   to cover, the decisions already taken, the open questions, and the earlier
+   designs it touches. If there is no issue yet, the product owner opens one.
 2. **Design.** The board starts a design session with the issue's link.
-   The designer reads the brief, the app as built and the earlier designs, then
-   asks what is still open. The two work on a private canvas; nothing is
-   published yet.
+   The designer reads the whole issue, its description and every comment, not
+   the description alone: where they differ, the later comment wins. Then the
+   designer reads the app as built and the earlier designs, and asks what is
+   still open. The two work on a private canvas; nothing is published yet.
 3. **Pull request.** When the screens are ready, the designer opens a pull request
    to this branch with the folder and its row in the table above. Its description
    is the hand-off:
