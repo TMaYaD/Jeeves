@@ -86,7 +86,7 @@ On any main list screen, ⌘K or `/` opens Search and ⌘N opens Capture, and th
 
 You need:
 
-- 64-bit Windows 10, version 1903 or later;
+- 64-bit Windows 10, version 2004 or later;
 - Visual Studio 2022 with the "Desktop development with C++" workload **and** its
   "C++ ATL" component;
 - Git for Windows and GNU Make;
