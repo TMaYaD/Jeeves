@@ -29,7 +29,7 @@ void main() {
       tags: const [
         Tag(id: 'f1', name: 'Home renovation', type: 'project', userId: 'local'),
       ],
-      matchedFields: const {SearchMatchField.projectTag},
+      matchedFields: const {SearchMatchField.folderTag},
     );
 
     await tester.pumpWidget(

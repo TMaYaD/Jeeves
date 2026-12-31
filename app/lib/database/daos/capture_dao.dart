@@ -709,7 +709,7 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   }
 
   /// Live tag hints on a Capture, alphabetical — drives the clarify card's
-  /// project / context pickers. These are hints, not Organising: they seed the
+  /// folder / context pickers. These are hints, not Organising: they seed the
   /// Outcome's tags when the Capture is clarified and mean nothing on their
   /// own (CONTEXT.md).
   Stream<List<Tag>> watchTagHints(String captureId) {
@@ -742,22 +742,22 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
         .get();
   }
 
-  /// Attach a project-typed tag hint, replacing any existing one.
+  /// Attach a Folder tag hint, replacing any existing one.
   ///
-  /// A Capture carries at most one project hint, mirroring the single-project
+  /// A Capture carries at most one Folder hint, mirroring the single-Folder
   /// invariant [TaskDetailNotifier.assignProject] enforces on Outcomes — the
   /// hint would otherwise seed an Outcome that violates it.
   ///
   /// A hint names a tag that exists. A Folder deleted while the picker was
   /// open leaves nothing to hint, and the Capture keeps the Folder it had:
-  /// the same rule the Outcome's single-project write follows.
+  /// the same rule the Outcome's single-Folder write follows.
   ///
   /// Says what it did, and says it from inside the write's own transaction:
   /// [OrganisingOutcome.destinationGone] when the Folder has gone,
   /// [OrganisingOutcome.subjectGone] when the Capture itself has — a write
   /// that finds no Capture writes nothing — and [OrganisingOutcome.organised]
   /// otherwise.
-  Future<OrganisingOutcome> assignProjectHint(
+  Future<OrganisingOutcome> assignFolderHint(
     String captureId,
     String tagId,
     String userId,
@@ -780,8 +780,8 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
     return tag != null;
   }
 
-  /// Drop the Capture's project-typed tag hint, if any.
-  Future<void> clearProjectHint(String captureId) async {
+  /// Drop the Capture's Folder tag hint, if any.
+  Future<void> clearFolderHint(String captureId) async {
     await attachedDatabase.capturing(() async {
       await _deleteHintsOfType(captureId, folderTagType);
       attachedDatabase.notifyCapturesViewWrite();

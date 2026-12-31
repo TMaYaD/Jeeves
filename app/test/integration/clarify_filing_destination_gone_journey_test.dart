@@ -333,7 +333,7 @@ void main() {
     await insertCapture();
     await insertTag('folder-a', 'project');
     await insertTag('folder-b', 'project');
-    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await db.captureDao.assignFolderHint('c1', 'folder-a', 'local');
     await pumpCaptureClarifyCard(tester);
     try {
       await pickAfterDeleting(tester, 'folder-b');
@@ -353,7 +353,7 @@ void main() {
     await insertCapture();
     await insertTag('folder-a', 'project');
     await insertTag('folder-b', 'project');
-    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await db.captureDao.assignFolderHint('c1', 'folder-a', 'local');
     await pumpCaptureClarifyCard(tester);
     try {
       await tester.tap(find.byType(ProjectPickerWidget));
@@ -372,7 +372,7 @@ void main() {
       (tester) async {
     await insertCapture();
     await insertTag('folder-a', 'project');
-    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await db.captureDao.assignFolderHint('c1', 'folder-a', 'local');
     await pumpCaptureClarifyCard(tester);
     try {
       await tester.tap(find.byType(ProjectPickerWidget));
@@ -392,7 +392,7 @@ void main() {
     await insertCapture();
     await insertTag('folder-a', 'project');
     await insertTag('folder-b', 'project');
-    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await db.captureDao.assignFolderHint('c1', 'folder-a', 'local');
     // A tall surface keeps the routing bar in view, so the route happens with
     // no scrolling in between.
     await pumpCaptureClarifyCard(tester, height: 3000);
@@ -433,7 +433,7 @@ void main() {
     await insertCapture();
     await insertTag('folder-a', 'project');
     await insertTag('folder-b', 'project');
-    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await db.captureDao.assignFolderHint('c1', 'folder-a', 'local');
     await pumpCaptureClarifyCard(tester, height: 3000);
     try {
       await pickAfterDeleting(tester, 'folder-b');
@@ -463,7 +463,7 @@ void main() {
     await insertTag('folder-a', 'project');
     await insertTag('folder-b', 'project');
     await insertTag('folder-c', 'project');
-    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await db.captureDao.assignFolderHint('c1', 'folder-a', 'local');
     await pumpCaptureClarifyCard(tester, height: 3000);
     try {
       // The Capture is filed under a Folder of its own first, so the Folder
@@ -504,7 +504,7 @@ void main() {
     await insertCapture();
     await insertTag('folder-a', 'project');
     await insertTag('folder-c', 'project');
-    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await db.captureDao.assignFolderHint('c1', 'folder-a', 'local');
     await pumpCaptureClarifyCard(tester, height: 3000);
     try {
       // A Folder is picked, and its write is held: the card holds the Folder
@@ -651,7 +651,7 @@ void main() {
       'the Outcome is made with no Folder', (tester) async {
     await insertCapture();
     await insertTag('folder-a', 'project');
-    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await db.captureDao.assignFolderHint('c1', 'folder-a', 'local');
     await pumpCaptureClarifyCard(tester, height: 3000);
     try {
       // The Folder is deleted while the card is open — a sync from another
@@ -685,7 +685,7 @@ void main() {
       (tester) async {
     await insertCapture();
     await insertTag('folder-a', 'project');
-    await db.captureDao.assignProjectHint('c1', 'folder-a', 'local');
+    await db.captureDao.assignFolderHint('c1', 'folder-a', 'local');
     await pumpCaptureClarifyCard(tester, height: 3000);
     try {
       await tapClarifyCardButton(tester, 'Next Action');

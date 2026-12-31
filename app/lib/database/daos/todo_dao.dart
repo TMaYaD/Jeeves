@@ -608,11 +608,11 @@ EXISTS (
       "(SELECT pt.tag_id FROM todo_tags pt "
       "JOIN tags ptag ON ptag.id = pt.tag_id "
       "WHERE pt.todo_id = todos.id AND ptag.type = '$folderTagType' LIMIT 1) "
-      'AS project_tag_id, '
+      'AS folder_tag_id, '
       "(SELECT ptag.name FROM todo_tags pt "
       "JOIN tags ptag ON ptag.id = pt.tag_id "
       "WHERE pt.todo_id = todos.id AND ptag.type = '$folderTagType' LIMIT 1) "
-      'AS project_name, '
+      'AS folder_name, '
       'EXISTS (SELECT 1 FROM todo_tags it '
       'WHERE it.todo_id = todos.id AND it.tag_id = ?) AS in_target '
       'FROM todos '
@@ -625,8 +625,8 @@ EXISTS (
     ).watch().map((rows) => rows
         .map((row) => BulkAddCandidate(
               outcome: todos.map(row.data),
-              projectTagId: row.read<String?>('project_tag_id'),
-              projectName: row.read<String?>('project_name'),
+              folderTagId: row.read<String?>('folder_tag_id'),
+              folderName: row.read<String?>('folder_name'),
               inTarget: row.read<int>('in_target') == 1,
             ))
         .toList());
@@ -2968,8 +2968,8 @@ class _RoutingEffects {
 class BulkAddCandidate {
   const BulkAddCandidate({
     required this.outcome,
-    this.projectTagId,
-    this.projectName,
+    this.folderTagId,
+    this.folderName,
     this.inTarget = false,
   });
 
@@ -2977,10 +2977,10 @@ class BulkAddCandidate {
   final Todo outcome;
 
   /// The id of the Folder the Outcome currently belongs to, if any.
-  final String? projectTagId;
+  final String? folderTagId;
 
   /// The name of that Folder, for the row's second line.
-  final String? projectName;
+  final String? folderName;
 
   /// Whether the Outcome already carries the target Folder or Label.
   final bool inTarget;

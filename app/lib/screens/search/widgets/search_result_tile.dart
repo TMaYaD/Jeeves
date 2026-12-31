@@ -75,10 +75,9 @@ class _MatchHint extends StatelessWidget {
     if (matchedFields.contains(SearchMatchField.notes)) {
       hints.add('in notes');
     }
-    if (matchedFields.contains(SearchMatchField.projectTag)) {
-      final project =
-          tags.where((t) => t.type == folderTagType).firstOrNull;
-      if (project != null) hints.add('folder: ${project.name}');
+    if (matchedFields.contains(SearchMatchField.folderTag)) {
+      final folder = tags.where((t) => t.type == folderTagType).firstOrNull;
+      if (folder != null) hints.add('folder: ${folder.name}');
     }
     if (matchedFields.contains(SearchMatchField.contextTag)) {
       final ctxNames = tags

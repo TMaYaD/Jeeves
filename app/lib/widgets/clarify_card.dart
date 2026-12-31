@@ -769,23 +769,23 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   }
 
   // Tag edits on an Outcome route through [TaskDetailNotifier], which owns the
-  // single-project invariant and user-scoped writes. None of these methods
+  // single-Folder invariant and user-scoped writes. None of these methods
   // touches `todos.intent` or person-tag join rows, so the intent ⊥ delegate
   // orthogonality invariant (ARCHITECTURE.md) is preserved structurally.
-  // Unlike the person-tag methods, context/project edits deliberately do NOT
+  // Unlike the person-tag methods, context/folder edits deliberately do NOT
   // stamp `last_clarified_at` — the categorisation axes are not the clarified
   // moment (matches task_detail_screen behaviour).
   //
   // On a Capture the same edits persist as tag *hints* (`capture_tags`), which
-  // seed the Outcome's tags at clarification. CaptureDao.assignProjectHint
-  // enforces the same single-project invariant so a hint can't seed an Outcome
+  // seed the Outcome's tags at clarification. CaptureDao.assignFolderHint
+  // enforces the same single-Folder invariant so a hint can't seed an Outcome
   // that violates it.
   TaskDetailNotifier get _tagNotifier => _notifier!;
 
   /// Files the subject under the Folder [t].
   ///
   /// An Outcome writes the link itself, through the notifier that owns the
-  /// single-project invariant. A Capture writes a *hint*, which seeds the
+  /// single-Folder invariant. A Capture writes a *hint*, which seeds the
   /// Outcome it is clarified into.
   ///
   /// [messenger], [db] and [userId] are read by the caller, before the
@@ -813,7 +813,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     final outcome = await fileAndReport(
       messenger: messenger,
       destinationNoun: 'Folder',
-      write: () => db.captureDao.assignProjectHint(_subjectId, t.id, userId),
+      write: () => db.captureDao.assignFolderHint(_subjectId, t.id, userId),
     );
     // A Folder that has gone writes nothing, and the Capture keeps the
     // Folder it had — in the draft as well as in the store. A pick the draft
@@ -841,7 +841,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     }
     await db.captureDao.writeIfCapturePresent(
       _subjectId,
-      () => db.captureDao.clearProjectHint(_subjectId),
+      () => db.captureDao.clearFolderHint(_subjectId),
     );
   }
 
