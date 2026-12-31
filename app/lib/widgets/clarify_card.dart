@@ -1224,7 +1224,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
           // the optional-tag hint.
           FolderPickerWidget(
             currentTag: folderTag,
-            // Creating a Folder is a change to the Outcome.s folder, so a
+            // Creating a Folder is a change to the Outcome's folder, so a
             // creation that fails is reported here as one. A Capture's tags
             // are hints, and the picker's other hosts keep today's behaviour.
             onCreateFailed: _isCapture

@@ -1,4 +1,5 @@
-/// DAO for typed tags (context / project / area / label) and their todo associations.
+/// DAO for typed tags (context / project / area / label) and their todo
+/// associations. `project` is a Folder's stored value (see `folderTagType`).
 library;
 
 import 'package:drift/drift.dart';

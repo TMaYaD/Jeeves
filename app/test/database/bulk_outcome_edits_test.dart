@@ -96,7 +96,7 @@ void main() {
       expect(capture.forCollection(todosCollection), isEmpty);
     });
 
-    test('setProjectForOutcomes replaces the old Project with a tombstone',
+    test('setFolderForOutcomes replaces the old Project with a tombstone',
         () async {
       await seed(['a', 'b']);
       final first = await db.tagDao.findOrCreateTag('P1', 'project', _userId);
@@ -121,7 +121,7 @@ void main() {
       expect(byId.containsKey(todoTagIdFor('gone', second)), isFalse);
     });
 
-    test('setProjectForOutcomes writes nothing when the Project is gone',
+    test('setFolderForOutcomes writes nothing when the Project is gone',
         () async {
       await seed(['a']);
       final written =

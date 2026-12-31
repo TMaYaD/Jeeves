@@ -1049,7 +1049,7 @@ void main() {
       expect(byKey, hasLength(3));
     });
 
-    test('enforceSingleProject tombstones the displaced project link', () async {
+    test('enforceSingleFolder tombstones the displaced project link', () async {
       final outcome = await seedOutcome();
       final first = await db.tagDao.findOrCreateTag('p1', 'project', _userId);
       final second = await db.tagDao.findOrCreateTag('p2', 'project', _userId);

@@ -385,7 +385,8 @@ class Tags extends Table {
   TextColumn get name => text().withLength(max: 100)();
   TextColumn get color => text().nullable()();
 
-  /// GTD discriminator: context | project | area | person
+  /// GTD discriminator: context | project (a Folder, see `folderTagType`) |
+  /// area | person
   ///
   /// **`'context'` backs Label**, and it is the only value that does: the
   /// retired `'label'` value is retyped to it on arrival

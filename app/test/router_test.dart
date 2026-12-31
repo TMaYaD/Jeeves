@@ -312,8 +312,8 @@ void main() {
   });
 
   test('a Folder page is at /folders/:id, and /projects/:id is gone', () {
-    // The Folder page moved: the drawer tile and every deep link carry the
-    // user to the new path, and the old one no longer answers.
+    // The Folder page moved: the side-menu tile opens the new path, and the
+    // old one no longer answers.
     final shell =
         appRouter.configuration.routes.whereType<ShellRoute>().single;
     final paths = shell.routes.whereType<GoRoute>().map((r) => r.path).toSet();

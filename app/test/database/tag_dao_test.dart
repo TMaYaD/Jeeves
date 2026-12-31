@@ -296,7 +296,7 @@ void main() {
       expect(renamed.userId, _userId);
     });
 
-    test('enforceSingleProject removes old project and assigns new one',
+    test('enforceSingleFolder removes old project and assigns new one',
         () async {
       final now = DateTime.now();
       await db.into(db.todos).insert(TodosCompanion(
@@ -338,7 +338,7 @@ void main() {
       expect(rows.first.userId, _userId);
     });
 
-    test('enforceSingleProject leaves the Outcome in its Folder when the chosen '
+    test('enforceSingleFolder leaves the Outcome in its Folder when the chosen '
         'Folder has gone (issue #1404)', () async {
       final now = DateTime.now();
       await db.into(db.todos).insert(TodosCompanion(
