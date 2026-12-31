@@ -45,8 +45,14 @@ class LinuxSprintIndicatorSurface implements SprintIndicatorSurface {
   _Item? _item;
   _Menu? _menu;
 
+  /// Whether the desktop's watcher took the item.
+  bool _registered = false;
+
   /// What the desktop gave with the last click, to raise the window with.
   String? _activationToken;
+
+  /// One per process, which is what the protocol names.
+  final _busName = 'org.kde.StatusNotifierItem-$pid-1';
 
   bool _saidNoBus = false;
   bool _saidNoTray = false;
@@ -70,8 +76,16 @@ class LinuxSprintIndicatorSurface implements SprintIndicatorSurface {
       await _appear(indicator.summary, icons);
       return;
     }
-    await item.change(indicator.summary, icons);
-    await menu.change(indicator.summary);
+    try {
+      await item.change(indicator.summary, icons);
+      await menu.change(indicator.summary);
+    } catch (error) {
+      // A dropped connection does not come back: the next change starts over.
+      debugPrint('Tray icon lost: $error');
+      await hide();
+      return;
+    }
+    if (!_registered) await _register(_client!);
   }
 
   /// Closing the connection takes its name with it, and the desktop drops the
@@ -82,7 +96,12 @@ class LinuxSprintIndicatorSurface implements SprintIndicatorSurface {
     _client = null;
     _item = null;
     _menu = null;
-    await client?.close();
+    _registered = false;
+    try {
+      await client?.close();
+    } catch (error) {
+      debugPrint('Tray connection not closed: $error');
+    }
   }
 
   @override
@@ -108,7 +127,6 @@ class LinuxSprintIndicatorSurface implements SprintIndicatorSurface {
       } catch (_) {}
       return;
     }
-    final name = 'org.kde.StatusNotifierItem-$pid-1';
     final item = _Item(
       summary: summary,
       icons: icons,
@@ -128,7 +146,7 @@ class LinuxSprintIndicatorSurface implements SprintIndicatorSurface {
       client.nameAcquired.listen((_) {});
       client.nameLost.listen((_) {});
       client.nameOwnerChanged.listen((_) {});
-      await client.requestName(name).timeout(_answerTimeLimit);
+      await client.requestName(_busName).timeout(_answerTimeLimit);
       await client.registerObject(item);
       await client.registerObject(menu);
     } catch (error) {
@@ -146,13 +164,15 @@ class LinuxSprintIndicatorSurface implements SprintIndicatorSurface {
     // never heard of the icon.
     client.nameOwnerChanged.listen((change) {
       if (change.name == _watcherName && change.newOwner != null) {
-        unawaited(_register(client!, name));
+        unawaited(_register(client!));
       }
     });
-    await _register(client, name);
+    await _register(client);
   }
 
-  Future<void> _register(DBusClient client, String name) async {
+  /// A desktop that does not take the item is asked again at the next change.
+  Future<void> _register(DBusClient client) async {
+    var taken = false;
     try {
       await client
           .callMethod(
@@ -160,14 +180,16 @@ class LinuxSprintIndicatorSurface implements SprintIndicatorSurface {
             path: _watcherPath,
             interface: _watcherName,
             name: 'RegisterStatusNotifierItem',
-            values: [DBusString(name)],
+            values: [DBusString(_busName)],
             replySignature: DBusSignature(''),
           )
           .timeout(_answerTimeLimit);
+      taken = true;
     } catch (error) {
       if (!_saidNoTray) debugPrint('This desktop shows no tray icon: $error');
       _saidNoTray = true;
     }
+    if (identical(client, _client)) _registered = taken;
   }
 }
 

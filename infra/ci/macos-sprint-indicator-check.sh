@@ -50,7 +50,11 @@ item_title() {
 item_is_there() {
   [ "$(exists_in_app "$status_item")" = "true" ]
 }
-item_is_gone() { ! item_is_there; }
+# Gone only when the running app says so: an app that quit, or a query that
+# failed, shows nothing about the item.
+item_is_gone() {
+  app_is_running && [ "$(exists_in_app "$status_item")" = "false" ]
+}
 title_ends_with_min() { [[ "$(item_title)" == *min ]]; }
 title_differs_from() {
   local now

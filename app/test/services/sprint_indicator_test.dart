@@ -28,7 +28,9 @@ void main() {
       for (final (remaining, minutes) in [
         (const Duration(minutes: 20), 20),
         (const Duration(minutes: 19, seconds: 59), 20),
+        (const Duration(minutes: 1, milliseconds: 500), 2),
         (const Duration(seconds: 1), 1),
+        (const Duration(milliseconds: 500), 1),
       ]) {
         final indicator = sprintIndicatorFor(_left(running, remaining))!;
 

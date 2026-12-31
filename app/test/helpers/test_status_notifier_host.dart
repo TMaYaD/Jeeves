@@ -47,6 +47,9 @@ class TestStatusNotifierHost {
     await _client.requestName(_watcherName);
   }
 
+  /// Fails the next registration, as a desktop too busy to answer does.
+  void refuseNextRegistration() => _watcher.refusals++;
+
   /// Closing the client ends the signal subscriptions: cancelling them first
   /// would ask the bus to stop from a connection already closed.
   Future<void> close() => _client.close();
@@ -132,11 +135,16 @@ class _Watcher extends DBusObject {
   _Watcher() : super(DBusObjectPath('/StatusNotifierWatcher'));
 
   final items = <String>[];
+  int refusals = 0;
 
   @override
   Future<DBusMethodResponse> handleMethodCall(DBusMethodCall call) async {
     if (call.name != 'RegisterStatusNotifierItem') {
       return DBusMethodErrorResponse.unknownMethod();
+    }
+    if (refusals > 0) {
+      refusals--;
+      return DBusMethodErrorResponse.failed('not now');
     }
     items.add(call.values.first.asString());
     return DBusMethodSuccessResponse();

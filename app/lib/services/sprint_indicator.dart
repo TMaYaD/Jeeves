@@ -52,7 +52,8 @@ SprintIndicator? sprintIndicatorFor(SprintTimerState state) {
   if (!state.isActive) return null;
   final minutes = state.isOvertime
       ? state.overtime.inSeconds ~/ Duration.secondsPerMinute
-      : (state.remaining.inSeconds / Duration.secondsPerMinute).ceil();
+      : (state.remaining.inMicroseconds / Duration.microsecondsPerMinute)
+          .ceil();
   final phase = state.isBreak ? 'Break' : 'Sprint';
   final time = !state.isOvertime
       ? '$minutes min left'

@@ -1,6 +1,6 @@
 # Check the running Sprint in the real Windows tray (#1487): the icon is there,
 # its minutes keep changing while the window is minimised, a click opens Focus
-# Mode, and Stop in its menu takes it away.
+# Mode and restores the window, and Stop in its menu takes it away.
 #
 # Nobody can click a tray icon on a runner, so this posts the window the
 # messages Explorer posts on a click. The badge on the taskbar button cannot be
@@ -128,6 +128,7 @@ try {
     # 3. A click on the icon.
     Send-Window $window $trayMessage 0 $ninSelect
     Wait-For { (Get-Lines) -contains 'open' } 10 'A click on the icon did not open Focus Mode.'
+    Wait-For { -not [Tray]::IsIconic($window) } 10 'Open did not restore the minimised window.'
 
     # 4. The menu, at (100, 100): Up chooses its last entry, Stop.
     Send-Window $window $trayMessage ((100 -shl 16) -bor 100) $wmContextMenu
