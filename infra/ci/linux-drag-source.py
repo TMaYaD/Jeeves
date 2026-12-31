@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """A window to drag from, for linux-share-check.sh (#1500).
 
-Usage: linux-drag-source.py <deleted-marker> <target> <file> [<target> <file>...]
+Usage: linux-drag-source.py [--title <title>] [--release <file>]
+           <marker-prefix> <target> <file> [<target> <file>...]
 
 It offers each target with the bytes of its file. It also offers to move them,
-and writes <deleted-marker> if it is ever asked to delete what it gave.
+and writes <marker-prefix>.deleted if it is ever asked to delete what it gave.
+When asked for its data it writes <marker-prefix>.asked, and with --release it
+does not answer until <file> exists. When the drag is over it writes
+<marker-prefix>.ended, holding "taken" or "refused".
 
 It needs the system Python with python3-gi and gir1.2-gtk-3.0.
 """
+import argparse
 import pathlib
-import sys
+import time
 
 import gi
 
@@ -19,11 +24,35 @@ from gi.repository import Gdk, Gtk  # noqa: E402
 
 
 def main():
-    marker, *pairs = sys.argv[1:]
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--title", default="Drag source")
+    parser.add_argument("--release", type=pathlib.Path)
+    parser.add_argument("marker_prefix")
+    parser.add_argument("pairs", nargs="+")
+    arguments = parser.parse_args()
+    pairs = arguments.pairs
     offers = [
         (target, pathlib.Path(path).read_bytes())
         for target, path in zip(pairs[::2], pairs[1::2])
     ]
+
+    def marker(name):
+        return pathlib.Path(f"{arguments.marker_prefix}.{name}")
+
+    def give(widget, context, selection, info, timestamp):
+        marker("asked").touch()
+        while arguments.release and not arguments.release.exists():
+            time.sleep(0.1)
+        selection.set(selection.get_target(), 8, offers[info][1])
+
+    refused = []
+
+    def refuse(widget, context, result):
+        refused.append(result)
+        return False
+
+    def end(widget, context):
+        marker("ended").write_text("refused" if refused else "taken")
 
     source = Gtk.EventBox()
     source.add(Gtk.Label(label="Drag from here"))
@@ -32,18 +61,15 @@ def main():
         [Gtk.TargetEntry.new(target, 0, i) for i, (target, _) in enumerate(offers)],
         Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
     )
-    source.connect(
-        "drag-data-get",
-        lambda widget, context, selection, info, time: selection.set(
-            selection.get_target(), 8, offers[info][1]
-        ),
-    )
+    source.connect("drag-data-get", give)
+    source.connect("drag-failed", refuse)
+    source.connect("drag-end", end)
     source.connect(
         "drag-data-delete",
-        lambda widget, context: pathlib.Path(marker).touch(),
+        lambda widget, context: marker("deleted").touch(),
     )
 
-    window = Gtk.Window(title="Drag source")
+    window = Gtk.Window(title=arguments.title)
     window.set_default_size(300, 300)
     window.add(source)
     window.connect("destroy", Gtk.main_quit)

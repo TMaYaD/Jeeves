@@ -34,6 +34,7 @@ work="$(mktemp -d)"
 output="$work/app.log"
 window_manager_pid=""
 drag_source_pid=""
+second_source_pid=""
 
 # The launcher entry, the default apps and the app's data all stay in here, so
 # no other check's data is touched.
@@ -122,25 +123,33 @@ clean_up() {
   pids="$(app_pids)"
   if [ -n "$pids" ]; then printf '%s\n' "$pids" | xargs -r kill 2>/dev/null || true; fi
   if [ -n "$drag_source_pid" ]; then kill "$drag_source_pid" 2>/dev/null || true; fi
+  if [ -n "$second_source_pid" ]; then kill "$second_source_pid" 2>/dev/null || true; fi
   if [ -n "$window_manager_pid" ]; then kill "$window_manager_pid" 2>/dev/null || true; fi
   rm -rf "$work"
 }
 trap clean_up EXIT
 
-drag_source_is_open() { wmctrl -l 2>/dev/null | grep -q ' Drag source$'; }
+source_window_is_open() { wmctrl -l 2>/dev/null | grep -q " $1\$"; }
 
-# Drags from a window offering "$@" (target and file pairs) onto Jeeves, the two
-# side by side, in small steps as a hand does.
-drag_onto_jeeves() {
-  local x
-  /usr/bin/python3 -I "$drag_source" "$work/deleted" "$@" >>"$work/drag-source.log" 2>&1 &
-  drag_source_pid=$!
-  wait_up_to 30 drag_source_is_open ||
+# Opens a source window titled $1, $2 pixels down the right of the screen,
+# offering what the further arguments say (see linux-drag-source.py).
+open_drag_source() {
+  local title="$1" top="$2"
+  shift 2
+  /usr/bin/python3 -I "$drag_source" --title "$title" "$@" >>"$work/drag-source.log" 2>&1 &
+  opened_pid=$!
+  wait_up_to 30 source_window_is_open "$title" ||
     fail "The drag source did not open: $(cat "$work/drag-source.log")"
+  wmctrl -r "$title" -e "0,700,${top},300,300"
+}
+
+# Drags from the source window $1 pixels down onto Jeeves, the two side by side,
+# in small steps as a hand does.
+drag_from() {
+  local y=$(($1 + 150)) x
   wmctrl -i -r "$(window_ids)" -e 0,0,0,600,600
-  wmctrl -r 'Drag source' -e 0,700,100,300,300
   sleep 2
-  xdotool mousemove 850 250
+  xdotool mousemove 850 "$y"
   sleep 1
   xdotool mousedown 1
   sleep 1
@@ -162,9 +171,41 @@ close_drag_source() {
 drag_and_expect() {
   local count="$1"
   shift
-  drag_onto_jeeves "$@"
+  open_drag_source 'Drag source' 100 "$work/drag" "$@"
+  drag_source_pid="$opened_pid"
+  drag_from 100
   wait_up_to 30 has_captures "$count" ||
     fail "Expected ${count} Captures after dragging $1, found $(capture_count)."
+  close_drag_source
+}
+
+# Fails unless the source behind marker prefix $1 is told its drag ended as $2.
+expect_drag_ended() {
+  wait_up_to 30 test -s "$1.ended" || fail "The source was never told its drag ended."
+  [ "$(cat "$1.ended")" = "$2" ] || fail "Expected the drag to be $2, it was $(cat "$1.ended")."
+}
+
+# Drops a second item while the source of the first has yet to answer, then
+# waits for the Captures to number $1.
+drop_during_a_drop() {
+  local count="$1"
+  open_drag_source 'Slow source' 100 --release "$work/release" "$work/slow" \
+    UTF8_STRING "$work/slow-text"
+  drag_source_pid="$opened_pid"
+  drag_from 100
+  wait_up_to 10 test -e "$work/slow.asked" || fail "Jeeves did not ask for the first drop."
+  # GTK gives a source 30 seconds to answer: the second drag takes about 10.
+  open_drag_source 'Second source' 450 "$work/second" UTF8_STRING "$work/second-drop-text"
+  second_source_pid="$opened_pid"
+  drag_from 450
+  expect_drag_ended "$work/second" refused
+  touch "$work/release"
+  expect_drag_ended "$work/slow" taken
+  wait_up_to 30 has_captures "$count" ||
+    fail "Expected ${count} Captures after the slow drop, found $(capture_count)."
+  kill "$second_source_pid"
+  wait "$second_source_pid" 2>/dev/null || true
+  second_source_pid=""
   close_drag_source
 }
 
@@ -179,6 +220,8 @@ printf 'Buy stamps é' >"$note"
 printf 'Water the plants' >"$second_note"
 printf 'not\0text' >"$binary_file"
 printf 'Ring the dentist' >"$work/dragged-text"
+printf 'Feed the cat' >"$work/slow-text"
+printf 'Refused while busy' >"$work/second-drop-text"
 titled_link='https://example.org/titled'
 printf '%s\nA page with a title' "$titled_link" |
   iconv -f utf-8 -t utf-16le >"$work/dragged-moz-url"
@@ -216,13 +259,18 @@ refusal_logged() { grep -q 'linux share: refused an item' "$output"; }
 wait_up_to 30 refusal_logged || fail "The app did not log the file it refused."
 [ "$(window_count)" -eq 1 ] || fail "Expected one window titled Jeeves, found $(window_count)."
 
-echo "CHECK: text, a titled link, an image and a file dragged onto the window"
+echo "CHECK: text, a titled link, images and a file dragged onto the window"
 drag_and_expect 5 'text/plain;charset=utf-8' "$work/dragged-text" \
   UTF8_STRING "$work/dragged-text"
 drag_and_expect 6 text/x-moz-url "$work/dragged-moz-url"
 drag_and_expect 7 image/png "$picture"
 drag_and_expect 8 text/uri-list "$work/dragged-uri-list"
-[ ! -e "$work/deleted" ] || fail "Jeeves asked the app it was dragged from to delete its data."
+# All that Chrome offers an image as under Wayland.
+drag_and_expect 9 'application/octet-stream;name=picture.png' "$picture"
+
+echo "CHECK: a drop made while another is being read is refused, and the first arrives"
+drop_during_a_drop 10
+[ -z "$(find "$work" -name '*.deleted')" ] || fail "Jeeves asked the app it was dragged from to delete its data."
 
 echo "CHECK: opened again, Jeeves holds each item once"
 quit_app
@@ -230,19 +278,20 @@ open_with_jeeves
 wait_up_to 90 window_is_open || fail "No window titled Jeeves appeared."
 sleep 15
 quit_app
-[ "$(capture_count)" -eq 8 ] || fail "Expected 8 Captures, found $(capture_count)."
+[ "$(capture_count)" -eq 10 ] || fail "Expected 10 Captures, found $(capture_count)."
 expect_one "the link" "notes = '$link'"
 expect_one "the text file" "title = 'Buy stamps é'"
 expect_one "the second text file" "title = 'Water the plants'"
 expect_one "the dragged text" "title = 'Ring the dentist'"
+expect_one "the slow drop" "title = 'Feed the cat'"
 expect_one "the dragged link" "title = 'A page with a title' and notes = '$titled_link'"
-# Opened, dragged as bytes and dragged as a file.
+# Opened, dragged as bytes, as a file and as Chrome offers it.
 images=0
 while IFS= read -r stored; do
   cmp "$data_directory/$stored" "$picture" || fail "A stored image differs from the one sent."
   images=$((images + 1))
 done < <(query "select relative_path from capture_attachments where mime_type = 'image/png'")
-[ "$images" -eq 3 ] || fail "Expected 3 stored images, found ${images}."
+[ "$images" -eq 4 ] || fail "Expected 4 stored images, found ${images}."
 left="$(find "$data_directory/share_inbox" -type f)"
 [ -z "$left" ] || fail "The share queue still holds ${left}."
 

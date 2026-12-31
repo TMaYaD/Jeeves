@@ -150,10 +150,54 @@ static void request_next(SharedItems* self, GtkWidget* widget, guint time) {
   clear_drop(self);
 }
 
+// The action to take a drag with, or none. Never MOVE, or the other app would
+// delete its original.
+static GdkDragAction drop_action(GdkDragContext* context) {
+  GdkDragAction suggested = gdk_drag_context_get_suggested_action(context);
+  if (suggested == GDK_ACTION_COPY || suggested == GDK_ACTION_LINK) {
+    return suggested;
+  }
+  GdkDragAction offered = gdk_drag_context_get_actions(context);
+  if (offered & GDK_ACTION_COPY) return GDK_ACTION_COPY;
+  if (offered & GDK_ACTION_LINK) return GDK_ACTION_LINK;
+  return static_cast<GdkDragAction>(0);
+}
+
+// Answers for the drag in place of GTK's default, which matches a fixed list of
+// targets only, and Chrome's has the file name in it.
+static gboolean drag_motion_cb(GtkWidget* widget, GdkDragContext* context,
+                               gint x, gint y, guint time, gpointer user_data) {
+  GdkDragAction action = drop_action(context);
+  if (action == 0 ||
+      (gtk_drag_dest_find_target(widget, context, nullptr) == GDK_NONE &&
+       offered_image(context) == GDK_NONE)) {
+    return FALSE;
+  }
+  gdk_drag_status(context, action, time);
+  return TRUE;
+}
+
+// GTK passes on the answer for a listed target only, so one that is known from
+// the offer alone is listed before it is asked for. It stays listed.
+static void list_target(GtkWidget* widget, GdkAtom target) {
+  GtkTargetList* targets = gtk_drag_dest_get_target_list(widget);
+  if (!gtk_target_list_find(targets, target, nullptr)) {
+    gtk_target_list_add(targets, target, 0, 0);
+  }
+}
+
 static gboolean drag_drop_cb(GtkWidget* widget, GdkDragContext* context, gint x,
                              gint y, guint time, gpointer user_data) {
   SharedItems* self = static_cast<SharedItems*>(user_data);
-  clear_drop(self);
+  // One drop is read at a time, and another is refused so that its source hears
+  // back. The one being read is asked for nothing more, as the drag selection
+  // is now the new source's. GTK gives up on a silent source, so a drop cannot
+  // stay here for good.
+  if (self->drop.context != nullptr) {
+    gtk_drag_finish(context, FALSE, FALSE, time);
+    self->drop.count = self->drop.next + 1;
+    return TRUE;
+  }
   self->drop.context = GDK_DRAG_CONTEXT(g_object_ref(context));
   self->drop.item = fl_value_new_map();
 
@@ -165,7 +209,9 @@ static gboolean drag_drop_cb(GtkWidget* widget, GdkDragContext* context, gint x,
                   GDK_ATOM_TO_POINTER(moz_url)) != nullptr) {
     want(self, moz_url, DROP_MOZ_URL);
   }
-  want(self, offered_image(context), DROP_IMAGE);
+  GdkAtom image = offered_image(context);
+  if (image != GDK_NONE) list_target(widget, image);
+  want(self, image, DROP_IMAGE);
   GtkTargetList* text = text_targets();
   want(self, gtk_drag_dest_find_target(widget, context, text), DROP_TEXT);
   gtk_target_list_unref(text);
@@ -214,10 +260,10 @@ static void drag_data_received_cb(GtkWidget* widget, GdkDragContext* context,
 }
 
 void shared_items_accept_drops(SharedItems* self, GtkWidget* widget) {
-  // Motion only: what is dropped is asked for in drag_drop_cb. Never MOVE, or
-  // the other app would delete its original.
+  // No defaults: drag_motion_cb answers the drag and drag_drop_cb asks for
+  // what is dropped. Never MOVE, as in drop_action.
   gtk_drag_dest_set(
-      widget, GTK_DEST_DEFAULT_MOTION, nullptr, 0,
+      widget, static_cast<GtkDestDefaults>(0), nullptr, 0,
       static_cast<GdkDragAction>(GDK_ACTION_COPY | GDK_ACTION_LINK));
   GtkTargetList* targets = uri_targets();
   gtk_target_list_add(targets, gdk_atom_intern_static_string("text/x-moz-url"),
@@ -229,6 +275,7 @@ void shared_items_accept_drops(SharedItems* self, GtkWidget* widget) {
   gtk_drag_dest_set_target_list(widget, targets);
   gtk_target_list_unref(targets);
 
+  g_signal_connect(widget, "drag-motion", G_CALLBACK(drag_motion_cb), self);
   g_signal_connect(widget, "drag-drop", G_CALLBACK(drag_drop_cb), self);
   g_signal_connect(widget, "drag-data-received",
                    G_CALLBACK(drag_data_received_cb), self);
