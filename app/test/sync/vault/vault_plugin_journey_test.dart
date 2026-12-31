@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/project_placement.dart';
 import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/vault/page_codec.dart';
 import 'package:jeeves/sync/vault/vault_folder.dart';
@@ -1028,6 +1029,122 @@ void main() {
       expect(await readPage(a, 'Jeeves/Preferences.md'), original);
       expect(await a.device.domain.userPreferencesDao.get(_userId, 'clarify_mode'),
           '"nToM"');
+    });
+  });
+
+  group('Projects', () {
+    Future<String> newProject(_VaultDevice device, String name) async {
+      final result = await device.device.domain.projectDao
+          .putOutcomeInNewProject(
+              outcomeId: _outcomeId, name: name, userId: _userId);
+      return (result as Placed).change.madeProjectId!;
+    }
+
+    Future<String> projectsPage(_VaultDevice device) async =>
+        (await device.folder.read('Jeeves/Projects.md'))!;
+
+    Future<({_VaultDevice a, _VaultDevice b, String house})> inHouse() async {
+      final a = await _open('a', root);
+      final b = await _open('b', root);
+      await a.device.domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Pack', userId: _userId);
+      final house = await newProject(a, 'Move house');
+      await _settle(a, b);
+      return (a: a, b: b, house: house);
+    }
+
+    test('the Project and its Outcomes reach a second device', () async {
+      final (:a, :b, :house) = await inHouse();
+
+      final outcomes = await b.device.domain.projectDao
+          .watchProjectOutcomes(house)
+          .first;
+      expect([for (final t in outcomes.canStart) t.id], [_outcomeId]);
+      expect(
+          (await b.device.domain.projectDao.watchProject(house).first)!.name,
+          'Move house');
+      expect(await a.outcomePage(), contains('project: Move house'));
+      expect(await b.outcomePage(), await a.outcomePage());
+      expect(await projectsPage(b), contains('- Move house'));
+    });
+
+    test('Rename changes the Projects page and the Outcome page', () async {
+      final (:a, :b, :house) = await inHouse();
+
+      a.device.wall.advance();
+      await a.device.domain.projectDao
+          .renameProject(projectId: house, name: 'Move flat');
+      await _settle(a, b);
+
+      for (final device in [a, b]) {
+        expect(await device.outcomePage(), contains('project: Move flat'));
+        expect(await projectsPage(device), contains('- Move flat'));
+        expect(await projectsPage(device), isNot(contains('Move house')));
+      }
+    });
+
+    test('after a move, a device opened fresh on the folder writes the same '
+        'bytes', () async {
+      final (:a, :b, :house) = await inHouse();
+
+      a.device.wall.advance();
+      final concert = await newProject(a, 'Village concert');
+      await _settle(a, b);
+
+      final page = await a.outcomePage();
+      expect(page, contains('project: Village concert'));
+      expect(
+          {
+            for (final entry in parsePage(page).block!)
+              if (entry.collection == 'projects') entry.entityId,
+          },
+          {concert},
+          reason: 'the page carries only the Project the Outcome is in, '
+              'not $house');
+      expect(await b.outcomePage(), page);
+
+      final directory = Directory('${root.path}/c')..createSync();
+      await _copyVault(
+          a, _VaultDevice(a.device, directory, a.plugin));
+      final c = await _open('c', root);
+      await c.device.host!.deliverAll();
+      expect(await c.outcomePage(), page);
+
+      final longAgo = DateTime.utc(2000);
+      final files = directory.listSync(recursive: true).whereType<File>();
+      for (final file in files) {
+        file.setLastModifiedSync(longAgo);
+      }
+      await c.plugin.rescan();
+      await c.device.host!.deliverAll();
+      for (final file in directory.listSync(recursive: true).whereType<File>()) {
+        expect(file.lastModifiedSync().toUtc(), longAgo,
+            reason: '${file.path} was written again');
+      }
+    });
+
+    test('taking the Outcome out removes the project line', () async {
+      final (:a, :b, house: _) = await inHouse();
+
+      a.device.wall.advance();
+      await a.device.domain.projectDao.takeOutcomeOut(outcomeId: _outcomeId);
+      await _settle(a, b);
+
+      for (final device in [a, b]) {
+        expect(await device.outcomePage(), isNot(contains('project:')));
+      }
+    });
+
+    test('a hand edit of the project line is put back', () async {
+      final (:a, b: _, house: _) = await inHouse();
+      final page = await a.outcomePage();
+
+      await a.folder.writeAtomically(await a.outcomePath(),
+          page.replaceFirst('project: Move house', 'project: Elsewhere'));
+      await a.plugin.rescan();
+      await a.device.host!.deliverAll();
+
+      expect(await a.outcomePage(), page);
     });
   });
 

@@ -144,6 +144,7 @@ class VaultPlugin implements SyncPlugin {
           final key = _register(merged);
           if (key != null) dirty.add(key);
           if (change.collection == tagsCollection ||
+              change.collection == projectsCollection ||
               change.collection == vaultOutcomePageNamesCollection) {
             dirty.addAll(_pagesHolding('${change.collection}/${change.entityId}'));
           }
@@ -1385,6 +1386,14 @@ class VaultPlugin implements SyncPlugin {
       // page is written until the Outcome itself is known.
       final outcome = await _host.mergedEntity(todosCollection, key.entityId);
       if (outcome.fields.isEmpty && outcome.tombstone == null) return null;
+      // The page holds the one Project the Outcome is in now. A Project it has
+      // left would otherwise stay in this device's block and not in a fresh
+      // device's, and the two would rewrite the page for ever.
+      final projectId = outcome.fields['project_id']?.value;
+      members.removeWhere((ref) => ref.startsWith('$projectsCollection/'));
+      if (projectId is String && projectId.isNotEmpty) {
+        members.add('$projectsCollection/$projectId');
+      }
     }
     final changes = <Change>[];
     for (final ref in members.toList()..sort()) {
