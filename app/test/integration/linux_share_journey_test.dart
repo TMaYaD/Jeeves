@@ -201,6 +201,21 @@ void main() {
   );
 
   testWidgets(
+    'a notice still waiting when the host goes away is left for the next one',
+    (tester) async {
+      await openApp(tester);
+
+      // Set, and the host removed in the frame that would have shown it.
+      LinuxShareIntake.instance.notice.value = 'Added to Inbox';
+      await closeApp(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(LinuxShareIntake.instance.notice.value, 'Added to Inbox');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
     'an item sent to a build that cannot open the store waits in the queue',
     (tester) async {
       held = [
