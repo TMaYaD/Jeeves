@@ -35,7 +35,7 @@ import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/context_tag_picker.dart';
 import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
-import 'package:jeeves/widgets/project_picker.dart';
+import 'package:jeeves/widgets/folder_picker.dart';
 
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
@@ -241,7 +241,7 @@ void main() {
 
       expect(find.text('FOLDER'), findsNothing);
       expect(find.text('LABELS'), findsNothing);
-      expect(find.byType(ProjectPickerWidget), findsNothing);
+      expect(find.byType(FolderPickerWidget), findsNothing);
       expect(find.byType(ContextTagPickerWidget), findsNothing);
       // The rest of the card is untouched — this is a tag option, not a
       // different surface.
@@ -309,7 +309,7 @@ void main() {
 
       expect(find.text('FOLDER'), findsOneWidget);
       expect(find.text('LABELS'), findsOneWidget);
-      expect(find.byType(ProjectPickerWidget), findsOneWidget);
+      expect(find.byType(FolderPickerWidget), findsOneWidget);
       expect(find.byType(ContextTagPickerWidget), findsOneWidget);
     });
 

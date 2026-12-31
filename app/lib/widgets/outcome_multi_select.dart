@@ -23,7 +23,7 @@ import 'filing_report.dart';
 import 'outcome_attribute_editors.dart';
 import 'outcome_row.dart';
 import 'person_tag_picker.dart' show PersonPickerResult;
-import 'project_picker.dart';
+import 'folder_picker.dart';
 import 'routing_destination_style.dart';
 import 'select_all_checkbox.dart';
 import 'sublist_chooser_sheet.dart';
@@ -71,7 +71,7 @@ Widget selectableOutcomeRow({
 }
 
 /// Bar above a list while Outcomes are selected: count, the Select all /
-/// Deselect all checkbox, and the three bulk actions (Project, Tags, Status).
+/// Deselect all checkbox, and the three bulk actions (Folder, Tags, Status).
 /// Each action is one DAO call that writes in a single transaction and skips
 /// any Outcome deleted meanwhile.
 class OutcomeSelectionBar extends ConsumerWidget {
@@ -149,7 +149,7 @@ class OutcomeSelectionBar extends ConsumerWidget {
               Wrap(
                 alignment: WrapAlignment.spaceEvenly,
                 children: [
-                  ProjectPickerWidget(
+                  FolderPickerWidget(
                     currentTag: null,
                     onClear: () {},
                     onAssign: (tag) => unawaited(fileAndReport(
@@ -205,7 +205,7 @@ class SublistBulkAction extends ConsumerWidget {
     final database = ref.read(databaseProvider);
     final userId = ref.read(currentUserIdProvider);
     final messenger = ScaffoldMessenger.maybeOf(context);
-    return ProjectPickerWidget(
+    return FolderPickerWidget(
       tagType: sublistTagType,
       // The Outcomes may sit in different Sublists, so no one of them is
       // "current"; the chooser offers the way back regardless.

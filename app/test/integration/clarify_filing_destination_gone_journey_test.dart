@@ -21,7 +21,7 @@ import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/widgets/clarify_card.dart';
 import 'package:jeeves/widgets/filing_report.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart' show ProcessAction;
-import 'package:jeeves/widgets/project_picker.dart';
+import 'package:jeeves/widgets/folder_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/sync/collection_codecs.dart' show todoTagsCollection;
@@ -241,7 +241,7 @@ void main() {
   /// Opens the picker, deletes [goneId] as a sync landing would, then taps
   /// that row in the list the dialog captured on opening.
   Future<void> pickAfterDeleting(WidgetTester tester, String goneId) async {
-    await tester.tap(find.byType(ProjectPickerWidget));
+    await tester.tap(find.byType(FolderPickerWidget));
     await tester.pumpAndSettle();
     await _real(tester, () => db.tagDao.deleteTag(goneId));
     await tester.tap(rowIn(goneId));
@@ -296,7 +296,7 @@ void main() {
     await db.tagDao.enforceSingleFolder('o1', 'local', 'folder-a');
     await pumpClarifyCard(tester);
     try {
-      await tester.tap(find.byType(ProjectPickerWidget));
+      await tester.tap(find.byType(FolderPickerWidget));
       await tester.pumpAndSettle();
       await tester.tap(rowIn('folder-a'));
       await _settle(tester);
@@ -316,7 +316,7 @@ void main() {
     await db.tagDao.enforceSingleFolder('o1', 'local', 'folder-a');
     await pumpClarifyCard(tester);
     try {
-      await tester.tap(find.byType(ProjectPickerWidget));
+      await tester.tap(find.byType(FolderPickerWidget));
       await tester.pumpAndSettle();
       await tester.tap(rowIn('folder-b'));
       await _settle(tester);
@@ -356,7 +356,7 @@ void main() {
     await db.captureDao.assignFolderHint('c1', 'folder-a', 'local');
     await pumpCaptureClarifyCard(tester);
     try {
-      await tester.tap(find.byType(ProjectPickerWidget));
+      await tester.tap(find.byType(FolderPickerWidget));
       await tester.pumpAndSettle();
       await tester.tap(rowIn('folder-b'));
       await _settle(tester);
@@ -375,7 +375,7 @@ void main() {
     await db.captureDao.assignFolderHint('c1', 'folder-a', 'local');
     await pumpCaptureClarifyCard(tester);
     try {
-      await tester.tap(find.byType(ProjectPickerWidget));
+      await tester.tap(find.byType(FolderPickerWidget));
       await tester.pumpAndSettle();
       await tester.tap(rowIn('folder-a'));
       await _settle(tester);
@@ -397,7 +397,7 @@ void main() {
     // no scrolling in between.
     await pumpCaptureClarifyCard(tester, height: 3000);
     try {
-      await tester.tap(find.byType(ProjectPickerWidget));
+      await tester.tap(find.byType(FolderPickerWidget));
       await tester.pumpAndSettle();
       // The pick's write is held, so the card is asked to route while the
       // Folder it picked has not landed in the store yet.
@@ -468,7 +468,7 @@ void main() {
     try {
       // The Capture is filed under a Folder of its own first, so the Folder
       // the card holds is one the store knows about.
-      await tester.tap(find.byType(ProjectPickerWidget));
+      await tester.tap(find.byType(FolderPickerWidget));
       await tester.pumpAndSettle();
       await tester.tap(rowIn('folder-c'));
       await _settle(tester);
@@ -509,7 +509,7 @@ void main() {
     try {
       // A Folder is picked, and its write is held: the card holds the Folder
       // the user picked while the store still holds the one it had.
-      await tester.tap(find.byType(ProjectPickerWidget));
+      await tester.tap(find.byType(FolderPickerWidget));
       await tester.pumpAndSettle();
       hintGate.armed = true;
       await tester.tap(rowIn('folder-c'));
@@ -519,7 +519,7 @@ void main() {
           reason: "the pick's write is still in flight");
 
       // The user clears the Folder before that write lands.
-      await tester.tap(find.byType(ProjectPickerWidget));
+      await tester.tap(find.byType(FolderPickerWidget));
       await tester.pumpAndSettle();
       await tester.tap(rowIn('Remove folder'));
       await tester.pump();

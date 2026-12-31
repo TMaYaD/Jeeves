@@ -18,7 +18,7 @@ import '../../providers/tags_provider.dart';
 import '../clarify_shared_widgets.dart';
 import '../context_tag_picker.dart';
 import '../outcome_attribute_editors.dart';
-import '../project_picker.dart';
+import '../folder_picker.dart';
 import '../sublist_chooser_sheet.dart';
 import 'guided_clarify_flow.dart';
 
@@ -147,7 +147,7 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
             setSheetState(() {});
           }
 
-          final projects =
+          final folders =
               _tags.where((t) => t.type == folderTagType).toList();
           final contexts = _tags.where((t) => t.type == 'context').toList();
           return Padding(
@@ -163,8 +163,8 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
                 children: [
                   const ClarifyFieldLabel('FOLDER'),
                   const SizedBox(height: 8),
-                  ProjectPickerWidget(
-                    currentTag: projects.isEmpty ? null : projects.first,
+                  FolderPickerWidget(
+                    currentTag: folders.isEmpty ? null : folders.first,
                     onAssign: (t) => update(
                         [..._tags.where((x) => x.type != folderTagType), t]),
                     onClear: () =>
