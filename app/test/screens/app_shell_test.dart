@@ -83,7 +83,7 @@ List<Override> _shellOverrides({
     nextProvider.overrideWith((_) => Stream.value([])),
     waitingForProvider.overrideWith((_) => Stream.value([])),
     somedayMaybeProvider.overrideWith((_) => Stream.value([])),
-    projectTagsProvider.overrideWith((_) => Stream.value(projectTags)),
+    folderTagsProvider.overrideWith((_) => Stream.value(projectTags)),
     // The Sublists the drawer lists under Someday/Maybe — none here.
     orderedSublistsProvider.overrideWithValue(const []),
     contextTagsProvider.overrideWith((_) => Stream.value([])),

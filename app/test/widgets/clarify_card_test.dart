@@ -373,7 +373,7 @@ Widget _harness(
       contextTagsWithCountProvider.overrideWith((_) => Stream.value([
         for (final t in contextTags) TagWithCount(tag: t, count: 0),
       ])),
-      projectTagsProvider.overrideWith((_) => Stream.value(projectTags)),
+      folderTagsProvider.overrideWith((_) => Stream.value(projectTags)),
       taskTagsProvider(todo.id).overrideWith(
         (_) => taskTagsStream ?? Stream.value(const <Tag>[]),
       ),
@@ -422,7 +422,7 @@ List<Override> _captureOverrides(
       contextTagsWithCountProvider.overrideWith((_) => Stream.value([
         for (final t in contextTags) TagWithCount(tag: t, count: 0),
       ])),
-      projectTagsProvider.overrideWith((_) => Stream.value(projectTags)),
+      folderTagsProvider.overrideWith((_) => Stream.value(projectTags)),
     ];
 
 /// Harness for the Inbox surface: a Capture on its first pass. Routing creates

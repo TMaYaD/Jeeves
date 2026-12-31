@@ -745,7 +745,7 @@ class CaptureDao extends DatabaseAccessor<GtdDatabase> with _$CaptureDaoMixin {
   /// Attach a Folder tag hint, replacing any existing one.
   ///
   /// A Capture carries at most one Folder hint, mirroring the single-Folder
-  /// invariant [TaskDetailNotifier.assignProject] enforces on Outcomes — the
+  /// invariant [TaskDetailNotifier.assignFolder] enforces on Outcomes — the
   /// hint would otherwise seed an Outcome that violates it.
   ///
   /// A hint names a tag that exists. A Folder deleted while the picker was

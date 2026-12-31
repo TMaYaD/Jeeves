@@ -143,7 +143,7 @@ class ProjectPickerWidget extends ConsumerWidget {
     // order: the chooser offers them the way the nav lists them.
     final List<Tag> tags;
     if (tagType == folderTagType) {
-      tags = ref.watch(projectTagsProvider).asData?.value ?? const <Tag>[];
+      tags = ref.watch(folderTagsProvider).asData?.value ?? const <Tag>[];
     } else if (tagType == sublistTagType) {
       tags = ref.watch(orderedSublistsProvider);
     } else {

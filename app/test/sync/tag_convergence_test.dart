@@ -883,7 +883,7 @@ void main() {
     });
 
     test('a cleared Project is gone on the other device', () async {
-      await notifierOn(a).clearProject();
+      await notifierOn(a).clearFolder();
       await settle([a, b]);
 
       await expectLinkGone([a, b], projectTag,

@@ -268,12 +268,12 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                         onAssign: (tag) => unawaited(fileAndReport(
                           messenger: messenger,
                           destinationNoun: 'Folder',
-                          write: () => notifier.assignProject(tag.id),
+                          write: () => notifier.assignFolder(tag.id),
                         )),
                         onClear: () => unawaited(fileAndReport(
                           messenger: messenger,
                           destinationNoun: 'Folder',
-                          write: notifier.clearProject,
+                          write: notifier.clearFolder,
                         )),
                         customChild: Padding(
                           padding: const EdgeInsets.only(bottom: 4),

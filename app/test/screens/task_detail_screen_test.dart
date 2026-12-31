@@ -200,7 +200,7 @@ Future<void> _seedOpenStint(
           .overrideWith((_) => plannedActionsStream ?? Stream.value([])),
       terminatedActionsProvider(todoId).overrideWith(
           (_) => terminatedActionsStream ?? Stream.value(terminatedActions)),
-      projectTagsProvider.overrideWith((_) => Stream.value([])),
+      folderTagsProvider.overrideWith((_) => Stream.value([])),
       contextTagsProvider.overrideWith((_) => Stream.value([])),
       // The Sublist row on an Outcome in Someday/Maybe reads the Sublists
       // through the same provider the nav uses. It is stubbed like the two

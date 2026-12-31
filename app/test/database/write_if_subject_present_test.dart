@@ -91,7 +91,7 @@ void main() {
       expect(await notifier.updateTitle('x'), isFalse);
       expect(await notifier.updateNotes('x'), isFalse);
       expect(await notifier.setTimeEstimate(15), isFalse);
-      expect(await notifier.clearProject(), OrganisingOutcome.subjectGone);
+      expect(await notifier.clearFolder(), OrganisingOutcome.subjectGone);
       expect(await notifier.addPlannedAction(const ActionDraft(text: 'Call')), isFalse);
 
       // The remaining writes behind the task detail sheets and dialogs (#781).
@@ -106,7 +106,7 @@ void main() {
       expect(await notifier.clearTimeEstimate(), isFalse);
       expect(await notifier.setDueDate(DateTime(2030, 1, 1)), isFalse);
       expect(await notifier.clearDueDate(), isFalse);
-      expect(await notifier.assignProject(projectTagId),
+      expect(await notifier.assignFolder(projectTagId),
           OrganisingOutcome.subjectGone);
       expect(
           await notifier.editAction('a1', const ActionDraft(text: 'Call')),

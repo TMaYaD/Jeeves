@@ -1145,10 +1145,10 @@ void main() {
       final project =
           await db.tagDao.findOrCreateTag('Move house', 'project', _userId);
       final notifier = notifierFor(id);
-      await notifier.assignProject(project);
+      await notifier.assignFolder(project);
       capture.clear();
 
-      expect(await notifier.clearProject(), OrganisingOutcome.organised);
+      expect(await notifier.clearFolder(), OrganisingOutcome.organised);
 
       final junction = only(todoTagsCollection);
       expect(junction.entityId, todoTagIdFor(id, project));

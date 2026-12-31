@@ -71,7 +71,7 @@ void main() {
         // A single-value stream, so drift's StreamQueryStore (which leaves a
         // pending timer behind on dispose) is not subscribed to in tests.
         personTagsProvider.overrideWith((ref) => Stream.value(const <Tag>[])),
-        projectTagsProvider.overrideWith((ref) => Stream.value(const <Tag>[])),
+        folderTagsProvider.overrideWith((ref) => Stream.value(const <Tag>[])),
       ],
       child: MaterialApp(
         home: Scaffold(
@@ -130,7 +130,7 @@ void main() {
         databaseProvider.overrideWithValue(db),
         // The bar's Folder picker reads the project's tags; the sheet under
         // test does not, so the list stays out of the way.
-        projectTagsProvider.overrideWith((ref) => Stream.value(const <Tag>[])),
+        folderTagsProvider.overrideWith((ref) => Stream.value(const <Tag>[])),
       ],
       child: MaterialApp(
         home: Scaffold(

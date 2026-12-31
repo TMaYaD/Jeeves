@@ -452,15 +452,15 @@ class TaskDetailNotifier {
   /// Outcome then stays in the Folder it had, rather than leaving it for a
   /// Folder that is not there — and [OrganisingOutcome.subjectGone] when the
   /// Outcome itself has gone.
-  Future<OrganisingOutcome> assignProject(String tagId) =>
+  Future<OrganisingOutcome> assignFolder(String tagId) =>
       _db.tagDao.enforceSingleFolder(_todoId, _userId, tagId);
 
-  /// Clears this Outcome's Project link, leaving the Project Tag itself.
+  /// Clears this Outcome's Folder link, leaving the Folder Tag itself.
   ///
   /// The link and the tombstone a peer needs to drop it too are written in one
   /// transaction, so the removal reaches the sync host instead of living on
-  /// this device until the next pull restores the Project.
-  Future<OrganisingOutcome> clearProject() async {
+  /// this device until the next pull restores the Folder.
+  Future<OrganisingOutcome> clearFolder() async {
     final present = await _ifOutcomePresent(
         () => _db.tagDao.removeFolderFromTodo(_todoId));
     return present ? OrganisingOutcome.organised : OrganisingOutcome.subjectGone;

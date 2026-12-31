@@ -97,7 +97,7 @@ class AppShell extends ConsumerWidget {
     final projectName = projectId == null
         ? null
         : ref
-            .watch(projectTagsProvider)
+            .watch(folderTagsProvider)
             .asData
             ?.value
             .where((t) => t.id == projectId)
@@ -266,7 +266,7 @@ class CustomDrawer extends ConsumerWidget {
         ? (status: SyncStatus.error, hasSomethingToReport: false)
         : syncAsync.asData?.value;
 
-    final projectTags = ref.watch(projectTagsProvider).asData?.value ?? [];
+    final projectTags = ref.watch(folderTagsProvider).asData?.value ?? [];
     // The Sublists the user made, in the order they put them in.
     final sublists = ref.watch(orderedSublistsProvider);
 

@@ -205,7 +205,7 @@ Widget _card(
       contextTagsWithCountProvider.overrideWith((_) => Stream.value([
         for (final t in contextTags) TagWithCount(tag: t, count: 0),
       ])),
-      projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+      folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
     ],
     child: MaterialApp(
       // A host Scaffold, so the "renders no chrome" assertions below are about

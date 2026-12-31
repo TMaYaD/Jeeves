@@ -40,7 +40,7 @@ void main() {
         databaseProvider.overrideWithValue(db),
         // The bar's Folder picker reads the project's tags; the box under
         // test does not, so the list stays out of the way.
-        projectTagsProvider.overrideWith((ref) => Stream.value(const <Tag>[])),
+        folderTagsProvider.overrideWith((ref) => Stream.value(const <Tag>[])),
       ],
       child: MaterialApp(
         home: Scaffold(

@@ -801,7 +801,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       await fileAndReport(
         messenger: messenger,
         destinationNoun: 'Folder',
-        write: () => _tagNotifier.assignProject(t.id),
+        write: () => _tagNotifier.assignFolder(t.id),
       );
       return;
     }
@@ -835,7 +835,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       await fileAndReport(
         messenger: messenger,
         destinationNoun: 'Folder',
-        write: _tagNotifier.clearProject,
+        write: _tagNotifier.clearFolder,
       );
       return;
     }

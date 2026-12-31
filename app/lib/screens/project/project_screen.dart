@@ -19,14 +19,14 @@ class ProjectScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final projects = ref.watch(projectTagsProvider).asData?.value;
+    final projects = ref.watch(folderTagsProvider).asData?.value;
     if (projects != null && !projects.any((t) => t.id == projectTagId)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) context.go('/next-actions');
       });
     }
     return GtdListScreen(
-      provider: projectOutcomesProvider(projectTagId),
+      provider: folderOutcomesProvider(projectTagId),
       emptyIcon: Icons.folder_outlined,
       emptyTitle: 'No Outcomes in this folder',
       emptySubtitle: 'Assign an Outcome to this folder to see it here.',
