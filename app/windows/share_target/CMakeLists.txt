@@ -5,6 +5,7 @@ project(share_target LANGUAGES CXX)
 # queue it for the app to take in. Windows Runtime types come from C++/WinRT,
 # which reports failure by throwing.
 add_library(share_target STATIC
+  "share_activation.cpp"
   "share_queue.cpp"
   "share_reader.cpp"
 )
