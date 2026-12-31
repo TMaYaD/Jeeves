@@ -31,6 +31,7 @@ import 'package:jeeves/sync/mac_folder_access.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:jeeves/sync/vault/vault_folder.dart';
 import 'package:jeeves/sync/vault/vault_folder_factory.dart';
+import 'package:path/path.dart' as p;
 
 import '../test_helpers.dart';
 
@@ -71,7 +72,7 @@ void main() {
           .overrideWithValue(() async => picked ?? await pickVaultFolder()),
       // A folder picked on the Mac, or named by its path, is a real one.
       vaultFolderFactoryProvider.overrideWithValue((reference) =>
-          reference.startsWith(macFolderScheme) || reference.startsWith('/')
+          reference.startsWith(macFolderScheme) || p.isAbsolute(reference)
               ? openVaultFolder(reference)
               : folder),
     ]);

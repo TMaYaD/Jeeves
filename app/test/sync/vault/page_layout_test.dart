@@ -199,7 +199,17 @@ void main() {
     });
 
     test('refuses characters and device names Windows cannot hold', () {
-      for (final stem in ['a:b', 'what?', 'a\tb', 'con', 'NUL', 'com1.x']) {
+      for (final stem in [
+        'a:b',
+        'what?',
+        'a\tb',
+        'con',
+        'NUL',
+        'com1.x',
+        'com0',
+        'COM¹',
+        'lpt³.x',
+      ]) {
         expect(isWindowsFileStem(stem), isFalse, reason: stem);
       }
     });

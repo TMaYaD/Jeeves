@@ -1310,8 +1310,14 @@ class VaultPlugin implements SyncPlugin {
     final outcome = await _host.mergedEntity(todosCollection, key.entityId);
     if (outcome.fields.isEmpty && outcome.tombstone == null) return;
     if (await _mergedPageStem(key.entityId) != null) return;
-    var path = _paths[key] ??
+    final slugPath =
         '${key.kind.folder}/${_slug(outcome.fields['title']?.value)}.md';
+    var path = _paths[key] ?? slugPath;
+    // A name this device refuses would be refused again as soon as it was
+    // recorded, and recorded again, without end.
+    if (_windowsFileNames && !isWindowsFileStem(_stemOf(path))) {
+      path = slugPath;
+    }
     try {
       final held = await _folder.read(path);
       if (held != null) {

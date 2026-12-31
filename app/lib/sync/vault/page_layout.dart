@@ -154,7 +154,7 @@ bool isUsableOutcomePageStem(Object? stem) =>
 bool isWindowsFileStem(String stem) {
   if (RegExp(r'[<>:"/\\|?*\x00-\x1f\x7f]').hasMatch(stem)) return false;
   final name = stem.split('.').first.trim().toLowerCase();
-  return !RegExp(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])$').hasMatch(name);
+  return !RegExp(r'^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$').hasMatch(name);
 }
 
 /// The filename stem a page's own [block] records for [outcomeId], or null when

@@ -343,6 +343,35 @@ void main() {
     }, skip: !windows && Platform.isWindows ? 'NTFS cannot hold it' : false);
   }
 
+  test('a PC puts back a page renamed to a name it refuses', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final directory = Directory('${root.path}/vault')..createSync(recursive: true);
+    final folder = DirectoryVaultFolder(directory);
+    final plugin = VaultPlugin(
+        folder: folder, sync: device.sync, windowsFileNames: true);
+    await host.attach(plugin);
+
+    await device.domain.todoDao
+        .insertOutcome(id: _outcomeId, title: 'Call Sam', userId: _userId);
+    await host.deliverAll();
+    await plugin.rescan();
+
+    // Renamed in another editor. A PC can hold such a file, but not every
+    // program on it can open it.
+    File('${directory.path}/Outcomes/call-sam.md')
+        .renameSync('${directory.path}/Outcomes/aux.v2.md');
+    await plugin.rescan();
+    await plugin.rescan();
+
+    expect(await folder.listMarkdownFiles('Outcomes'),
+        ['Outcomes/call-sam.md']);
+    final record = await host.mergedEntity(
+        vaultOutcomePageNamesCollection, _outcomeId);
+    expect(record.fields['file_stem']?.value, 'call-sam');
+  }, skip: Platform.isWindows ? 'not every Windows can make the file' : false);
+
   test('an Outcome titled with a Windows device name gets a page of its own',
       () async {
     final device = HostDevice.open('a');
