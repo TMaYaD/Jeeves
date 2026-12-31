@@ -256,6 +256,18 @@ void main() {
       expect(find.text('Fix the bug'), findsNWidgets(2));
     });
 
+    testWidgets('the Project line is directly under the title', (tester) async {
+      final todo = await _insertAt(db, id: 'line1', title: 'Pack');
+      final (widget, router) = _buildScreen(db, 'line1', initialTodo: todo);
+      await _showTaskDetail(tester, widget, router, 'line1');
+
+      final title = tester.getRect(find.byKey(const Key('task_detail_title')));
+      final line = tester.getRect(find.byKey(const Key('project_line')));
+      expect(find.text('No Project'), findsOneWidget);
+      expect(line.top, greaterThanOrEqualTo(title.bottom));
+      expect(line.top - title.bottom, lessThan(16));
+    });
+
     testWidgets('hides the Captured from section when there are no links',
         (tester) async {
       final todo = await _insertAt(db, id: 'prov0', title: 'Lone outcome');

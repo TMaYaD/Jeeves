@@ -22,6 +22,7 @@ import '../../widgets/async_subject.dart';
 import '../../widgets/meta_chip.dart';
 import '../../widgets/outcome_attribute_strip.dart';
 import '../../widgets/outcome_plan_section.dart';
+import '../../widgets/project_line.dart';
 import '../../widgets/outcome_labels_and_people.dart';
 import '../../widgets/folder_picker.dart';
 import '../../widgets/timeboxed_gate.dart';
@@ -339,7 +340,9 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                         ),
                         maxLines: null,
                       ),
-                      const SizedBox(height: 16),
+                      // Directly under the title. Its own padding is the
+                      // whole gap on either side: this header does not scroll.
+                      ProjectLine(outcome: todo),
                       BoundOutcomeAttributeStrip(
                         outcome: todo,
                         keyPrefix: 'outcome_attribute',

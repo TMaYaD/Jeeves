@@ -1,0 +1,206 @@
+/// The Project line of an Outcome (issue #1761): which Project it is in, the
+/// way to change that, and the way to the Project's page.
+///
+/// Drawn by the Outcome screen and the Daily Planning sheet. A change is made
+/// at once and said once, with Undo.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../database/gtd_database.dart' show Todo;
+import '../providers/projects_provider.dart';
+import 'project_picker_sheet.dart';
+
+const projectChangedSnackBarKey = Key('project_changed');
+const projectNotSavedSnackBarKey = Key('project_not_saved');
+
+/// Shown when a Project write did not happen.
+const projectNotSavedMessage =
+    'That change was not saved. Nothing was altered.';
+
+class ProjectLine extends ConsumerWidget {
+  const ProjectLine({super.key, required this.outcome});
+
+  final Todo outcome;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Watched only when the Outcome names a Project: one row, not the list.
+    final projectId = outcome.projectId;
+    final read =
+        projectId == null ? null : ref.watch(projectProvider(projectId));
+    // An id that names no Project reads as "No Project".
+    final project = read?.value;
+    // Blank, not "No Project", until the row has been read.
+    final label =
+        project?.name ?? (read != null && !read.hasValue ? '' : 'No Project');
+    final color =
+        project == null ? const Color(0xFF9CA3AF) : const Color(0xFF1F2937);
+
+    return Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            key: const Key('project_line'),
+            borderRadius: BorderRadius.circular(4),
+            onTap: () => unawaited(
+                _change(context, ref).pick(project?.id, project?.name)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.account_tree_outlined, size: 18, color: color),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: TextStyle(fontSize: 14, color: color),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (project != null)
+          IconButton(
+            key: const Key('project_line_open'),
+            tooltip: 'Open Project',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.arrow_forward, size: 18),
+            onPressed: () => context.push('/projects/${project.id}'),
+          ),
+      ],
+    );
+  }
+
+  /// Everything a change needs, read before the first `await`: the line may be
+  /// gone by the time Undo or "Try again" is tapped.
+  _ProjectChange _change(BuildContext context, WidgetRef ref) => _ProjectChange(
+        actions: ref.read(projectActionsProvider),
+        messenger: ScaffoldMessenger.maybeOf(context),
+        navigator: Navigator.of(context, rootNavigator: true),
+        outcomeId: outcome.id,
+      );
+}
+
+class _ProjectChange {
+  const _ProjectChange({
+    required this.actions,
+    required this.messenger,
+    required this.navigator,
+    required this.outcomeId,
+  });
+
+  final ProjectActions actions;
+  final ScaffoldMessengerState? messenger;
+  final NavigatorState navigator;
+  final String outcomeId;
+
+  /// Opens the picker and makes the change chosen in it. [projectId] and
+  /// [projectName] are the Project the Outcome is in.
+  Future<void> pick(String? projectId, String? projectName) async {
+    if (!navigator.mounted) return;
+    final choice = await showProjectPickerSheet(
+      navigator.context,
+      currentProjectId: projectId,
+    );
+    if (choice == null) return;
+    await _apply(choice, projectId, projectName);
+  }
+
+  Future<void> _apply(
+    ProjectChoice choice,
+    String? fromId,
+    String? fromName,
+  ) async {
+    void retry() => unawaited(_apply(choice, fromId, fromName));
+    try {
+      final result = switch (choice) {
+        ChosenProject() => await actions.put(outcomeId, choice.projectId),
+        NewProjectName() => await actions.putInNew(outcomeId, choice.name),
+        TakeOutOfProject() => await actions.takeOut(outcomeId),
+      };
+      switch (result) {
+        case Placed(:final change):
+          _sayChanged(_message(choice, change, fromName), change);
+        // The Project has gone: the choice has to be made again.
+        case ProjectGone():
+          _sayNotSaved(() => unawaited(pick(null, null)));
+        case NameRefused():
+          _sayNotSaved(() => unawaited(pick(fromId, fromName)));
+        // An Outcome that has gone is dropped, as the screen's other edits are.
+        case OutcomeGone() || PlacementUnchanged():
+          break;
+      }
+    } catch (error, stackTrace) {
+      debugPrint('Project change failed: $error\n$stackTrace');
+      _sayNotSaved(retry);
+    }
+  }
+
+  static String _message(
+    ProjectChoice choice,
+    ProjectPlacement change,
+    String? fromName,
+  ) {
+    final name = switch (choice) {
+      ChosenProject() => choice.name,
+      NewProjectName() => choice.name,
+      TakeOutOfProject() => null,
+    };
+    if (name == null) {
+      return 'Taken out of $fromName. Its ties there are cut.';
+    }
+    final said = fromName == null
+        ? 'Put in $name.'
+        : 'Moved to $name. Its ties to $fromName are cut.';
+    return change.movedFromMaybe
+        ? '$said It has left Someday/Maybe for Next.'
+        : said;
+  }
+
+  void _sayChanged(String message, ProjectPlacement change) => _say(
+        key: projectChangedSnackBarKey,
+        message: message,
+        actionLabel: 'Undo',
+        onAction: () => unawaited(_undo(change)),
+      );
+
+  Future<void> _undo(ProjectPlacement change) async {
+    try {
+      await actions.undo(change);
+    } catch (error, stackTrace) {
+      debugPrint('Project undo failed: $error\n$stackTrace');
+      _sayNotSaved(() => unawaited(_undo(change)));
+    }
+  }
+
+  void _sayNotSaved(VoidCallback retry) => _say(
+        key: projectNotSavedSnackBarKey,
+        message: projectNotSavedMessage,
+        actionLabel: 'Try again',
+        onAction: retry,
+      );
+
+  void _say({
+    required Key key,
+    required String message,
+    required String actionLabel,
+    required VoidCallback onAction,
+  }) {
+    final messenger = this.messenger;
+    if (messenger == null || !messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        key: key,
+        content: Text(message),
+        action: SnackBarAction(label: actionLabel, onPressed: onAction),
+      ));
+  }
+}

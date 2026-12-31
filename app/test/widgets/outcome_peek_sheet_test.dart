@@ -148,6 +148,20 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('the Project line is directly under the title',
+        (tester) async {
+      final todo = _todo(id: 'line1');
+      await tester.runAsync(() => _insertTodo(db, todo));
+      await tester.pumpWidget(_harness(db, todo));
+      await _openSheet(tester);
+
+      final title = tester.getRect(find.byKey(const Key('outcome_peek_title')));
+      final line = tester.getRect(find.byKey(const Key('project_line')));
+      expect(find.text('No Project'), findsOneWidget);
+      expect(line.top, greaterThanOrEqualTo(title.bottom));
+      expect(line.top - title.bottom, lessThan(16));
+    });
+
     testWidgets('unset energy/time/due render as prompts, not values',
         (tester) async {
       final todo = _todo(

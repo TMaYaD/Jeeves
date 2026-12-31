@@ -15,7 +15,8 @@ export '../database/daos/project_dao.dart'
 export '../models/project_placement.dart';
 
 /// Every Project with its open count, by name.
-final projectsProvider = StreamProvider<List<ProjectWithOpenCount>>((ref) {
+final projectsProvider =
+    StreamProvider.autoDispose<List<ProjectWithOpenCount>>((ref) {
   return ref.watch(databaseProvider).projectDao.watchProjects();
 });
 
