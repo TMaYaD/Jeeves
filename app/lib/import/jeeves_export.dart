@@ -10,7 +10,7 @@
 ///
 /// **What travels: GTD data only.** The eleven collections below are every
 /// syncable collection *except* `user_preferences`. An export carries Captures,
-/// Outcomes, Actions, Tags (Labels, Areas, Contexts, Projects, Persons),
+/// Outcomes, Actions, Tags (Labels, Areas, Contexts, Folders, Persons),
 /// TimeLogs, FocusSessions and their junctions — never the user's preferences,
 /// and never any credential (auth material lives in a separate secure store, not
 /// the domain database at all).
@@ -249,7 +249,7 @@ class _PendingRow {
 /// The returned [ImportResult] reuses the Nirvana shape so no calling surface
 /// changes: [ImportResult.importedCount] counts the Outcomes imported (the
 /// "tasks" the existing copy speaks of), [ImportResult.skippedCount] the rows
-/// the file carried but this device did not keep, `projectTagsCreated` stays
+/// the file carried but this device did not keep, `folderTagsCreated` stays
 /// zero, and [ImportResult.failedRecords] names every record that could not
 /// be taken and says why.
 ///
@@ -413,7 +413,7 @@ Future<ImportResult> importJeevesExport({
   return ImportResult(
     importedCount: importedOutcomeCount,
     skippedCount: skippedRowCount,
-    projectTagsCreated: 0,
+    folderTagsCreated: 0,
     failedRecords: failures,
   );
 }

@@ -157,19 +157,19 @@ final sublistOutcomesProvider =
       .map((all) => sortedByPriorityThenDue(all, (todo) => todo));
 });
 
-/// Stream of every active Outcome tagged with the Project [projectTagId],
+/// Stream of every active Outcome tagged with the Folder [folderTagId],
 /// whether it is on the Next List, Waiting For or Maybe.
 ///
 /// Deliberately ignores [outcomeFilterProvider], the filter sidebar's
-/// selection: the Project page is a place of its own, not a filtered view of
+/// selection: the Folder page is a place of its own, not a filtered view of
 /// Next.
 ///
 /// The Outcomes are drawn by Priority, then by the earliest due date (#1313).
-final projectOutcomesProvider =
-    StreamProvider.family<List<Todo>, String>((ref, projectTagId) {
+final folderOutcomesProvider =
+    StreamProvider.family<List<Todo>, String>((ref, folderTagId) {
   final db = ref.watch(databaseProvider);
   return db.todoDao
-      .watchByProject(projectTagId)
+      .watchByFolder(folderTagId)
       .map((all) => sortedByPriorityThenDue(all, (todo) => todo));
 });
 

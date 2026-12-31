@@ -461,8 +461,8 @@ class SearchDao {
     for (final tag in tags) {
       if (!tag.name.toLowerCase().contains(term)) continue;
       switch (tag.type) {
-        case 'project':
-          fields.add(SearchMatchField.projectTag);
+        case folderTagType:
+          fields.add(SearchMatchField.folderTag);
         case 'area':
           fields.add(SearchMatchField.areaTag);
         default:

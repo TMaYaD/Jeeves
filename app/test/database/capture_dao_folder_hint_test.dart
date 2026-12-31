@@ -1,4 +1,4 @@
-/// A Capture's project hint names a Folder that exists (issue #1418).
+/// A Capture's Folder hint names a Folder that exists (issue #1418).
 ///
 /// A Folder can be deleted while the picker is open — a sync from another
 /// Device does it. The hint then writes nothing, and the Capture keeps the
@@ -40,12 +40,12 @@ void main() {
   setUp(() => db = _openInMemory());
   tearDown(() => db.close());
 
-  test('a project hint is the one Folder the Capture names', () async {
+  test('a Folder hint is the one Folder the Capture names', () async {
     await _insertCapture(db, 'c1');
     final alpha = await _insertFolder(db, 'Alpha');
 
     expect(
-      await db.captureDao.assignProjectHint('c1', alpha, _userId),
+      await db.captureDao.assignFolderHint('c1', alpha, _userId),
       OrganisingOutcome.organised,
     );
     expect(await db.captureDao.tagHintIdsForCapture('c1'), {alpha});
@@ -55,9 +55,9 @@ void main() {
     await _insertCapture(db, 'c1');
     final alpha = await _insertFolder(db, 'Alpha');
     final beta = await _insertFolder(db, 'Beta');
-    await db.captureDao.assignProjectHint('c1', alpha, _userId);
+    await db.captureDao.assignFolderHint('c1', alpha, _userId);
 
-    await db.captureDao.assignProjectHint('c1', beta, _userId);
+    await db.captureDao.assignFolderHint('c1', beta, _userId);
 
     expect(await db.captureDao.tagHintIdsForCapture('c1'), {beta});
   });
@@ -66,10 +66,10 @@ void main() {
       () async {
     await _insertCapture(db, 'c1');
     final alpha = await _insertFolder(db, 'Alpha');
-    await db.captureDao.assignProjectHint('c1', alpha, _userId);
+    await db.captureDao.assignFolderHint('c1', alpha, _userId);
 
     expect(
-      await db.captureDao.assignProjectHint('c1', 'gone-folder', _userId),
+      await db.captureDao.assignFolderHint('c1', 'gone-folder', _userId),
       OrganisingOutcome.destinationGone,
       reason: 'the write says the Folder has gone',
     );
@@ -85,7 +85,7 @@ void main() {
     await _insertCapture(db, 'c1');
 
     expect(
-      await db.captureDao.assignProjectHint('c1', 'gone-folder', _userId),
+      await db.captureDao.assignFolderHint('c1', 'gone-folder', _userId),
       OrganisingOutcome.destinationGone,
     );
     expect(await db.captureDao.tagHintIdsForCapture('c1'), isEmpty);
@@ -97,7 +97,7 @@ void main() {
     await (db.delete(db.captures)..where((c) => c.id.equals('c1'))).go();
 
     expect(
-      await db.captureDao.assignProjectHint('c1', alpha, _userId),
+      await db.captureDao.assignFolderHint('c1', alpha, _userId),
       OrganisingOutcome.subjectGone,
       reason: 'a Capture that is gone is not a missing Folder',
     );

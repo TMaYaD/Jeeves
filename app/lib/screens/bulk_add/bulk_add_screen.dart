@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../database/daos/todo_dao.dart' show BulkAddCandidate;
+import '../../database/gtd_database.dart' show folderTagType;
 import '../../providers/bulk_add_provider.dart';
 import '../../providers/outcome_filter_provider.dart';
 import '../../providers/auth_provider.dart';
@@ -266,15 +267,15 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
   /// The line under a row's title: where the Outcome is now, and what a
   /// confirm would do to it.
   Widget? _secondaryLine(BulkAddCandidate candidate, String targetName,
-      {required bool targetIsProject}) {
+      {required bool targetIsFolder}) {
     final String? text;
     if (candidate.inTarget) {
       text = 'Already in $targetName';
     } else {
-      final projectName = candidate.projectName;
-      if (projectName == null) return null;
+      final folderName = candidate.folderName;
+      if (folderName == null) return null;
       // Only a Folder moves: a Label joins the Outcome where it is.
-      text = targetIsProject ? 'In $projectName · moves here' : 'In $projectName';
+      text = targetIsFolder ? 'In $folderName · moves here' : 'In $folderName';
     }
     return Text(
       text,
@@ -298,13 +299,13 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
 
     final targetAsync = ref.watch(bulkAddTargetProvider(widget.targetTagId));
     final target = targetAsync.value;
-    final targetIsProject = target?.type == 'project';
+    final targetIsFolder = target?.type == folderTagType;
     final targetName = target?.name ?? '';
 
     // A target that cannot be filled — gone, a Person, or an Area — ends the
     // visit: there is nothing to add to.
     if (targetAsync.hasValue &&
-        (target == null || (!targetIsProject && target.type != 'context')) &&
+        (target == null || (!targetIsFolder && target.type != 'context')) &&
         !_invalidTargetHandled) {
       _invalidTargetHandled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -427,7 +428,7 @@ class _BulkAddScreenState extends ConsumerState<BulkAddScreen> {
                                 _selectedIds.contains(outcome.id),
                             enabled: !candidate.inTarget && !listLoading,
                             secondary: _secondaryLine(candidate, targetName,
-                                targetIsProject: targetIsProject),
+                                targetIsFolder: targetIsFolder),
                             onOpen: () {},
                             onToggle: () => _toggle(outcome.id),
                             onEnterSelection: null,

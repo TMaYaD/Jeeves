@@ -120,10 +120,10 @@ void main() {
     final candidates = await _first(db.todoDao.watchBulkAddCandidates('proj'));
     final byId = {for (final c in candidates) c.outcome.id: c};
 
-    expect(byId['o1']!.projectTagId, 'other');
-    expect(byId['o1']!.projectName, 'Kitchen');
-    expect(byId['o2']!.projectTagId, isNull);
-    expect(byId['o2']!.projectName, isNull);
+    expect(byId['o1']!.folderTagId, 'other');
+    expect(byId['o1']!.folderName, 'Kitchen');
+    expect(byId['o2']!.folderTagId, isNull);
+    expect(byId['o2']!.folderName, isNull);
   });
 
   test('the Label filter is AND', () async {
@@ -195,7 +195,7 @@ void main() {
         isTrue);
     expect(emissions.current, ['o1:out']);
 
-    await db.tagDao.setProjectForOutcomes({'o1'}, 'proj', _userId);
+    await db.tagDao.setFolderForOutcomes({'o1'}, 'proj', _userId);
 
     expect(await emissions.moveNext().timeout(const Duration(seconds: 5)),
         isTrue);

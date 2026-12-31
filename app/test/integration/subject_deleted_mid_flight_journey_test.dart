@@ -138,7 +138,7 @@ void main() {
               .overrideWith((_) => Stream.value(seeded.planned)),
           terminatedActionsProvider('o1')
               .overrideWith((_) => Stream.value(const [])),
-          projectTagsProvider.overrideWith((_) => Stream.value(seeded.projects)),
+          folderTagsProvider.overrideWith((_) => Stream.value(seeded.projects)),
           contextTagsProvider.overrideWith((_) => Stream.value(seeded.contexts)),
           // The Sublist row reads the Sublists the user has, one more live
           // row stream. It is stubbed like the others above, for the same

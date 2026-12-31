@@ -215,7 +215,7 @@ _Avoid_: health score, score, System Health
 - The proposal's four long-term states collapse two independent axes into one enum; the code's `intent` column and `done_at` keep them apart.
 - A trivially-actionable Capture ("call John") could in principle skip Outcome creation and land directly as an Action. The model says no — every Capture clarifies through an Outcome.
 - **Folder and Area exclusivity are not enforced in storage.** Both are typed Tags linked through `todo_tags`, which carries no `type`, so "at most one" is not a unique index. Folder's rule is held by the writers and the reconciler; Area's by the cutover.
-- **Folder is still `project` in code and storage.** A Folder is a Tag with `type='project'`; its route and code names say project. In code `project` means Folder, not Project.
+- **Folder is stored as `project`.** A Folder is a Tag with `type='project'`, the value `folderTagType` names; #1788 renames it.
 - **Sublist is a Tag with `type='sublist'`**, as Folder is `project`.
 
 ### Engagement

@@ -17,7 +17,7 @@ import 'screens/habits/habit_focus_screen.dart';
 import 'screens/habits/habits_screen.dart';
 import 'screens/inbox/inbox_screen.dart';
 import 'screens/next/next_screen.dart';
-import 'screens/project/project_screen.dart';
+import 'screens/folder/folder_screen.dart';
 import 'screens/periodic_review/periodic_review_screen.dart';
 import 'screens/place_management/place_management_screen.dart';
 import 'screens/place_page/place_page_screen.dart';
@@ -197,9 +197,9 @@ final appRouter = GoRouter(
           builder: (context, state) => const TimePageScreen(),
         ),
         GoRoute(
-          path: '/projects/:id',
+          path: '/folders/:id',
           builder: (context, state) =>
-              ProjectScreen(projectTagId: state.pathParameters['id']!),
+              FolderScreen(folderTagId: state.pathParameters['id']!),
         ),
         GoRoute(
           path: '/waiting-for',

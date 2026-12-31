@@ -32,7 +32,7 @@ import 'package:jeeves/sync/collection_codecs.dart' show todosCollection;
 import 'package:jeeves/sync/domain_op_capture.dart'
     show RecordingDomainOpCapture;
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
-import 'package:jeeves/widgets/project_picker.dart';
+import 'package:jeeves/widgets/folder_picker.dart';
 import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/person_tag_picker.dart' show PersonSelectionBody;
@@ -200,7 +200,7 @@ Future<void> _seedOpenStint(
           .overrideWith((_) => plannedActionsStream ?? Stream.value([])),
       terminatedActionsProvider(todoId).overrideWith(
           (_) => terminatedActionsStream ?? Stream.value(terminatedActions)),
-      projectTagsProvider.overrideWith((_) => Stream.value([])),
+      folderTagsProvider.overrideWith((_) => Stream.value([])),
       contextTagsProvider.overrideWith((_) => Stream.value([])),
       // The Sublist row on an Outcome in Someday/Maybe reads the Sublists
       // through the same provider the nav uses. It is stubbed like the two
@@ -3186,7 +3186,7 @@ void main() {
       final (widget, router) = _buildScreen(db, 'sub1', initialTodo: todo);
       await _showTaskDetail(tester, widget, router, 'sub1');
 
-      final picker = tester.widget<ProjectPickerWidget>(
+      final picker = tester.widget<FolderPickerWidget>(
         find.byKey(const Key('task_detail_sublist_picker')),
       );
 

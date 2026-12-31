@@ -310,4 +310,14 @@ void main() {
     final paths = shell.routes.whereType<GoRoute>().map((r) => r.path).toSet();
     expect(paths, containsAll({'/done', '/trash'}));
   });
+
+  test('a Folder page is at /folders/:id, and /projects/:id is gone', () {
+    // The Folder page moved: the side-menu tile opens the new path, and the
+    // old one no longer answers.
+    final shell =
+        appRouter.configuration.routes.whereType<ShellRoute>().single;
+    final paths = shell.routes.whereType<GoRoute>().map((r) => r.path).toSet();
+    expect(paths, contains('/folders/:id'));
+    expect(paths, isNot(contains('/projects/:id')));
+  });
 }
