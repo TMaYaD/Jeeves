@@ -4,7 +4,8 @@
 #
 # `share_check`, run inside the package, stands for Windows starting Jeeves with
 # a share: it puts each item into a real DataPackage and runs the reader and the
-# queue that jeeves.exe ships.
+# queue that jeeves.exe ships. Last, it shares through Windows' own share sheet,
+# where Windows starts jeeves.exe itself.
 #
 # It writes into the real Jeeves store, so it runs in CI only, and only from
 # windows-install-check.ps1, on the app that script has just installed and
@@ -165,6 +166,59 @@ Close-Jeeves
 $store = Read-Store
 Expect-SharedCaptures $store 4
 Expect-One $store title $openText
+
+Write-Host '5. Jeeves is offered in the share sheet and takes what is shared there.'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -Namespace ShareCheck -Name Mouse -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool SetCursorPos(int x, int y);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern void mouse_event(uint flags, uint x, uint y, uint data, System.UIntPtr extra);
+'@
+$automation = [System.Windows.Automation.AutomationElement]
+$named = New-Object System.Windows.Automation.PropertyCondition($automation::NameProperty, 'Jeeves')
+$offered = 'Shared through the share sheet'
+$offer = Start-Process $ShareCheck -ArgumentList "offer `"$offered`"" -PassThru
+try {
+    $script:item = $null
+    try {
+        Wait-For {
+            $script:item = $automation::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
+            $script:item
+        } 30 'The share sheet did not list Jeeves within 30 seconds.'
+    }
+    catch {
+        Write-Host 'Windows on the screen:'
+        $automation::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,
+            [System.Windows.Automation.Condition]::TrueCondition) |
+            ForEach-Object { Write-Host "  '$($_.Current.Name)' ($($_.Current.ClassName))" }
+        if ($offer.HasExited) { Write-Host "share_check offer ended with $($offer.ExitCode)." }
+        throw
+    }
+
+    $press = $null
+    if ($script:item.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$press)) {
+        $press.Invoke()
+    }
+    else {
+        $box = $script:item.Current.BoundingRectangle
+        [ShareCheck.Mouse]::SetCursorPos([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2)) | Out-Null
+        [ShareCheck.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+        [ShareCheck.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    }
+    Wait-For { (Get-Queued).Count -eq 1 } 30 'Nothing was queued after Jeeves was chosen.'
+    # The process Windows started for the share ends by itself, and opens no app.
+    Wait-For { (Get-Jeeves).Count -eq 0 } 15 'Jeeves was still running 15 seconds after the share.'
+}
+finally {
+    if (-not $offer.HasExited) { $offer | Stop-Process -Force }
+}
+Open-FromStart
+Wait-For { (Get-Queued).Count -eq 0 } 30 'The item from the share sheet still waits after Jeeves opened.'
+Close-Jeeves
+$store = Read-Store
+Expect-SharedCaptures $store 5
+Expect-One $store title $offered
 
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 Write-Host 'Shares reach the installed app, each once.'

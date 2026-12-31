@@ -8,10 +8,19 @@
 //                  image file named, into the app's own folder, and writes `ok`
 //                  or what failed to the result file. Run inside the installed
 //                  package, so that Windows redirects its files as the app's.
+//   share_check offer <text>
+//                  opens a window and Windows' own share sheet on it, offering
+//                  the text as any app's Share button would. It closes itself
+//                  after a minute.
 //
 // Built by `cmake --build <build folder> --config Release --target share_check`.
 
+// Before any Windows Runtime header, which otherwise does not know classic COM.
 #include <windows.h>
+
+#include <unknwn.h>
+
+#include <shobjidl_core.h>
 
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
 #include <winrt/Windows.Data.Json.h>
@@ -343,9 +352,72 @@ int QueueIntoApp(const std::wstring& kind, const std::wstring& value,
   return outcome == "ok" && !error ? 0 : 1;
 }
 
+// Offers `text` through Windows' own share sheet, over a window of this
+// program's, and keeps serving it until a minute has passed.
+int Offer(const std::wstring& text) {
+  constexpr UINT kShowSheet = WM_APP;
+  constexpr UINT kGiveUpMs = 60000;
+
+  WNDCLASSW window_class = {};
+  window_class.lpfnWndProc = ::DefWindowProcW;
+  window_class.hInstance = ::GetModuleHandleW(nullptr);
+  window_class.lpszClassName = L"ShareCheckOffer";
+  ::RegisterClassW(&window_class);
+  const HWND window = ::CreateWindowExW(
+      0, window_class.lpszClassName, L"Share check",
+      WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 400, 300,
+      nullptr, nullptr, window_class.hInstance, nullptr);
+  if (window == nullptr) {
+    std::printf("No window to share from.\n");
+    return 1;
+  }
+  ::SetForegroundWindow(window);
+  ::SetTimer(window, 1, kGiveUpMs, nullptr);
+  // The sheet opens once the window is running its messages.
+  ::PostMessageW(window, kShowSheet, 0, 0);
+
+  try {
+    const auto interop = winrt::get_activation_factory<
+        transfer::DataTransferManager, IDataTransferManagerInterop>();
+    transfer::DataTransferManager manager{nullptr};
+    winrt::check_hresult(interop->GetForWindow(
+        window, winrt::guid_of<transfer::IDataTransferManager>(),
+        winrt::put_abi(manager)));
+    manager.DataRequested(
+        [text](const transfer::DataTransferManager&,
+               const transfer::DataRequestedEventArgs& arguments) {
+          const transfer::DataPackage data = arguments.Request().Data();
+          data.Properties().Title(L"Share check");
+          data.SetText(text);
+        });
+
+    MSG message;
+    // Until the minute is up: only this window's own timer ends it.
+    while (::GetMessageW(&message, nullptr, 0, 0) > 0 &&
+           !(message.hwnd == window && message.message == WM_TIMER &&
+             message.wParam == 1)) {
+      if (message.message == kShowSheet) {
+        winrt::check_hresult(interop->ShowShareUIForWindow(window));
+      }
+      ::TranslateMessage(&message);
+      ::DispatchMessageW(&message);
+    }
+  } catch (const winrt::hresult_error& error) {
+    std::printf("The share sheet did not open: %s\n",
+                winrt::to_string(error.message()).c_str());
+    return 1;
+  }
+  return 0;
+}
+
 }  // namespace
 
 int wmain(int argument_count, wchar_t** arguments) {
+  if (argument_count == 3 && std::wstring_view(arguments[1]) == L"offer") {
+    // A share sheet belongs to a window's thread.
+    winrt::init_apartment(winrt::apartment_type::single_threaded);
+    return Offer(arguments[2]);
+  }
   winrt::init_apartment(winrt::apartment_type::multi_threaded);
   if (argument_count == 1) {
     return CheckCases();
@@ -353,6 +425,8 @@ int wmain(int argument_count, wchar_t** arguments) {
   if (argument_count == 5 && std::wstring_view(arguments[1]) == L"queue") {
     return QueueIntoApp(arguments[2], arguments[3], arguments[4]);
   }
-  std::printf("Usage: share_check [queue <text|link|image> <value> <result>]\n");
+  std::printf(
+      "Usage: share_check [queue <text|link|image> <value> <result> | offer "
+      "<text>]\n");
   return 1;
 }
