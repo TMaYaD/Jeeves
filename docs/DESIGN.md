@@ -15,13 +15,13 @@ Six design references are canonical. Epic-level design work extends them; new su
 | [Jeeves — System Trust guardrails](https://claude.ai/artifact/4cwXKxksQeWFdNesbQvAFQ) | The guardrail surfaces of TMaYaD/Jeeves#45: the Banner's Bertie buttons and swipe dismiss, the Now screen's empty-state nudge, Inbox too full, System Trust in Settings, the Weekly Review's Bypassed step — light and dark. |
 | [Day timeline and sprints](proposals/day-timeline-and-sprints-design.html) | The epic-level pass for TMaYaD/Jeeves#43, phone first and then wide: the day timeline with suggested-time tiles beside hatched calendar events, Autoflow chunking and batching, the Timeboxed switch on the estimate and its red overflow dots, Focus Mode's "Sprint N" with hint dots, short and long breaks, and the capacity bar — light and dark. Open the file in a browser. |
 | [Jeeves — Habits](https://claude.ai/artifact/PNwLJBVCVMv6QTG7MRSLRR) | Every habit surface of TMaYaD/Jeeves#400: list, detail, field editors, Check-in, Planning, Shutdown, Focus, reminders. |
-| [Places and time](https://github.com/TMaYaD/Jeeves/blob/design/places-and-time/v1/README.md) | TMaYaD/Jeeves#46: Places, Time, filters, Outcome lines, Next, rituals, devices. |
+| [Places and time](https://github.com/TMaYaD/Jeeves/blob/ec325aeeb4553a24cbd4531da6d448de8427e738/places-and-time/README.md) | TMaYaD/Jeeves#46: Places, Time, filters, Outcome lines, Next, rituals, devices. |
 
 The first two are accessible via the claude_design MCP (`https://api.anthropic.com/v1/design/mcp`, auth via `/design-login`); the third and fifth are claude.ai canvases; the sixth is on the `design` branch.
 
 ### Epic-level design precedes stories
 
-Every epic carries a **Design** section in its GitHub issue: one epic-level UX design pass, produced with the design skill in claude.ai/design, covering all surfaces the epic's stories touch. Child stories do not begin UI implementation until that pass is published and reviewed. This keeps the experience coherent instead of accreting per-story patches.
+Stories with UI work wait for an approved design; this keeps the experience coherent instead of accreting per-story patches. The [`design` branch README](https://github.com/TMaYaD/Jeeves/blob/design/README.md) says how a design is made and approved.
 
 ## Brand
 

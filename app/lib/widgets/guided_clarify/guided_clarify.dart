@@ -1,5 +1,5 @@
 /// Clarifying a Capture by answering one question at a time (design
-/// `guided-clarify/v1`).
+/// `guided-clarify`).
 ///
 /// Takes the same host hooks as `ClarifyCard.forCapture`, so a host swaps one
 /// for the other on the layout setting. Every answer ends in the write the card
