@@ -62,8 +62,8 @@ const _runawayRules = {
       '20300314T100000',
   _endlessRule: '00010101T100000',
 };
-/// A daily rule, so it is expanded, giving every second since year 1: no
-/// machine finishes it.
+/// A daily rule, so it is expanded, giving every second: as a time zone's rule
+/// no machine finishes it.
 const _endlessRule = 'FREQ=DAILY;INTERVAL=1;BYHOUR=$_hours;BYMINUTE=$_sixty;'
     'BYSECOND=$_sixty';
 
@@ -291,12 +291,33 @@ void main() {
       );
     });
 
+    for (final MapEntry(key: name, value: uid) in {
+      'a long UID': 'r' * 100000,
+      'an ordinary UID': 'r',
+    }.entries) {
+      test('is left out well within the time limit, with $name', () async {
+        (await calendarWith('mixed', [
+          _timed(uid, 'Runaway', '20300314T100000', ['RRULE:$_endlessRule']),
+          _timed('a', 'Lunch', '20300315T120000'),
+        ]));
+        final reading = await LinuxCalendarSource(
+          busAddress: server.address,
+          calendarTimeLimit: _shortTimeLimit,
+        ).readEvents(_from, _to);
+
+        expect(reading.events!.map((e) => e.title), ['Lunch']);
+      });
+    }
+
     test('is stopped with its isolate when the time is up, and nothing is '
         'printed', () async {
       (await calendarWith('runaway', [
-        _timed('r', 'Salary talk', '00010101T100000',
-            ['RRULE:$_endlessRule']),
-      ]));
+        _vevent('r', [
+          'SUMMARY:Salary talk',
+          'DTSTART;TZID=Somewhere:20300315T100000',
+        ]),
+      ]))
+          .timeZones = {'Somewhere': _zone(_endlessRule)};
       final exits = <Future<Object?>>[];
       final errors = ReceivePort();
       addTearDown(errors.close);

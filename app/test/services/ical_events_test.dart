@@ -45,6 +45,9 @@ String _repeating(int day, String rule, [List<String> more = const []]) =>
       ...more,
     ]);
 
+/// The numbers below [count], as a `BY…` list.
+String _upTo(int count) => List.generate(count, (i) => i).join(',');
+
 /// A zone as Outlook writes it: its own name, rules starting in 1601.
 const _outlookZone = 'W. Europe Standard Time';
 const _outlookZoneText = 'BEGIN:VTIMEZONE\r\n'
@@ -487,6 +490,58 @@ void main() {
 
     expect(read, hasLength(100));
     expect(read.map((e) => e.id), everyElement(startsWith('work:kept:')));
+  });
+
+  test('a series whose expansion passes 1,000 occurrences is given up on', () {
+    // One occurrence in the minute read, thousands in the days around it.
+    final everyMinute = 'FREQ=DAILY;BYHOUR=${_upTo(24)};BYMINUTE=${_upTo(60)}';
+    final read = _read(
+      [
+        _vevent(['DTSTART:20300301T000000', 'RRULE:$everyMinute'],
+            uid: 'dropped'),
+        _vevent(['DTSTART:20300315T120000'], uid: 'kept'),
+      ],
+      from: DateTime(2030, 3, 15, 12),
+      to: DateTime(2030, 3, 15, 12, 1),
+    );
+
+    expect(read.map((e) => e.id), [startsWith('work:kept:')]);
+  });
+
+  test('an event with a UID longer than 1,000 characters is left out', () {
+    final read = _read([
+      _vevent(['DTSTART:20300315T090000'], uid: 'k' * 1000),
+      _vevent(['DTSTART:20300315T100000'], uid: 'd' * 1001),
+    ]);
+
+    expect(read.map((e) => e.start), [DateTime(2030, 3, 15, 9)]);
+  });
+
+  test('a zone rule that ended long ago still gives its last onset', () {
+    // The yearly part last began in 2000, after the other part's one onset;
+    // its own start is before it.
+    const zone = 'BEGIN:VTIMEZONE\r\n'
+        'TZID:Somewhere\r\n'
+        'BEGIN:STANDARD\r\n'
+        'DTSTART:19600101T000000\r\n'
+        'TZOFFSETFROM:+0000\r\n'
+        'TZOFFSETTO:+0500\r\n'
+        'RRULE:FREQ=YEARLY;UNTIL=20000101T000000Z\r\n'
+        'END:STANDARD\r\n'
+        'BEGIN:DAYLIGHT\r\n'
+        'DTSTART:19700101T000000\r\n'
+        'TZOFFSETFROM:+0000\r\n'
+        'TZOFFSETTO:+0100\r\n'
+        'END:DAYLIGHT\r\n'
+        'END:VTIMEZONE\r\n';
+    final read = _read(
+      [
+        _vevent(['DTSTART;TZID=Somewhere:20300315T140000']),
+      ],
+      timeZoneTexts: {'Somewhere': zone},
+    );
+
+    expect(read.single.start, _utc(15, 9));
   });
 
   test('no more than 500 events are returned, the earliest first', () {

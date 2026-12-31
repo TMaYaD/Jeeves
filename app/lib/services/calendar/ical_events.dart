@@ -14,6 +14,13 @@ import 'calendar_types.dart';
 /// An event with more occurrences than this in the range read is left out.
 const _occurrenceLimit = 100;
 
+/// A series whose rules give more occurrences than this around the range read
+/// is left out.
+const _expansionLimit = 1000;
+
+/// An event with a longer `UID` is left out: each occurrence's id carries it.
+const _uidLengthLimit = 1000;
+
 /// The most events one read returns.
 const _eventLimit = 500;
 
@@ -31,8 +38,10 @@ Set<String> unknownTimeZoneIds(Iterable<String> texts) => {
 /// event is expanded. Cancelled events and occurrences are left out, as are
 /// those the attendee with [ownEmail] declined. [timeZoneTexts] holds the
 /// `VTIMEZONE` text of each zone id the tz database does not know. No more
-/// than 500 events are returned, the earliest first, and an event with more
-/// than 100 occurrences in the range is left out.
+/// than 500 events are returned, the earliest first. An event is left out if it
+/// has more than 100 occurrences in the range, if its rules give more than
+/// 1,000 while they are expanded, or if its `UID` is longer than 1,000
+/// characters.
 ///
 /// Expanding a rule can take arbitrarily long: the app calls this through
 /// `IcalIsolate`, which can be stopped.
@@ -63,35 +72,45 @@ List<CalendarEvent> icalEventsWithin(
     }
   }
 
-  // By id, so that an occurrence handed over twice is one event.
-  final found = <String, CalendarEvent>{};
+  // By series and start, so that an occurrence handed over twice is one event.
+  // An id repeats the `UID`, so it is written only for the events returned.
+  final found = <(String, DateTime), (DateTime, String title, bool isAllDay)>{};
   for (final event in events) {
+    final uid = event.uid;
+    if (uid.length > _uidLengthLimit) continue;
     if (event.isCancelled || event.isDeclinedBy(ownEmail)) continue;
     try {
-      final occurrences = <String, CalendarEvent>{};
+      final title = event.title;
+      final occurrences = <DateTime, DateTime>{};
       for (final (start, end) in event.occurrences(
         from: from,
         to: to,
-        replaced: replaced[event.uid] ?? const {},
+        replaced: replaced[uid] ?? const {},
       )) {
         if (!_overlaps(start, end, from, to)) continue;
-        final id = '$calendarId:${event.uid}:${start.millisecondsSinceEpoch}';
-        occurrences[id] = CalendarEvent(
-          id: id,
-          title: event.title,
-          start: start.toLocal(),
-          end: end.toLocal(),
-          isAllDay: event.start.isDate,
-        );
+        occurrences[start] = end;
+        if (occurrences.length > _occurrenceLimit) break;
       }
-      if (occurrences.length <= _occurrenceLimit) found.addAll(occurrences);
+      if (occurrences.length > _occurrenceLimit) continue;
+      occurrences.forEach((start, end) =>
+          found[(uid, start)] = (end, title, event.start.isDate));
     } on Object {
       continue;
     }
   }
-  final earliest = found.values.toList()
-    ..sort((a, b) => a.start.compareTo(b.start));
-  return earliest.take(_eventLimit).toList();
+  final earliest = found.entries.toList()
+    ..sort((a, b) => a.key.$2.compareTo(b.key.$2));
+  return [
+    for (final MapEntry(key: (uid, start), value: (end, title, isAllDay))
+        in earliest.take(_eventLimit))
+      CalendarEvent(
+        id: '$calendarId:$uid:${start.millisecondsSinceEpoch}',
+        title: title,
+        start: start.toLocal(),
+        end: end.toLocal(),
+        isAllDay: isAllDay,
+      ),
+  ];
 }
 
 bool _overlaps(DateTime start, DateTime end, DateTime from, DateTime to) =>
@@ -295,10 +314,15 @@ class _Observance {
   DateTime? onsetAtOrBefore(DateTime wall) {
     if (wall.isBefore(start)) return null;
     var latest = start;
-    void take(Iterable<DateTime> onsets) {
+    // One at a time, never collected: a rule can give millions of onsets.
+    // Whether there was any.
+    bool take(Iterable<DateTime> onsets) {
+      var any = false;
       for (final onset in onsets) {
+        any = true;
         if (!onset.isAfter(wall) && onset.isAfter(latest)) latest = onset;
       }
+      return any;
     }
 
     take(dates);
@@ -310,9 +334,9 @@ class _Observance {
             includeBefore: true,
           );
       // Rules often start centuries back: look at the last two years first.
-      final recent =
-          onsets(wall.subtract(const Duration(days: 731))).toList();
-      take(recent.isEmpty ? onsets(null) : recent);
+      if (!take(onsets(wall.subtract(const Duration(days: 731))))) {
+        take(onsets(null));
+      }
     }
     return latest;
   }
@@ -630,6 +654,10 @@ class _Event {
           before: before,
         )) {
           add(_Time(wall, start.zone, isDate: start.isDate), length);
+          // Given up on here, before it fills the memory.
+          if (found.length > _expansionLimit) {
+            throw const FormatException('Too many occurrences');
+          }
         }
       }
     }
