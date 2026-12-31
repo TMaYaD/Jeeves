@@ -72,6 +72,13 @@ const _sixty = '0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,'
     '24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,'
     '48,49,50,51,52,53,54,55,56,57,58,59';
 
+/// A rule of 12 KB whose lists repeat one value, giving `rrule` billions of
+/// times of day to build.
+final _repeatedValuesRule = 'FREQ=DAILY;BYHOUR=$_zeros;BYMINUTE=$_zeros;'
+    'BYSECOND=$_zeros;BYSETPOS=1';
+
+final _zeros = List.filled(2000, '0').join(',');
+
 /// A weekly meeting that began two weeks before today.
 final _weekly = _timed(
     'weekly', 'Weekly review', '20300301T140000', ['RRULE:FREQ=WEEKLY']);
@@ -289,6 +296,39 @@ void main() {
             timeZones: {'Somewhere': _zone('FREQ=DAILY;INTERVAL=0')}),
         ['Lunch'],
       );
+    });
+
+    test('is left out well within the time limit, with repeated values',
+        () async {
+      await calendarWith('mixed', [
+        _timed('r', 'Runaway', '20300314T100000',
+            ['RRULE:$_repeatedValuesRule']),
+        _timed('a', 'Lunch', '20300315T120000'),
+      ]);
+      final reading = await LinuxCalendarSource(
+        busAddress: server.address,
+        calendarTimeLimit: _shortTimeLimit,
+      ).readEvents(_from, _to);
+
+      expect(reading.events!.map((e) => e.title), ['Lunch']);
+    });
+
+    test('is left out well within the time limit, with repeated values in a '
+        'time zone', () async {
+      (await calendarWith('mixed', [
+        _vevent('z', [
+          'SUMMARY:Runaway',
+          'DTSTART;TZID=Somewhere:20300315T100000',
+        ]),
+        _timed('a', 'Lunch', '20300315T120000'),
+      ]))
+          .timeZones = {'Somewhere': _zone(_repeatedValuesRule)};
+      final reading = await LinuxCalendarSource(
+        busAddress: server.address,
+        calendarTimeLimit: _shortTimeLimit,
+      ).readEvents(_from, _to);
+
+      expect(reading.events!.map((e) => e.title), ['Lunch']);
     });
 
     for (final MapEntry(key: name, value: uid) in {

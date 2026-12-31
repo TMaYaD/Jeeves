@@ -501,7 +501,15 @@ RecurrenceRule _readRule(String value, _Zone zone, {required bool isDate}) {
     }
     parts.add(part);
   }
-  return RecurrenceRule.fromString('RRULE:${parts.join(';')}');
+  final rule = RecurrenceRule.fromString('RRULE:${parts.join(';')}');
+  // `rrule` keeps repeated values, and with `BYSETPOS` builds every
+  // combination of these three lists before it gives the first occurrence.
+  if (rule.byHours.length > 24 ||
+      rule.byMinutes.length > 60 ||
+      rule.bySeconds.length > 60) {
+    throw const FormatException('Unsupported repeat rule');
+  }
+  return rule;
 }
 
 final _durationPattern = RegExp(

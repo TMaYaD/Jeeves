@@ -517,6 +517,24 @@ void main() {
     expect(read.map((e) => e.start), [DateTime(2030, 3, 15, 9)]);
   });
 
+  test('a rule that repeats a value in a list is left out', () {
+    String zeros(int count) => List.filled(count, '0').join(',');
+    final read = _read([
+      for (final (name, size) in [
+        ('BYHOUR', 25),
+        ('BYMINUTE', 61),
+        ('BYSECOND', 61),
+      ])
+        _vevent(
+          ['DTSTART:20300315T090000', 'RRULE:FREQ=DAILY;$name=${zeros(size)}'],
+          uid: name,
+        ),
+      _vevent(['DTSTART:20300315T100000'], uid: 'kept'),
+    ]);
+
+    expect(read.map((e) => e.id), [startsWith('work:kept:')]);
+  });
+
   test('a zone rule that ended long ago still gives its last onset', () {
     // The yearly part last began in 2000, after the other part's one onset;
     // its own start is before it.
