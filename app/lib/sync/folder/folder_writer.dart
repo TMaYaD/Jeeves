@@ -1,5 +1,10 @@
 /// Writing this device's records into its own segment files.
 ///
+/// The folder is not encrypted and its files only grow, so a record with no byte
+/// in the file is checked against what the device holds now before it is
+/// written; when it is out of date the whole queue is signed again, so text
+/// deleted or replaced while the record waited never reaches the folder.
+///
 /// Two halves, each safe to repeat. **Enqueue** turns host changes into signed
 /// records in `folder_pending_appends`, in one transaction with the author state
 /// that advances — so a redelivered change maps to the same op id and is skipped,
@@ -36,6 +41,7 @@ class FolderWriter {
     required this.alarms,
     required this.mintClock,
     required this.nowMs,
+    required this.currentValues,
     this.rollBytes = segmentRollBytes,
     this.rollAge = segmentRollAge,
     this.mayProceed = _alwaysMayProceed,
@@ -49,6 +55,10 @@ class FolderWriter {
   final FolderAlarms alarms;
   final Hlc Function() mintClock;
   final int Function() nowMs;
+
+  /// The changes as the device holds them now, in the same order
+  /// ([SyncHost.currentValues]).
+  final Future<List<Change>> Function(List<Change>) currentValues;
   final int rollBytes;
   final Duration rollAge;
 
@@ -76,7 +86,7 @@ class FolderWriter {
       acknowledged = state.lastEnqueuedSequence;
       for (final sequenced in changes) {
         if (sequenced.sequence <= state.lastEnqueuedSequence) continue;
-        await _enqueue(state, sequenced.change, 'change:$memberId:${sequenced.sequence}');
+        await _enqueue(state, sequenced.change, _opId('change:$memberId:${sequenced.sequence}'));
         state.lastEnqueuedSequence = sequenced.sequence;
         acknowledged = sequenced.sequence;
       }
@@ -119,7 +129,7 @@ class FolderWriter {
         await _dropPending(state, keptId: oldestIsInFile ? oldest.id : null);
       }
       for (final change in entries) {
-        await _enqueue(state, change, 'snapshot:$memberId:${state.nextAuthorSeq}');
+        await _enqueue(state, change, _opId('snapshot:$memberId:${state.nextAuthorSeq}'));
       }
       state.snapshotEnqueued = true;
       await state.save(this);
@@ -170,8 +180,9 @@ class FolderWriter {
         .go();
   }
 
-  Future<void> _enqueue(_AuthorState state, Change change, String opName) async {
-    final opId = const Uuid().v5(folderId, opName);
+  String _opId(String opName) => const Uuid().v5(folderId, opName);
+
+  Future<void> _enqueue(_AuthorState state, Change change, String opId) async {
     final envelope = await encodeChange(
       change,
       signer: signer,
@@ -207,12 +218,51 @@ class FolderWriter {
     state.lastEnvelopeHash = envelopeHash(envelope);
   }
 
+  // --- Bring up to date ------------------------------------------------------
+
+  /// When [oldest] no longer says what the device holds, sign every waiting
+  /// record again with current values, each under its own op id, and return
+  /// true. None of them may have a byte in the file.
+  ///
+  /// [currentValues] is never asked inside a transaction: it merges the waiting
+  /// local writes, which writes to this database.
+  Future<bool> _refreshPending(FolderPendingAppendRow oldest) async {
+    final signed = _changeOf(oldest);
+    final [now] = await currentValues([signed]);
+    if (_saysTheSame(signed, now)) return false;
+    final waiting = await (database.select(database.folderPendingAppends)
+          ..where((row) => row.folderId.equals(folderId))
+          ..orderBy([(row) => OrderingTerm(expression: row.id)]))
+        .get();
+    final current = await currentValues([for (final row in waiting) _changeOf(row)]);
+    await database.transaction(() async {
+      final state = await _AuthorState.load(this);
+      await _dropPending(state, keptId: null);
+      for (final (index, change) in current.indexed) {
+        await _enqueue(state, change, waiting[index].opId);
+      }
+      await state.save(this);
+    });
+    return true;
+  }
+
+  Change _changeOf(FolderPendingAppendRow pending) =>
+      changeOfOwnEnvelope(readRecords(Uint8List.fromList(pending.record)).single.envelope);
+
+  /// Compared by deletion clock, field names and field clocks. Not by value: two
+  /// reads of one list are never `==`, and the queue would be signed for ever.
+  static bool _saysTheSame(Change signed, Change now) =>
+      signed.tombstone == now.tombstone &&
+      signed.fields.length == now.fields.length &&
+      signed.fields.entries.every((field) => now.fields[field.key]?.hlc == field.value.hlc);
+
   // --- Append ----------------------------------------------------------------
 
   /// Write pending records to the segment file, in order, recording the length
   /// after each. Stops, with an alarm, when the file is not what this device
   /// left. Writes nothing until [enqueueSnapshotOnce] has queued the snapshot:
-  /// what is queued until then may hold text deleted meanwhile.
+  /// what is queued until then may hold text deleted meanwhile. A record is
+  /// brought up to date before its first byte, and finished as signed after it.
   Future<void> appendPending() async {
     try {
       await _appendPendingRecords();
@@ -274,6 +324,10 @@ class FolderWriter {
         tail = await _reconcileTail(path, segmentNumber, recorded, actual, record);
         if (tail == null) return;
       }
+
+      // A record with no byte in the file may still change. Nothing from here to
+      // the append may wait for a delivery: one may be what is running this.
+      if (!tail.complete && tail.offset == 0 && await _refreshPending(pending)) continue;
 
       if (!await mayProceed()) return;
       if (!tail.complete) {

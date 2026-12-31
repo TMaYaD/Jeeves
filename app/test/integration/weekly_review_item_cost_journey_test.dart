@@ -2,8 +2,8 @@
 ///
 /// A Capture asks for a clarification, an Outcome for a quick look. The
 /// intro adds those costs up, and a short session is filled from the top of
-/// the rank order by the same costs — so a 30-minute session holds the ten
-/// Captures and the twenty oldest Outcomes, not fifteen Captures.
+/// the rank order by the same costs — so a 40-minute session, two Sprints of
+/// the default length, holds the ten Captures and the forty oldest Outcomes.
 library;
 
 import 'dart:io';
@@ -79,7 +79,7 @@ void main() {
   });
 
   testWidgets('the intro costs a Capture more than an Outcome, and a '
-      '30-minute session holds both', (tester) async {
+      '40-minute session holds both', (tester) async {
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: MaterialApp.router(routerConfig: router),
@@ -90,9 +90,9 @@ void main() {
     expect(find.textContaining('about 1h 10m'), findsOneWidget);
     expect(find.text('Everything (1h 10m)'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('30 min'));
+    await tester.ensureVisible(find.text('40m'));
     await tester.runAsync(() async {
-      await tester.tap(find.text('30 min'));
+      await tester.tap(find.text('40m'));
       await pumpEventQueue();
     });
     await settleWithRealAsync(tester);
@@ -106,10 +106,10 @@ void main() {
     expect(selected.isFinalSession, isFalse);
     expect(selected.inboxNav.items,
         [for (var index = 0; index < _captureCount; index++) 'capture-$index']);
-    // The twenty oldest Outcomes: ten in Next, ten in Someday/Maybe.
+    // The forty oldest Outcomes: twenty in Next, twenty in Someday/Maybe.
     expect(selected.nextNav.items!.map((t) => t.id).toList(),
-        [for (var index = 0; index < 20; index += 2) 'outcome-$index']);
+        [for (var index = 0; index < 40; index += 2) 'outcome-$index']);
     expect(selected.somedayNav.items!.map((t) => t.id).toList(),
-        [for (var index = 1; index < 20; index += 2) 'outcome-$index']);
+        [for (var index = 1; index < 40; index += 2) 'outcome-$index']);
   });
 }

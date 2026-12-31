@@ -12,6 +12,7 @@ import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/ceremony_in_progress_provider.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
+import 'package:jeeves/providers/focus_settings_provider.dart';
 import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/providers/periodic_review_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
@@ -166,6 +167,9 @@ void main() {
           ));
     }
     await setLastCompleted(startedAt.subtract(const Duration(days: 10)));
+    await tester.runAsync(() => c
+        .read(focusSettingsProvider.notifier)
+        .setSprintDurationMinutes(15));
 
     Future<void> tapKey(Key key) async {
       // Step changes slide in; wait for the previous one before tapping.
@@ -193,9 +197,9 @@ void main() {
       // pumpAndSettle); the footer is off-screen until then.
       await tester.pump(const Duration(milliseconds: 600));
       expect(banner, findsNothing, reason: 'hidden while the Ceremony is open');
-      await tester.ensureVisible(find.text('15 min'));
+      await tester.ensureVisible(find.text('15m'));
       await tester.runAsync(() async {
-        await tester.tap(find.text('15 min'));
+        await tester.tap(find.text('15m'));
         await pumpEventQueue();
       });
       await _flush(tester);

@@ -179,7 +179,7 @@ void main() {
   final reviewRow = find.byKey(SystemTrustSection.weeklyReviewRowKey);
 
   void expectAllGood() {
-    expect(glyph('All good'), findsNWidgets(3));
+    expect(glyph('All good'), findsNWidgets(4));
     expect(glyph('Needs attention'), findsNothing);
   }
 
@@ -212,6 +212,10 @@ void main() {
       await skip(tester, 'passed', DateTime(2026, 12, 5, 10));
       await setClock(tester, DateTime(2026, 12, 5, 12));
       expect(await bypassed(tester), ['passed']);
+      expect(
+          glyph('Needs attention',
+              within: find.byKey(SystemTrustSection.bypassedRowKey)),
+          findsOneWidget);
     } finally {
       await tearDownApp(tester);
     }

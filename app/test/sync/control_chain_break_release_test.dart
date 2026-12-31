@@ -786,9 +786,10 @@ void main() {
       root.drop();
       final header = OpHeader.parse(splitEnvelope(envelope).header);
 
-      // The state a fault leaves behind when it hits **between** the two steps
-      // of `_refuse`: the refusal is filed, and the alarm it raises is not.
-      // Staged at the store level, like the case above.
+      // The state a store written by an earlier build can hold, where
+      // `_refuse`'s two writes were separate: the refusal is filed, and the
+      // alarm it raises is not. Staged at the store level, like the case
+      // above.
       final seq = applied.last.seq + 1;
       final store = b.syncStore;
       await store.into(store.opLog).insert(
@@ -1059,8 +1060,9 @@ void main() {
       root.drop();
       final header = OpHeader.parse(splitEnvelope(envelope).header);
 
-      // The state a fault leaves behind when it hits **between** the two steps
-      // of `_refuse`: the refusal is filed, and the alarm it raises is not.
+      // The state a store written by an earlier build can hold, where
+      // `_refuse`'s two writes were separate: the refusal is filed, and the
+      // alarm it raises is not.
       final seq = applied.last.seq + 1;
       final store = b.syncStore;
       await store.into(store.opLog).insert(

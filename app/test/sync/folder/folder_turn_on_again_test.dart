@@ -1,7 +1,7 @@
-/// Turning the same folder on again after deleting something while folder sync
-/// was off: the text of what was deleted, still waiting to be written when sync
-/// was turned off, never reaches the folder, and a paired device sees an unbroken
-/// chain.
+/// Text still waiting to be written when it is deleted or replaced never reaches
+/// the folder, and a paired device sees an unbroken chain: both when the same
+/// folder is turned on again after a deletion made while folder sync was off, and
+/// when the folder is unreachable while folder sync stays on.
 ///
 /// Two real devices — both stores, real DAOs, real host — sharing one real
 /// temporary directory. Device A runs through the real controller, over a folder
@@ -115,6 +115,9 @@ class _Scene {
   }
 
   Future<void> turnOn() => controller.turnOn(location: 'test', acknowledgedUnencrypted: true);
+
+  Future<List<FolderPendingAppendRow>> waiting() =>
+      a.device.sync.select(a.device.sync.folderPendingAppends).get();
 
   Future<void> addOutcome(String id, String title, {String? notes}) async {
     await a.device.domain.todoDao
@@ -261,5 +264,112 @@ void main() {
         {_onFileA: 'On file', _onFileB: 'Also on file', _kept: 'Water the plants'});
     expect(await canonicalReducedState(scene.b.device.sync),
         isNot(contains('Pawn the heirloom')));
+  });
+
+  group('deleted while the folder is unreachable and folder sync stays on', () {
+    Future<_Scene> unreachable() async {
+      final scene = await _Scene.open();
+      await scene.addOutcome(_onFileA, 'On file');
+      await propagate(scene.a, scene.b);
+      scene.folder.refusing = true;
+      return scene;
+    }
+
+    Future<void> expectSecretGone(_Scene scene) async {
+      final written = scene.written();
+      expect(written, isNot(contains('Pawn the heirloom')));
+      expect(written, isNot(contains('combination 4471')));
+      expect(written, contains(_secret), reason: 'the deletion itself is written');
+      scene.expectNoGapInChain();
+      await scene.expectConverged({_onFileA: 'On file', _kept: 'Water the plants'});
+      expect(await canonicalReducedState(scene.b.device.sync),
+          isNot(contains('Pawn the heirloom')));
+    }
+
+    test('its text is not written when the folder returns', () async {
+      final scene = await unreachable();
+      await scene.addOutcome(_secret, 'Pawn the heirloom', notes: 'combination 4471');
+      await scene.addOutcome(_kept, 'Water the plants');
+      await scene.deleteOutcome(_secret);
+      await scene.a.host.deliverAll();
+      scene.folder.refusing = false;
+      await scene.controller.scanNow();
+
+      await expectSecretGone(scene);
+    });
+
+    test('nor when the app restarted while the folder was away', () async {
+      final scene = await unreachable();
+      await scene.addOutcome(_secret, 'Pawn the heirloom', notes: 'combination 4471');
+      await scene.addOutcome(_kept, 'Water the plants');
+      await expectLater(scene.controller.resume(), throwsA(isA<FileSystemException>()));
+      // No plugin is attached: the deletion reaches the queue only after the
+      // records already waiting are written.
+      await scene.deleteOutcome(_secret);
+      scene.folder.refusing = false;
+      await scene.controller.resume();
+      await scene.a.host.deliverAll();
+
+      await expectSecretGone(scene);
+    });
+
+    test('nor when an ordinary delivery writes what is waiting', () async {
+      final scene = await unreachable();
+      await scene.addOutcome(_secret, 'Pawn the heirloom', notes: 'combination 4471');
+      await scene.addOutcome(_kept, 'Water the plants');
+      scene.folder.refusing = false;
+      await scene.deleteOutcome(_secret);
+      // The delivery asks the host what it holds while the plugin's lock is held:
+      // it must still complete.
+      await scene.a.host.deliverAll().timeout(const Duration(seconds: 10));
+
+      expect(await scene.waiting(), isEmpty);
+      await expectSecretGone(scene);
+    });
+
+    test('a record already begun is finished, and the other deleted text is not written',
+        () async {
+      final scene = await unreachable();
+      scene.folder.refusing = false;
+      scene.folder.tearAfterBytes = 10;
+      await scene.addOutcome(_secret, 'Pawn the heirloom', notes: 'combination 4471');
+      final torn = scene.segment.readAsBytesSync();
+      await scene.addOutcome(_secondSecret, 'Sell the violin', notes: 'ask for 900');
+      await scene.addOutcome(_kept, 'Water the plants');
+      await scene.deleteOutcome(_secret);
+      await scene.deleteOutcome(_secondSecret);
+      await scene.a.host.deliverAll();
+      scene.folder.refusing = false;
+      await scene.controller.scanNow();
+
+      expect(scene.folder.torn, hasLength(10));
+      expect(scene.segment.readAsBytesSync().sublist(0, torn.length), torn);
+      final written = scene.written();
+      expect(written, contains('Pawn the heirloom'), reason: 'its record was already begun');
+      expect(written, isNot(contains('Sell the violin')));
+      expect(written, isNot(contains('ask for 900')));
+      scene.expectNoGapInChain();
+      await scene.expectConverged({_onFileA: 'On file', _kept: 'Water the plants'});
+      expect(await canonicalReducedState(scene.b.device.sync),
+          isNot(contains('Sell the violin')));
+    });
+
+    test('text edited out is not written either', () async {
+      final scene = await unreachable();
+      await scene.addOutcome(_secret, 'Call the bank', notes: 'combination 4471');
+      scene.a.device.wall.advance();
+      await scene.a.device.domain.todoDao.updateFields(_secret, notes: 'ask at the desk');
+      await scene.a.host.deliverAll();
+      scene.folder.refusing = false;
+      await scene.controller.scanNow();
+
+      expect(scene.written(), isNot(contains('combination 4471')));
+      scene.expectNoGapInChain();
+      await scene.expectConverged({_onFileA: 'On file', _secret: 'Call the bank'});
+      final notes = await scene.b.device.domain
+          .customSelect("SELECT notes FROM todos WHERE id = '$_secret'")
+          .getSingle();
+      expect(notes.data['notes'], 'ask at the desk');
+    });
   });
 }

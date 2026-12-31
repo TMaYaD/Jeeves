@@ -48,12 +48,15 @@ fi
 STUB
 chmod +x "${WORK}/bin/gh" || exit 1
 
-# runs <id>:<sha>:<conclusion>...
+# runs <id>:<built>:<conclusion>[:<reported>]...
+# <built> is the commit in the run's title; an empty one leaves the title bare.
+# <reported> is the run's head_sha, which is <built> unless main moved on.
 runs() {
-  local entry id sha conclusion list=""
+  local entry id built conclusion reported title list=""
   for entry in "$@"; do
-    IFS=: read -r id sha conclusion <<<"${entry}"
-    list="${list}${list:+,}{\"id\":${id},\"head_sha\":\"${sha}\",\"conclusion\":\"${conclusion}\"}"
+    IFS=: read -r id built conclusion reported <<<"${entry}"
+    title="App CD${built:+ ${built}}"
+    list="${list}${list:+,}{\"id\":${id},\"head_sha\":\"${reported:-${built}}\",\"display_title\":\"${title}\",\"conclusion\":\"${conclusion}\"}"
   done
   printf '{"workflow_runs":[%s]}' "${list}" > "${WORK}/api/runs"
 }
@@ -95,6 +98,31 @@ runs 1:newer:success; mv "${WORK}/api/runs" "${WORK}/api/runs.page2"
 runs 2:other:failure; relation other ahead; distribution 2 failure
 relation newer ahead; distribution 1 success
 expect stale=true "is still found"
+
+start_case "a run that built an older commit and reports a newer one"
+runs 1:older:success:newer; relation older behind; relation newer ahead; distribution 1 success
+expect stale=false "is judged by what it built"
+
+start_case "a run that built this same commit and reports a newer one"
+runs 1:this:success:newer; relation newer ahead; distribution 1 success
+expect stale=false "is not a newer build"
+
+start_case "a run that built a newer commit and reports one newer still"
+runs 1:newer:success:newest; relation newer ahead; distribution 1 success
+expect stale=true "is found by the commit it built"
+
+start_case "a run whose title records no built commit"
+runs 1::success:newer; relation newer ahead; distribution 1 success
+expect stale=false "is ignored"
+
+start_case "the run title the script reads"
+# shellcheck disable=SC2016 # the ${{ }} is GitHub's, not the shell's
+if grep -qxF 'run-name: App CD ${{ github.event.workflow_run.head_sha || github.sha }}' \
+  "${TESTS_DIR}/../../../.github/workflows/cd-app.yml"; then
+  ok "is the one cd-app.yml gives its runs"
+else
+  bad "cd-app.yml does not put the built commit in the run title"
+fi
 
 start_case "this commit's date cannot be read"
 runs 1:newer:success; relation newer ahead; distribution 1 success; rm "${WORK}/api/commit"

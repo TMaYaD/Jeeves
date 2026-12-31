@@ -14,6 +14,7 @@
 #   make macos              run the macOS desktop build
 #   make linux              run the Linux desktop build
 #   make linux-release      the same, a release build against the live server
+#   make linux-bundle       package the Linux release build as a tarball
 #   make windows            run the Windows desktop build
 #   make emulator-android   just boot the Android emulator
 #   make emulator-ios       just boot the iOS Simulator
@@ -43,8 +44,12 @@ IOS_DEVICE ?= iPhone 15
 WEB_DEVICE ?=
 WEB_PORT   ?= 8787
 
+# Version of a packaged release build, e.g.
+#   make linux-bundle FLUTTER_BUILD_FLAGS="--build-name=1.2.3 --build-number=42"
+FLUTTER_BUILD_FLAGS ?=
+
 .PHONY: help setup backend backend-down macos-release windows-release linux-release \
-        android seeker web macos iphone ios windows linux \
+        android seeker web macos iphone ios windows linux linux-bundle \
         emulator-android emulator-ios \
         detect-chromium \
         docs-size test test-all \
@@ -189,6 +194,10 @@ linux: setup ## Run app as a Linux desktop build
 
 linux-release: setup ## Run the Linux release build, against the live server
 	cd $(APP_DIR) && flutter run -d linux --release
+
+linux-bundle: setup ## Package the Linux release build as a tarball with its launcher entry
+	cd $(APP_DIR) && flutter build linux --release $(FLUTTER_BUILD_FLAGS)
+	infra/linux/package-bundle.sh app/build/linux/*/release/bundle app/build/linux
 
 windows: setup ## Run app as a Windows desktop build, against a server on localhost
 	cd $(APP_DIR) && flutter run -d windows

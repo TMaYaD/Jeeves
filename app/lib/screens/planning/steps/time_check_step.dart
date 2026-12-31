@@ -132,8 +132,10 @@ class _TimeCheckStepState extends ConsumerState<TimeCheckStep> {
         ? null
         : switch (calendar.status) {
       CalendarTimelineStatus.notConnected =>
-        'No calendar connected. You can show it in Settings, or tell me '
-            'below how much time you have.',
+        ref.watch(calendarSourceProvider).isSupported
+            ? 'No calendar connected. You can show it in Settings, or tell me '
+                'below how much time you have.'
+            : 'No calendar connected. Tell me below how much time you have.',
       CalendarTimelineStatus.loading => 'Reading your calendar…',
       CalendarTimelineStatus.permissionRefused =>
         'Jeeves was not allowed to read your calendar. You can allow it in '

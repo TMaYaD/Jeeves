@@ -526,6 +526,37 @@ class SyncHostService implements SyncHost, OutboxDrainer {
     }
   }
 
+  @override
+  Future<List<Change>> currentValues(List<Change> changes) async {
+    // As for the upload read: a deletion still waiting to be merged counts.
+    await drain();
+    return [for (final change in changes) await _currentValuesOf(change)];
+  }
+
+  Future<Change> _currentValuesOf(Change change) async {
+    final state = await _readState(change.collection, change.entityId);
+    final tombstone = state.tombstone;
+    final fields = <String, ClockedValue>{};
+    var leftOut = false;
+    for (final MapEntry(key: name, value: asGiven) in change.fields.entries) {
+      final held = state.fields[name];
+      if (held == null) {
+        fields[name] = asGiven;
+      } else if (tombstone != null && tombstone > held.hlc) {
+        leftOut = true;
+      } else {
+        fields[name] = held;
+      }
+    }
+    return Change(
+      collection: change.collection,
+      entityId: change.entityId,
+      fields: fields,
+      tombstone: change.tombstone != null || leftOut ? tombstone ?? change.tombstone : null,
+      stampedAt: change.stampedAt,
+    );
+  }
+
   Future<List<AffectedEntity>> _entitiesInSnapshotOrder() async =>
       (await reducedEntities(_sync)).toList()
         ..sort((a, b) {

@@ -16,6 +16,8 @@ on:
       - "infra/ci/linux-sync-check.sh"
       - "infra/ci/linux-with-keyring.sh"
       - "infra/ci/linux-notifications-check.sh"
+      - "infra/ci/linux-bundle-check.sh"
+      - "infra/linux/**"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
@@ -51,6 +53,8 @@ on:
       - "infra/ci/linux-sync-check.sh"
       - "infra/ci/linux-with-keyring.sh"
       - "infra/ci/linux-notifications-check.sh"
+      - "infra/ci/linux-bundle-check.sh"
+      - "infra/linux/**"
       - "infra/ci/macos-app-check.sh"
       - "infra/ci/macos-app-lib.sh"
       - "infra/ci/macos-file-dialogs-check.sh"
@@ -254,6 +258,8 @@ jobs:
               - 'app/lib/services/linux_keyring.dart'
               - 'app/lib/services/platform_device_name_io.dart'
               - 'infra/ci/linux-notifications-check.sh'
+              - 'infra/ci/linux-bundle-check.sh'
+              - 'infra/linux/**'
               - 'app/integration_test/**'
               - 'app/pubspec.yaml'
               - 'app/pubspec.lock'
@@ -926,6 +932,15 @@ jobs:
         working-directory: app
         run: flutter build linux --debug
 
+      # The release build the tarball is made from. It comes before any other
+      # release build of this job, because all of them write the same folder.
+      - name: Package the release build
+        run: make linux-bundle
+
+      # A machine without Flutter, holding only the tarball and the check.
+      - name: Run the packaged app without Flutter
+        run: ./infra/ci/linux-bundle-check.sh app/build/linux/jeeves-linux-x64.tar.gz
+
       - name: Install a display, a window manager and a session bus
         run: sudo apt-get install -y xvfb openbox wmctrl dbus
 
@@ -937,10 +952,22 @@ jobs:
           --dart-define=JEEVES_DISPOSABLE_STORE=true
           --dart-define=JEEVES_API_URL=http://localhost:8000
 
+      # Its own tarball, unpacked somewhere else: the tarball made above from
+      # the app is the one a user downloads, and is neither made again nor
+      # uploaded here. The checks below run this copy, as unpacked.
+      - name: Package the sync journey and unpack it
+        run: |
+          journey="${RUNNER_TEMP}/jeeves-journey"
+          rm -rf "$journey"
+          mkdir -p "$journey"
+          ./infra/linux/package-bundle.sh app/build/linux/*/release/bundle "$journey"
+          tar -xzf "$journey"/jeeves-linux-*.tar.gz -C "$journey"
+          echo "JOURNEY_APP=${journey}/jeeves/jeeves" >> "$GITHUB_ENV"
+
       # Before any keyring is installed: nothing can serve the Secret Service.
       # It leaves no Jeeves data behind.
       - name: Use the app with no keyring
-        run: dbus-run-session -- xvfb-run -a ./infra/ci/linux-sync-check.sh no-keyring app/build/linux/x64/release/bundle/jeeves
+        run: dbus-run-session -- xvfb-run -a ./infra/ci/linux-sync-check.sh no-keyring "$JOURNEY_APP"
 
       # From here on the app runs as on a signed-in desktop, with a keyring
       # unlocked (infra/ci/linux-with-keyring.sh).
@@ -983,12 +1010,17 @@ jobs:
         run: ./infra/ci/sync-server.sh start
 
       - name: Sign in and sync with a second device
-        run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh sync app/build/linux/x64/release/bundle/jeeves
+        run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh sync "$JOURNEY_APP"
 
       # Only now: installed earlier, dunst would answer in the checks above,
       # which show the app with a session bus and no notification server.
       - name: Install a notification server
         run: sudo apt-get install -y dunst
+
+      # The unpacked app, with none of it started: the reminder it fires has to
+      # reach a notification server for a user to see it.
+      - name: Show a planning notification from the packaged app
+        run: dbus-run-session -- xvfb-run -a ./infra/ci/linux-sync-check.sh notify "$JOURNEY_APP"
 
       - name: Start without a session bus, then show, click and withdraw notifications
         run: ./infra/ci/linux-notifications-check.sh

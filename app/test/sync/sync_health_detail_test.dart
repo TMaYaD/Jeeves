@@ -22,7 +22,7 @@ import 'package:jeeves/sync/sync_health_detail.dart';
 const String _breakCode = 'control_chain_break';
 
 /// A refused row of the shape the fold reads.
-QuarantineRow _refusedRow({int id = 7}) =>
+QuarantineRow _refusedRow({int id = 7, DateTime? releasedAt}) =>
     QuarantineRow(
       id: id,
       workspaceId: 'workspace-1',
@@ -33,7 +33,7 @@ QuarantineRow _refusedRow({int id = 7}) =>
       detectedAt: DateTime.utc(2026, 8, 1),
       authorMemberId: 'member-1',
       authorSeq: 1,
-      releasedAt: null,
+      releasedAt: releasedAt,
       releaseStartedAt: null,
       resolution: null,
       resolutionDecidedAt: null,
@@ -77,6 +77,22 @@ void main() {
       );
       expect(conditions, hasLength(1));
       expect(conditions.single.resolutions, [AlarmResolution.rejectedPermanently]);
+    });
+
+    test('a released row reads as applied later unless it lost its place', () {
+      final released = DateTime.utc(2026, 8, 2);
+      final conditions = syncHealthConditionsFor(
+        workspaceId: 'workspace-1',
+        alarms: const [],
+        refusals: [
+          _refusedRow(releasedAt: released),
+          _refusedRow(id: 8, releasedAt: released),
+        ],
+        displacedRefusalRowIds: {8},
+      );
+      expect(conditions.map((c) => (c.rowId, c.reAdmitted)),
+          [(7, true), (8, false)]);
+      expect(conditions.expand((c) => c.resolutions), isEmpty);
     });
   });
 }

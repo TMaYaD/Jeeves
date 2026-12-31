@@ -6,7 +6,7 @@ This document outlines the core aesthetic and functional principles of our desig
 
 ## Reference design prototypes
 
-Five design references are canonical for the execution-layer experience. Epic-level design work extends them; new surfaces must match their design language (and this document's tokens):
+Six design references are canonical. Epic-level design work extends them; new surfaces must match their design language and this document's tokens:
 
 | Project | Covers |
 |---|---|
@@ -15,8 +15,9 @@ Five design references are canonical for the execution-layer experience. Epic-le
 | [Jeeves — System Trust guardrails](https://claude.ai/artifact/4cwXKxksQeWFdNesbQvAFQ) | The guardrail surfaces of TMaYaD/Jeeves#45: the Banner's Bertie buttons and swipe dismiss, the Now screen's empty-state nudge, Inbox too full, System Trust in Settings, the Weekly Review's Bypassed step — light and dark. |
 | [Day timeline and sprints](proposals/day-timeline-and-sprints-design.html) | The epic-level pass for TMaYaD/Jeeves#43, phone first and then wide: the day timeline with suggested-time tiles beside hatched calendar events, Autoflow chunking and batching, the Timeboxed switch on the estimate and its red overflow dots, Focus Mode's "Sprint N" with hint dots, short and long breaks, and the capacity bar — light and dark. Open the file in a browser. |
 | [Jeeves — Habits](https://claude.ai/artifact/PNwLJBVCVMv6QTG7MRSLRR) | Every habit surface of TMaYaD/Jeeves#400: list, detail, field editors, Check-in, Planning, Shutdown, Focus, reminders. |
+| [Places and time](https://github.com/TMaYaD/Jeeves/blob/design/places-and-time/v1/README.md) | TMaYaD/Jeeves#46: Places, Time, filters, Outcome lines, Next, rituals, devices. |
 
-The first two are accessible via the claude_design MCP (`https://api.anthropic.com/v1/design/mcp`, auth via `/design-login`); the third and fifth are claude.ai Design canvases, shared from their page; the fourth is in this repository.
+The first two are accessible via the claude_design MCP (`https://api.anthropic.com/v1/design/mcp`, auth via `/design-login`); the third and fifth are claude.ai canvases; the sixth is on the `design` branch.
 
 ### Epic-level design precedes stories
 
@@ -497,7 +498,7 @@ The System Trust surfaces (reference: [Jeeves — System Trust guardrails](https
 
 **Now screen.** It carries no Banner. The surface head renders in the Today's Tasks empty state — glyph, the Jeeves pair, one full-width Bertie button in the ritual's accent (ink, `ACCENT_WEEKLY`, `ACCENT_DAILY`) — and nothing while a session with tasks is active, unless no row can resume a live Focus. While a nudge other than Daily Planning holds the empty state, the title bar's sun action (Re-plan's slot) opens Daily Planning.
 
-**System Trust in Settings.** The first section, SYSTEM TRUST, with the combined state as a glyph at the far right of the header row: a filled green tick (`#16A34A`) when all is good, an empty ink ring when something needs attention. Shape carries it, not colour (the § Sync health rule), and amber stays spent. Below, one tappable row per signal states the fact — Captures in the Inbox; last Weekly Review N days ago, or not done yet, counted from the first Capture or Outcome; Outcomes bypassed 3 or more times — each with its own tick or ring, each opening the place to fix it. The bypass threshold setting sits in the same section. No number anywhere.
+**System Trust in Settings.** The first section, SYSTEM TRUST, with the combined state as a glyph at the far right of the header row: a filled green tick (`#16A34A`) when all is good, an empty ink ring when something needs attention. Shape carries it, not colour (the § Sync health rule), and amber stays spent. Below, one tappable row per signal states the fact — Captures in the Inbox; last Weekly Review N days ago, or not done yet, counted from the first Capture or Outcome; Bypassed Outcomes — each with its own tick or ring, each opening the place to fix it. The bypass threshold setting sits in the same section. No number anywhere.
 
 **Bypassed step.** When at least one Bypassed Outcome is in the session, the Weekly Review gains **Decide Bypassed Outcomes** right after Process Inbox, in the `ReviewItemCard` idiom: the headline says why (bypassed N times in Daily Planning), the card shows title, current Action and notes, and the routing bar offers Someday/Maybe or Trash, with a line that Trash keeps the Outcome restorable. No Skip: the footer is `BackOnlyFooter` until every Outcome is decided. Short sessions rank Bypassed Outcomes with everything else (sort → cut off → group), and the completion line says how many wait for a longer session. Daily Planning shows Bypassed Outcomes unmarked.
 

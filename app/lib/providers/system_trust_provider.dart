@@ -11,6 +11,7 @@ import '../models/habit_commitment.dart' show habitDayKey;
 import '../models/habit_vacation_days.dart' show habitVacationDayKeys;
 import '../models/vacation.dart' show nextAnchorOutsideSilences;
 import '../sync/collection_codecs.dart' show decodeInstant;
+import 'bypassed_outcomes_provider.dart' show bypassedOutcomeCountProvider;
 import 'clock_provider.dart';
 import 'database_provider.dart';
 import 'inbox_provider.dart' show inboxItemsProvider;
@@ -104,7 +105,7 @@ final inboxTooFullProvider = Provider<bool>(
   (ref) => ref.watch(unprocessedCaptureCountProvider) > kInboxTooFullCaptureLimit,
 );
 
-enum TrustSignalKind { inbox, weeklyReview }
+enum TrustSignalKind { inbox, weeklyReview, bypassed }
 
 /// One System Trust signal: its fact and whether it needs attention.
 class TrustSignal {
@@ -150,6 +151,11 @@ final systemTrustProvider = Provider<SystemTrust>((ref) {
       needsAttention: ref.watch(weeklyReviewDaysLateProvider) != null,
       daysLate: ref.watch(weeklyReviewDaysLateProvider),
       lastReviewedAt: ref.watch(weeklyReviewLastReviewedAtProvider),
+    ),
+    TrustSignal(
+      kind: TrustSignalKind.bypassed,
+      // `.value` keeps the last answer while the query restarts.
+      needsAttention: (ref.watch(bypassedOutcomeCountProvider).value ?? 0) > 0,
     ),
   ]);
 });

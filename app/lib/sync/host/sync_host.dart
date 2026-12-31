@@ -66,6 +66,23 @@ abstract interface class SyncHost {
   /// hidden values are what a plugin needs to preserve what the entity held.
   Future<Change> mergedEntity(String collection, String entityId);
 
+  /// [changes] as this device holds them now, in the same order. For a plugin
+  /// that holds changes it was handed earlier and has not yet written out.
+  ///
+  /// Three rules:
+  /// - Each field the change names takes the held value and clock. A field the
+  ///   host does not hold stays as it is. No field is added.
+  /// - A field is left out when the entity's stored deletion is strictly newer
+  ///   than the held field clock. A field at the deletion's own clock stays: it
+  ///   is the deletion's identity, which holds ids and no text.
+  /// - The result carries the stored deletion if the change had one or if a
+  ///   field was left out, so the creation of a deleted entity becomes its
+  ///   deletion rather than an empty change.
+  ///
+  /// Local writes still waiting to be merged are merged first, and the read
+  /// fails if they cannot be.
+  Future<List<Change>> currentValues(List<Change> changes);
+
   /// A fresh clock, for a plugin whose medium carries none.
   Hlc mintClock();
 }
