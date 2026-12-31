@@ -183,9 +183,9 @@ class _ProjectPickerState extends ConsumerState<ProjectPicker> {
     );
   }
 
-  List<Widget> _rows(List<ProjectWithOpenCount> listed, Project? current) {
+  List<Widget> _rows(List<ProjectWithCounts> listed, Project? current) {
     final query = _field.text.trim();
-    Widget row(ProjectWithOpenCount entry, {String group = 'all'}) =>
+    Widget row(ProjectWithCounts entry, {String group = 'all'}) =>
         _ProjectRow(
           key: Key('project_row_${group}_${entry.project.id}'),
           entry: entry,
@@ -297,7 +297,7 @@ class _ProjectRow extends StatelessWidget {
     required this.onTap,
   });
 
-  final ProjectWithOpenCount entry;
+  final ProjectWithCounts entry;
   final String query;
   final bool ticked;
   final VoidCallback onTap;

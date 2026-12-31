@@ -22,8 +22,13 @@ import 'todo_dao.dart';
 
 part 'project_dao.g.dart';
 
-/// A Project with the number of its open Outcomes: not done and not trashed.
-typedef ProjectWithOpenCount = ({Project project, int openCount});
+/// A Project with the numbers of its Outcomes: open (not done, not trashed)
+/// and done (done, not trashed). A trashed Outcome counts in neither.
+typedef ProjectWithCounts = ({
+  Project project,
+  int openCount,
+  int doneCount,
+});
 
 /// An open Outcome of a Project that waits for one or more Persons.
 typedef WaitingOutcome = ({Todo outcome, List<String> personNames});
@@ -43,19 +48,31 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
   static const String _placeNext = 'next';
 
   /// Every Project, by name without regard to case, then id.
-  Stream<List<ProjectWithOpenCount>> watchProjects() {
+  ///
+  /// One grouped pass over the Outcomes gives both counts for every Project,
+  /// so the list costs one pass and not one per Project.
+  Stream<List<ProjectWithCounts>> watchProjects() {
     return customSelect(
       'SELECT projects.*, '
-      '(SELECT COUNT(*) FROM todos WHERE todos.project_id = projects.id '
-      "AND todos.done_at IS NULL AND todos.intent != 'trash') AS open_count "
-      'FROM projects',
+      'COALESCE(counts.open_count, 0) AS open_count, '
+      'COALESCE(counts.done_count, 0) AS done_count '
+      'FROM projects '
+      'LEFT JOIN ('
+      'SELECT project_id, '
+      'SUM(CASE WHEN done_at IS NULL THEN 1 ELSE 0 END) AS open_count, '
+      'SUM(CASE WHEN done_at IS NOT NULL THEN 1 ELSE 0 END) AS done_count '
+      'FROM todos '
+      "WHERE project_id IS NOT NULL AND intent != 'trash' "
+      'GROUP BY project_id'
+      ') AS counts ON counts.project_id = projects.id',
       readsFrom: {projects, todos},
     ).watch().map((rows) {
-      final list = <ProjectWithOpenCount>[
+      final list = <ProjectWithCounts>[
         for (final row in rows)
           (
             project: projects.map(row.data),
             openCount: row.read<int>('open_count'),
+            doneCount: row.read<int>('done_count'),
           ),
       ];
       return list

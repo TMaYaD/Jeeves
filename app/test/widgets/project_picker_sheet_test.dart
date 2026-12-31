@@ -10,9 +10,10 @@ import 'package:jeeves/database/gtd_database.dart' show Project;
 import 'package:jeeves/providers/projects_provider.dart';
 import 'package:jeeves/widgets/project_picker_sheet.dart';
 
-ProjectWithOpenCount _project(
+ProjectWithCounts _project(
   String name, {
   int openCount = 0,
+  int doneCount = 0,
   String? lastUsedAt,
 }) =>
     (
@@ -25,10 +26,11 @@ ProjectWithOpenCount _project(
         createdAt: DateTime.utc(2026, 12, 1),
       ),
       openCount: openCount,
+      doneCount: doneCount,
     );
 
 /// [count] Projects, named in list order.
-List<ProjectWithOpenCount> _projects(int count) => [
+List<ProjectWithCounts> _projects(int count) => [
       for (var i = 0; i < count; i++)
         _project('Project ${i.toString().padLeft(2, '0')}', openCount: 2),
     ];
@@ -40,7 +42,7 @@ void main() {
 
   Future<void> open(
     WidgetTester tester,
-    List<ProjectWithOpenCount> projects, {
+    List<ProjectWithCounts> projects, {
     String? currentProjectId,
     double textScale = 1,
     Size size = const Size(400, 800),

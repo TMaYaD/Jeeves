@@ -11,12 +11,12 @@ import 'auth_provider.dart';
 import 'database_provider.dart';
 
 export '../database/daos/project_dao.dart'
-    show ProjectOutcomes, ProjectWithOpenCount, WaitingOutcome;
+    show ProjectOutcomes, ProjectWithCounts, WaitingOutcome;
 export '../models/project_placement.dart';
 
-/// Every Project with its open count, by name.
+/// Every Project with its open and done counts, by name.
 final projectsProvider =
-    StreamProvider.autoDispose<List<ProjectWithOpenCount>>((ref) {
+    StreamProvider.autoDispose<List<ProjectWithCounts>>((ref) {
   return ref.watch(databaseProvider).projectDao.watchProjects();
 });
 
