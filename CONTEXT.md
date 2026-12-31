@@ -54,7 +54,7 @@ A name the user gives a group of Outcomes. An Outcome is in at most one Folder, 
 _Avoid_: Initiative, Umbrella; Project (Outcomes that reach one goal)
 
 **Next action**:
-One optional line of text on an Outcome: where to start. It has no estimate, Place or time of its own, and an Outcome without one is complete as it is. When one ends, it goes to the time log with how: finished (Done), Abandoned, or Stopped at the limit; and the Outcome shows these as its read-only History. Another doable step is another Outcome in the same Project.
+One optional line of text on an Outcome: where to start. It has no estimate, Place or time of its own, and an Outcome without one is complete as it is. When one ends, the Outcome's read-only History keeps it with how it ended: finished (Done), Abandoned, or Stopped at the limit, and the time logged on it, if any. Another doable step is another Outcome in the same Project.
 _Avoid_: Action (by itself), Subtask, Cursor; Next step (a new Outcome that starts after this one)
 
 **Intent**:
@@ -192,7 +192,7 @@ _Avoid_: health score, score, System Health
 
 - **The app has no Project yet.** It arrives with #1761, its place in Someday/Maybe with #1776 and its Sublist with #1777, and its Done and Trash with #1341.
 - **The app has no "Starts after" yet** (#1334), so no Outcome is kept off Next by an earlier one (#1335).
-- **The app still stores Actions.** An Outcome has rows in `actions`: one `current`, which is its next action, any number `planned`, and those `done` or `superseded`. Energy, time estimate, Place, time, and Timeboxed hang on the row, not on the Outcome, and a TimeLog points at both, until #1784; planned ones become Outcomes in a Project with #1337; the table goes with #1785.
+- **The app still stores Actions.** An Outcome has rows in `actions`: at most one `current`, which is its next action, any number `planned`, and those `done` or `superseded`. Energy, time estimate, Place, time, and Timeboxed hang on the row, not on the Outcome, and a TimeLog points at both, until #1784; planned ones become Outcomes in a Project with #1337; the table goes with #1785.
 - **Daily Planning still asks about an Outcome only because it has no next action.** The code and [CEREMONIES.md](docs/CEREMONIES.md) call it Actionless, or Planless when nothing is planned either. Both words go with #1784.
 - **Draft attributes have no home on a Capture.** A Capture carries title, notes and, for a push, where it came from. Priority, due date, energy and time estimate live as in-memory draft and land at clarification, surviving Skip and Back but not process death. Tag *hints* are the exception: they alone persist on the Capture and seed the new Outcome's tags.
 - **The codebase says "Todo" and "Task" for what the model calls an Outcome.** The rename is unstarted, and `docs/proposals/blockers-and-contexts.md` still uses the old names throughout.
@@ -299,6 +299,7 @@ _Avoid_: Resolution, Decision, Handling, Action (overloaded)
 - **There is no "pause" in the engagement model.** An earlier implementation surfaced a pause control which was actually an unlabelled "start break" — corrected in #246 / PR #252. Residual `pause` / `isPaused` / `resume` references may persist in code, copy, or docs; treat any as a candidate for removal. The two real intents the misnomer collapsed: *abandon sprint* (Stop) and *take a break* (Start break — a phase transition, not a clock suspension).
 - **"Resolution" is spoken for, and the Review step still says it.** Disposition's `_Avoid_` list rejects Resolution, but the Evening Shutdown step-1 code uses it *to mean Disposition* — `_TaskResolutionCard`, `_ResolutionButton`, the step title "Resolve Unfinished". So "group the summary by resolution" would read in this codebase as "group by Disposition", which is exactly backwards; the summary groups by **Settled**. Renaming those identifiers and that copy to Disposition vocabulary is outstanding.
 - **"Settled" is a homonym across contexts.** In Engagement it is the per-session verdict predicate above. In **Sync Integrity** it describes a quarantined op whose gap claimant arrived, and a conflict that has been decided. Different bounded contexts and no shared code path, so both usages stand — but a reader meeting one after the other should know they are unrelated.
+- **The app can settle an Outcome that had no next action.** Engaging with one writes its title as the current Action, so finishing that Action and re-clarifying settles the Outcome, which the entry above says a Done on an Outcome with no next action does not. The Action rows, and this fallback with them, go with #1784 and #1785.
 
 ### Ceremony Framework
 
