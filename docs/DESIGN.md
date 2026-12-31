@@ -6,7 +6,7 @@ This document outlines the core aesthetic and functional principles of our desig
 
 ## Reference design prototypes
 
-Six design references are canonical. Epic-level design work extends them; new surfaces must match their design language and this document's tokens:
+Seven design references are canonical. Epic-level design work extends them; new surfaces must match their design language and this document's tokens:
 
 | Project | Covers |
 |---|---|
@@ -16,8 +16,9 @@ Six design references are canonical. Epic-level design work extends them; new su
 | [Day timeline and sprints](proposals/day-timeline-and-sprints-design.html) | The epic-level pass for TMaYaD/Jeeves#43, phone first and then wide: the day timeline with suggested-time tiles beside hatched calendar events, Autoflow chunking and batching, the Timeboxed switch on the estimate and its red overflow dots, Focus Mode's "Sprint N" with hint dots, short and long breaks, and the capacity bar — light and dark. Open the file in a browser. |
 | [Jeeves — Habits](https://claude.ai/artifact/PNwLJBVCVMv6QTG7MRSLRR) | Every habit surface of TMaYaD/Jeeves#400: list, detail, field editors, Check-in, Planning, Shutdown, Focus, reminders. |
 | [Places and time](https://github.com/TMaYaD/Jeeves/blob/ec325aeeb4553a24cbd4531da6d448de8427e738/places-and-time/README.md) | TMaYaD/Jeeves#46: Places, Time, filters, Outcome lines, Next, rituals, devices. |
+| [Projects](https://github.com/TMaYaD/Jeeves/blob/design/projects/v1/README.md) | TMaYaD/Jeeves#1340: the Projects tab and page, what starts after what, choosing a Project, the Outcome's screen, Someday/Maybe, Done and Trash, lists, Search, the day, Focus Mode, wide screens. |
 
-The first two are accessible via the claude_design MCP (`https://api.anthropic.com/v1/design/mcp`, auth via `/design-login`); the third and fifth are claude.ai canvases; the sixth is on the `design` branch.
+The first two are accessible via the claude_design MCP (`https://api.anthropic.com/v1/design/mcp`, auth via `/design-login`); the third and fifth are claude.ai canvases; the last two are on the `design` branch.
 
 ### Epic-level design precedes stories
 
