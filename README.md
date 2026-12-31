@@ -9,13 +9,11 @@ git worktree add ../jeeves-design design
 
 Each design lives in `<name>/`. Git keeps the earlier versions: a change edits the folder through a pull request to this branch.
 
-The three designs below were published before this rule and stay in their `v1/` folders, edited in place, because open issues link there. Each moves to `<name>/` once no open issue links to its `v1/` path.
-
 | Design | Approved | Tracking |
 |--------|----------|----------|
-| [Guided clarify](guided-clarify/v1/README.md) | 2026-12-15 | [#1186](https://github.com/TMaYaD/Jeeves/issues/1186) |
-| [Places and time](places-and-time/v1/README.md) | 2026-12-30 | [#46](https://github.com/TMaYaD/Jeeves/issues/46) |
-| [Projects](projects/v1/README.md) | 2026-12-30 | [#1340](https://github.com/TMaYaD/Jeeves/issues/1340) |
+| [Guided clarify](guided-clarify/README.md) | 2026-12-15 | [#1186](https://github.com/TMaYaD/Jeeves/issues/1186) |
+| [Places and time](places-and-time/README.md) | 2026-12-30 | [#46](https://github.com/TMaYaD/Jeeves/issues/46) |
+| [Projects](projects/README.md) | 2026-12-30 | [#1340](https://github.com/TMaYaD/Jeeves/issues/1340) |
 
 `tools/render.js <source-dir> <out-dir>` turns a canvas source folder into one static HTML page per screen.
 

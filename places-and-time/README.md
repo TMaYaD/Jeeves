@@ -1,11 +1,11 @@
-# Places and time, v1
+# Places and time
 
 How Places and times look and behave across Jeeves: the Places and Time pages, making a Place, the two filters, an Outcome's own lines, Next and the rituals. Design issue: [#46](https://github.com/TMaYaD/Jeeves/issues/46).
 
-- **This file** is the specification. Section IDs (P, E, A, F, O, W, S, T, N, R, H, D) are what issues cite.
+- **This file** is the specification. Section IDs (G, K, P, E, A, F, O, W, S, T, N, R, H, D) are what issues cite.
 - **`screens/`** has a picture of every screen; `screens/html/` has the same screens as static HTML.
 - **`source/`** is the design canvas source. Names, dates and distances in it are sample data. "Now" in the samples is Tue 12 Jan, 10:00, in Berlin.
-- A [live canvas](https://claude.ai/code/artifact/ef433403-3f6c-4b35-90d0-da224e348a8e) exists for people. This folder is the frozen copy to build from.
+- A [live canvas](https://claude.ai/code/artifact/ef433403-3f6c-4b35-90d0-da224e348a8e) exists for people. This folder is the copy to build from.
 
 Where this file and the canvas source differ, this file wins. The navigation drawer and the Settings list in the pictures are only a setting for the screens: "Projects" there is today's **Folders**, and the counts beside the pages are not part of this design.
 
@@ -36,11 +36,13 @@ Where this file and the canvas source differ, this file wins. The navigation dra
 | R3 | See when a Place opens next before rolling an Outcome over | [#1726](https://github.com/TMaYaD/Jeeves/issues/1726) |
 | R1, R2 | Read why an Outcome does not fit its time on the day's timeline | [#1727](https://github.com/TMaYaD/Jeeves/issues/1727) |
 | R4 | See a Place's opening times for the week in the Weekly Review | [#1728](https://github.com/TMaYaD/Jeeves/issues/1728) |
-| Marks, R1, H | Tell where and when from the rest at a glance on every list | [#1729](https://github.com/TMaYaD/Jeeves/issues/1729) |
+| K, R1, H | Tell where and when from the rest at a glance on every list | [#1729](https://github.com/TMaYaD/Jeeves/issues/1729) |
 | F3, F4, F8 | Filter for Outcomes without a Place or without a time | [#1730](https://github.com/TMaYaD/Jeeves/issues/1730) |
 | F1, F4–F7, D4 | Filter for Outcomes near a point | [#1731](https://github.com/TMaYaD/Jeeves/issues/1731) |
+| F1 (its map), D4 | Choose the point of the Place filter on a map | [#1755](https://github.com/TMaYaD/Jeeves/issues/1755) |
 | F2, F4, F5, F7 | Filter for Outcomes I could do at a given time | [#1732](https://github.com/TMaYaD/Jeeves/issues/1732) |
 | P1, P6 | The map on the Places page | [#1091](https://github.com/TMaYaD/Jeeves/issues/1091) |
+| P4, P5 | Route through every stop of my errands on every native platform | [#1457](https://github.com/TMaYaD/Jeeves/issues/1457) |
 | D1, D2 | Location and address search on iPhone and Mac | [#1455](https://github.com/TMaYaD/Jeeves/issues/1455) |
 | D3 | Location and address search on Linux and Windows | [#1498](https://github.com/TMaYaD/Jeeves/issues/1498) |
 | D1 | Arrivals on iPhone | [#1456](https://github.com/TMaYaD/Jeeves/issues/1456) |
@@ -48,28 +50,29 @@ Where this file and the canvas source differ, this file wins. The navigation dra
 
 Design issues this answers: [#1219](https://github.com/TMaYaD/Jeeves/issues/1219) (Place filter), [#1218](https://github.com/TMaYaD/Jeeves/issues/1218) (time filter). Already built as designed, so in no issue: O8 and the arrival steps in A3.
 
-## Rules that apply everywhere
+## G Rules that apply everywhere
 
-- Only Next hides. No "Show all", no "N hidden", no "I am at…" picker. Without a location, nothing is hidden by Place.
-- The location is read only while Jeeves is open, except for arrivals. It is never stored.
-- A Habit is never hidden and never filtered.
-- Jeeves notes and never blocks. He plans no routes.
-- Every screen with a map works without it, and everything on the map can be reached from the list.
-- **Marks** (Place, time, "Elsewhere") are an outlined glyph and slate words with no fill. Tinted chips are for what the user sets about the work: Priority, energy, estimate.
-- A short mark on a list ("opens 11:00") is always in the user's own time.
-- Lines marked as Jeeves's are drawn from a pool, once per visit. The pools here extend or replace the built ones.
-- At 320 dp with text at 130%, words wrap and are never cut, and a sheet scrolls while its main button stays.
-- On screen: Place, pin, time window, Outcome. Never: location or venue for a Place, geofence, task, item, tag.
+- **G1** Only Next hides. No "Show all", no "N hidden", no "I am at…" picker. Without a location, nothing is hidden by Place.
+- **G2** The location is read only while Jeeves is open, except for arrivals. It is never stored.
+- **G3** A Habit is never hidden and never filtered.
+- **G4** Jeeves notes and never blocks. He plans no routes.
+- **G5** Every screen with a map works without it, and everything on the map can be reached from the list.
+- **G6** Lines marked as Jeeves's are drawn from a pool, once per visit. The pools here extend or replace the built ones.
+- **G7** At 320 dp with text at 130%, words wrap and are never cut, and a sheet scrolls while its main button stays.
+- **G8** On screen: Place, pin, time window, Outcome. Never: location or venue for a Place, geofence, task, item, tag.
 
 <img src="screens/Small-Places.png" width="200" alt="320 dp, text at 130%: marks wrap, never cut"> <img src="screens/Small-Outcome.png" width="200" alt="320 dp, text at 130%: the lines wrap under their glyph"> <img src="screens/Small-Time.png" width="200" alt="320 dp, text at 130%: the sheet scrolls, Save stays">
 
 More screens: [320 dp, text at 130%: hours stack under the day](screens/Small-Window.png) · [320 dp, text at 130%: setting the point](screens/Small-Point.png).
 
-### Every mark and pin
+## K Marks and pins
+
+- **K1** Marks (Place, time, "Elsewhere") are an outlined glyph and slate words with no fill. Tinted chips are for what the user sets about the work: Priority, energy, estimate.
+- **K2** A short mark on a list ("opens 11:00") is always in the user's own time.
+- **K3** "Just back" stays until the user next opens Next.
+- **K4** A solid ring is a Place's area; a dashed ring is a filter's range.
 
 <img src="screens/Key.png" width="560" alt="Every mark and pin, and where each is used">
-
-"Just back" stays until the user next opens Next. A solid ring is a Place's area; a dashed ring is a filter's range.
 
 ## P Places page
 
@@ -238,17 +241,59 @@ The system dialogs' words are from memory. Check them on a device before the cop
 
 More screens: [Then the iPhone asks its second question](screens/iPhone-Always.png) · [Refused: the iPhone asks only once, so the way is Settings](screens/iPhone-Refused.png) · [Mac: arrivals, with the Mac’s own words](screens/Mac-Ask.png) · [A computer that cannot tell arrivals: no switch, nothing greyed out](screens/Computer-NoArrival.png) · [No address search: the map and the typed point remain](screens/Computer-NoSearch.png) · [Location not allowed on this computer: every Outcome shows, with its Place](screens/Computer-Next.png) · [Refused: where to change it, on each system](screens/Computer-Settings.png) · [Web: no locate icon, no arrivals](screens/Web-Editor.png) · [Web: a new Place starts from the whole world](screens/Web-New.png) · [Web: nothing is Elsewhere, and there is no “You” on the map](screens/Web-Places.png) · [Web: the Place filter’s list without “Where I am”](screens/Web-Filter.png).
 
-## Left to the builder
+## Decisions
 
-- The map service. The product owner approves it and its price first ([#1091](https://github.com/TMaYaD/Jeeves/issues/1091)).
-- How a point becomes a time zone. It must work offline.
+The first version was built from the decisions of 2026-11-24, recorded in [two](https://github.com/TMaYaD/Jeeves/issues/46#issuecomment-7121520933) [comments](https://github.com/TMaYaD/Jeeves/issues/46#issuecomment-7122119595) on [#46](https://github.com/TMaYaD/Jeeves/issues/46). They stand where nothing here differs.
+
+**2026-12-29**, before the design:
+
+- The design covers Android, iPhone, Mac, Windows, Linux and web, in the light theme only.
+- On a Mac, Windows or Linux computer that is allowed to know the location, Next hides by Place as on the phone. On the web nothing is hidden by Place (D3, D4).
+- There is a map on the Places page, in the Place editor and on "Drop a pin", and each of them works without it (P1, E2, E9, G5).
+- The Place filter is a point and a range, not a choice of Places. A Place matches when any part of its area is in the range (F1).
+- The time filter matches everything whose time overlaps the chosen one (F2).
+- With both filters on, an Outcome must match both. On Next, matches that are hidden just now show too, with the reason (F4).
+- When a follow-up date replaces a time window, Jeeves says so before the change (O8).
+
+**2026-12-30**, with the design:
+
+- Jeeves asks for the location when the first map picker opens, not after the first saved Place (E3).
+- A Place's time zone comes from its point. The user does not pick it (E7).
+- An Outcome's one-time time can have a time zone of its own (O6), and hours on another clock show the user's own time beneath (O4).
+- Both filters have a "without one" tick (F3).
+- Place, time and due date on an Outcome are plain lines, not chips (O1).
+- An Outcome due before its time opens says so (O3).
+
+**2026-12-30**, questions the design had left open:
+
+- The map service is OpenFreeMap, at no cost. It does not promise to stay available, and every screen works without the map (G5). The plan of the first map story confirms that it works on all six platforms.
+- An existing Place whose time zone was picked by hand takes the zone of its point, as every other Place does. Its hours keep their numbers, so it can open at a different real time than before (E7).
+- With more than 20 Places switched on, an iPhone watches those where something is due, nearest first. Known limit, accepted: it can miss a Place if something becomes due there while Jeeves is closed (D1).
+- A filter on a fixed day clears itself once that day has passed (F2).
+- The time chosen in a filter is in the user's own time zone (F2).
+- A window from Friday 20:00 to 02:00 matches a filter for Saturday 01:00 (F2).
+- Only the current Action's Place and time count for a filter, not those of planned Actions (F1, F2).
+- A filter on a named Place moves with that Place, and clears if the Place is deleted (F1).
+- On Waiting For, the "Follow up from" date counts as a from-date (F2).
+- In Up Next, an Outcome must match both the planned day and the filter (F1, F2).
+- A filter does not change arrival notifications (F, A).
+
+## What this changes in the issues
+
+Points where the design differs from what was built or decided before it. The stories in "Who builds what" already follow the design.
+
+| Built or decided before | The design says |
+|---|---|
+| The location is first asked for after the first saved Place | When the first map picker opens (E3) |
+| The user picks a Place's time zone | It comes from the point (E7) |
+| Outcomes with no Place, or no time, never show while that filter is on | A tick adds them (F3) |
+| Place, time and due date are chips on an Outcome | Plain lines (O1) |
+| [#1091](https://github.com/TMaYaD/Jeeves/issues/1091): a Place with no Outcomes has no pin | One that has only Habits has a pin, with their glyph (P1) |
 
 ## Not decided
 
-- Existing Places whose time zone was picked by hand: recalculate from the point (suggested), or keep.
-- Which 20 Places an iPhone watches when more are switched on ("the 20 likeliest").
-- Whether a filter on a fixed day clears itself once that day has passed.
+- How a point becomes a time zone (E7). It must work offline. Suggested: a lookup that ships with the app.
 
 ## Out of scope
 
-Setting a Place or a time while clarifying (see [guided clarify](../../guided-clarify/v1/README.md)); "When I'm at" in the Weekly Review; Projects replacing Actions; turning @Labels into Places; route planning; booking Outcomes onto weekdays; a dark theme.
+Setting a Place or a time while clarifying (see [guided clarify](../guided-clarify/README.md)); "When I'm at" in the Weekly Review; Projects replacing Actions; turning @Labels into Places; route planning; booking Outcomes onto weekdays; a dark theme.
