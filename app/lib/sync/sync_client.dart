@@ -3836,19 +3836,8 @@ class SyncClient {
       for (final row in rows) {
         final stored = await _storedAtAuthorSeq(authorMemberId, row.authorSeq!);
         if (stored == null) {
-          final attested = (await _attestedPositions(
-            authorMemberId,
-            head: await _chainHead(authorMemberId),
-          )).attested[row.authorSeq];
-          if (attested != null &&
-              !sameBytes(attested, envelopeHash(row.envelope))) {
-            await _raiseAlarm(
-              IntegrityAlarmKind.pruneAttestationDivergence,
-              authorMemberId: authorMemberId,
-              detail: 'the held change at author_seq ${row.authorSeq} is not '
-                  'the one a verified prune attested there',
-              quarantineOpRowId: row.id,
-            );
+          if (await _attestedOtherwise(row)) {
+            await _accuseAttestedOtherwise(row);
           }
           continue;
         }
@@ -3863,6 +3852,26 @@ class SyncClient {
       }
     });
   }
+
+  /// Whether a verified prune attested other bytes than the held [row] at its
+  /// position.
+  Future<bool> _attestedOtherwise(QuarantineRow row) async {
+    final author = row.authorMemberId!;
+    final attested = (await _attestedPositions(
+      author,
+      head: await _chainHead(author),
+    )).attested[row.authorSeq];
+    return attested != null &&
+        !sameBytes(attested, envelopeHash(row.envelope));
+  }
+
+  Future<void> _accuseAttestedOtherwise(QuarantineRow row) => _raiseAlarm(
+        IntegrityAlarmKind.pruneAttestationDivergence,
+        authorMemberId: row.authorMemberId,
+        detail: 'the held change at author_seq ${row.authorSeq} is not '
+            'the one a verified prune attested there',
+        quarantineOpRowId: row.id,
+      );
 
   /// Whether any row is mid-interrupted-replay — the restart-safe half of the
   /// chain-successor re-arm, counterpart to [_hasOpsAwaitingEpoch].
@@ -6298,10 +6307,13 @@ class SyncClient {
   /// moved says the answer is about a question that has changed, and the
   /// answer is refused rather than deciding a gap the User never saw.
   ///
-  /// **A held change just past the head that does not follow the log is not
-  /// part of this answer.** The bridge stops before recording anything, and the
-  /// held change is neither merged nor answered: `author_chain_fork` is raised
-  /// and both alarms stand until the User rejects it.
+  /// **A held change that conflicts with the log is not part of this answer.**
+  /// That is one just past the head that does not follow it, or one at a
+  /// position the log holds other bytes for. The bridge stops before recording
+  /// anything, and the held change is neither merged nor answered:
+  /// `author_chain_fork` is raised and both alarms stand until the User rejects
+  /// it. Where the log holds nothing and a prune attested other bytes there is
+  /// nothing to reject, so the change is finished with, unmerged.
   ///
   /// **The decision waits for a release scan that is already running.** The
   /// scan refuses to run twice for one author and returns nothing when it
@@ -6567,26 +6579,46 @@ class SyncClient {
       _runQuarantineExclusive(() async {
         final head = await effectiveChainHeadSeq(authorMemberId);
         final held = await _unreleasedGapRows(authorMemberId);
-        // **A held change just past the head is judged before any range is.**
-        // The position is not missing. If the change does not follow the log it
-        // is for the User to answer on the fork alarm; if it does, the next
-        // release scan admits it. This runs before the search for a successor,
-        // because with none the answer would go on to merge the held change. An
-        // answered row is not asked about again.
+        // **A held change at or just past the head is judged before any range
+        // is.** Its position is not missing. If the change conflicts with the
+        // log it is for the User to answer on the fork alarm. Just past the
+        // head, one that follows the log is admitted by the next release scan.
+        // This runs before the search for a successor, because with none the
+        // answer would go on to merge the held change. An answered row is not
+        // asked about again.
         var waitingForRelease = false;
         for (final row in held) {
-          if (row.authorSeq != head + 1 || row.resolution != null) continue;
+          final position = row.authorSeq;
+          if (position == null || position > head + 1) continue;
+          if (row.resolution != null) continue;
           final header = await _admissibleHeader(row);
           if (header == null) continue;
-          final verdict = await _chainVerdictFor(header, row.envelope);
-          if (!verdict.isRefusal) {
+          if (position <= head) {
+            final stored = await _storedAtAuthorSeq(authorMemberId, position);
+            if (stored != null) {
+              if (sameBytes(stored.envelope, row.envelope)) continue;
+            } else {
+              // A prune's word against the change leaves nothing to reject,
+              // so the answer finishes with it here, unmerged.
+              if (await _attestedOtherwise(row)) {
+                if (eligibleRowIds?.contains(row.id) ?? true) {
+                  await _db.transaction(() async {
+                    await _markReleased(row.id);
+                    await _accuseAttestedOtherwise(row);
+                  });
+                }
+              }
+              continue;
+            }
+          } else if (!(await _chainVerdictFor(header, row.envelope))
+              .isRefusal) {
             waitingForRelease = true;
             continue;
           }
           await _raiseAlarm(
             IntegrityAlarmKind.authorChainFork,
             authorMemberId: authorMemberId,
-            detail: 'author_seq ${head + 1} is held and does not follow the '
+            detail: 'author_seq $position is held and does not follow the '
                 'log, so no hole was accepted',
             quarantineOpRowId: row.id,
           );

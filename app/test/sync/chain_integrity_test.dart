@@ -3799,16 +3799,39 @@ void main() {
         isNull,
       );
 
+      // The held change conflicts with the log, so answering the gap neither
+      // merges nor decides it.
       await a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
+      final answered = (await a.client.quarantined()).single;
+      expect(answered.releasedAt, isNull);
+      expect(answered.resolution, isNull);
+      expect(await _doc(a, workspace), {'step': 'rival'});
       expect(
-        (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!
-            .resolvedAt,
+        (await a.loggedOps()).where((op) => sameBytes(op.envelope, ops.held)),
+        isEmpty,
+      );
+      final after = await a.alarmsByKind();
+      expect(after[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt, isNull);
+      final fork = after[IntegrityAlarmKind.authorChainFork.code]!;
+      expect(fork.resolvedAt, isNull);
+
+      await a.client.resolveAlarm(fork.id, AlarmResolution.rejectedPermanently);
+      final closed = await a.alarmsByKind();
+      expect(
+        closed[IntegrityAlarmKind.authorChainFork.code]!.resolvedAt,
         isNotNull,
       );
+      expect(
+        closed[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt,
+        isNotNull,
+      );
+      expect(await _doc(a, workspace), {'step': 'rival'});
     });
 
-    test('a held change a prune attested other bytes for is finished with, and '
-        'the divergence is accused', () async {
+    /// Holds a change for a position a prune attested other bytes for, with
+    /// the change before it still missing.
+    Future<({Uint8List withheld, Uint8List held})> holdAChangeAPruneDisputes()
+        async {
       final first = await _op(workspace, peer, 'one');
       final withheld = await _op(workspace, peer, 'two');
       final held =
@@ -3836,6 +3859,12 @@ void main() {
       await a.sync();
       workspace.server.injectUnchecked(workspace.workspaceId, held);
       await a.sync();
+      return (withheld: withheld, held: held);
+    }
+
+    test('a held change a prune attested other bytes for is finished with, and '
+        'the divergence is accused', () async {
+      final held = (await holdAChangeAPruneDisputes()).held;
 
       final gap =
           (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
@@ -3867,6 +3896,56 @@ void main() {
       expect(divergence.quarantineOpRowId, row.id);
       expect(alarms[IntegrityAlarmKind.authorChainFork.code], isNull);
       expect((await a.client.health()).clean, isFalse);
+    });
+
+    test('a gap answer does not merge an unanswered change a prune attested '
+        'other bytes for', () async {
+      final ops = await holdAChangeAPruneDisputes();
+      final held = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, ops.held));
+      // The hole was accepted and the release marked, with no answer on the
+      // row itself.
+      await (a.database.update(a.database.quarantinedOps)
+            ..where((row) => row.id.equals(held.id)))
+          .write(QuarantinedOpsCompanion(
+        releaseStartedAt: Value(workspace.clock.asDateTime),
+      ));
+      await a.database.into(a.database.acceptedChainHoles).insert(
+            AcceptedChainHolesCompanion.insert(
+              workspaceId: workspace.workspaceId,
+              authorMemberId: peer.memberId,
+              firstMissingAuthorSeq: firstPeerContentAuthorSeq + 1,
+              lastMissingAuthorSeq: firstPeerContentAuthorSeq + 1,
+              lastMissingEnvelopeHash: envelopeHash(ops.withheld),
+              definingQuarantineOpRowId: held.id,
+              decidedAt: workspace.clock.asDateTime,
+            ),
+          );
+      await a.sync();
+
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      expect(gap.resolvedAt, isNull);
+      await a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
+
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => r.id == held.id);
+      expect(row.releasedAt, isNotNull);
+      expect(row.resolution, AlarmResolution.tookUpstream.code);
+      expect(
+        (await a.loggedOps()).where((op) => sameBytes(op.envelope, ops.held)),
+        isEmpty,
+      );
+      expect(await _doc(a, workspace), isNot(containsPair('held_only', 'held')));
+      final alarms = await a.alarmsByKind();
+      expect(
+        alarms[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt,
+        isNotNull,
+      );
+      expect(
+        alarms[IntegrityAlarmKind.pruneAttestationDivergence.code]!.resolvedAt,
+        isNull,
+      );
     });
 
     test('a refused change and its accusation commit together', () async {
