@@ -17,7 +17,7 @@ import 'clarification_service.dart' show CaptureNotFoundError;
 ///    the same transaction, so a refused anchor leaves no Habit and the
 ///    Capture in the Inbox.
 /// 2. Carries the Capture's Area (the first `area` hint by name) and its
-///    Labels (`context` and `label` hints). Project and Person hints are not
+///    Labels (`context` and `label` hints). Folder and Person hints are not
 ///    carried: a Habit has neither. They stay on the Capture as its record.
 /// 3. Stamps the Capture clarified, so it leaves the Inbox.
 ///

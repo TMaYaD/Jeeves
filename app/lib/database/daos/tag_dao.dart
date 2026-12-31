@@ -508,7 +508,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   ///
   /// Throws [ArgumentError] if [sourceTagId] equals [targetTagId] — a
   /// self-merge would silently delete the tag and strip every association — or
-  /// if either tag is missing or the two differ in `type`: a project folded
+  /// if either tag is missing or the two differ in `type`: a folder folded
   /// into a person is never what the user meant.
   Future<void> merge(String sourceTagId, String targetTagId) {
     if (sourceTagId == targetTagId) {
@@ -555,7 +555,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   }
 
   /// Delete [tagId] outright — the *user's* deliberate removal of a Tag,
-  /// Project or Person from every Outcome and Capture hint that carried it.
+  /// Folder or Person from every Outcome and Capture hint that carried it.
   /// The Outcomes and Captures themselves stay.
   ///
   /// The op log has no foreign-key cascade, so every junction row the tag held

@@ -63,7 +63,7 @@ class DomainReconciler {
   /// Reduced state, read for two things: the last-asserted `(name, type)` of a
   /// Tag entity whose row is gone (recoverable nowhere else; without it
   /// duplicates stay on screen for ever), and the clock of each `todo_tags` link
-  /// (to pick the most recently assigned Project link as the survivor). It is a
+  /// (to pick the most recently assigned Folder link as the survivor). It is a
   /// deliberately widened seam (a domain repair reading the sync substrate),
   /// reviewed as such rather than absorbed as a detail.
   final CollectionRegistry registry;
@@ -134,8 +134,8 @@ class DomainReconciler {
   /// link is unassigned through [TagDao.unassignTag] so the tombstone travels
   /// to peers.
   ///
-  /// Each link is its own sync entity, so two devices assigning different Projects
-  /// author entities last-write-wins never compares; the writer's single-Project
+  /// Each link is its own sync entity, so two devices assigning different Folders
+  /// author entities last-write-wins never compares; the writer's single-Folder
   /// rule can only remove links its own device can see. The winner is not
   /// re-asserted: that would stamp it "now" and beat a genuinely later assignment
   /// from a device still offline. An Outcome with a link that has no clock at all

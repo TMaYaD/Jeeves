@@ -1,4 +1,4 @@
-/// DAO for GTD views: next actions, waiting for, maybe, by-project, by-area.
+/// DAO for GTD views: next actions, waiting for, maybe, by-folder, by-area.
 library;
 
 import 'package:drift/drift.dart';
