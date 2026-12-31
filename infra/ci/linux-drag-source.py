@@ -8,7 +8,8 @@ It offers each target with the bytes of its file. It also offers to move them,
 and writes <marker-prefix>.deleted if it is ever asked to delete what it gave.
 When asked for its data it writes <marker-prefix>.asked, and with --release it
 does not answer until <file> exists. When the drag is over it writes
-<marker-prefix>.ended, holding "taken" or "refused".
+<marker-prefix>.ended, holding "taken", "refused" (dropped, and the other app
+said it failed) or "cancelled" (never dropped).
 
 It needs the system Python with python3-gi and gir1.2-gtk-3.0.
 """
@@ -45,14 +46,17 @@ def main():
             time.sleep(0.1)
         selection.set(selection.get_target(), 8, offers[info][1])
 
-    refused = []
+    cancelled = []
 
-    def refuse(widget, context, result):
-        refused.append(result)
+    def cancel(widget, context, result):
+        cancelled.append(result)
         return False
 
+    # GTK tells a source that every finished drop succeeded: only GDK holds
+    # what the other app answered.
     def end(widget, context):
-        marker("ended").write_text("refused" if refused else "taken")
+        outcome = "taken" if Gdk.drag_drop_succeeded(context) else "refused"
+        marker("ended").write_text("cancelled" if cancelled else outcome)
 
     source = Gtk.EventBox()
     source.add(Gtk.Label(label="Drag from here"))
@@ -62,7 +66,7 @@ def main():
         Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
     )
     source.connect("drag-data-get", give)
-    source.connect("drag-failed", refuse)
+    source.connect("drag-failed", cancel)
     source.connect("drag-end", end)
     source.connect(
         "drag-data-delete",
