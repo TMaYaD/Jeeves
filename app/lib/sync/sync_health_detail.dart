@@ -125,6 +125,10 @@ List<SyncHealthCondition> syncHealthConditionsFor({
   required List<RefusedItem> refusals,
   Set<int>? appliedRefusalRowIds = const {},
 
+  /// The released rows whose change lost its place in the log to other bytes.
+  /// Such a row is listed, but not as applied later: it never was.
+  Set<int> displacedRefusalRowIds = const {},
+
   /// Whether the conditions offer the decisions the op-log client can carry out.
   /// A folder's conditions do not: those decisions are recorded through a
   /// Workspace client, which a folder has none of, so they stay visible without
@@ -179,7 +183,8 @@ List<SyncHealthCondition> syncHealthConditionsFor({
               firstSeenAt: row.detectedAt,
               lastSeenAt: row.releasedAt ?? row.detectedAt,
               occurrenceCount: 1,
-              reAdmitted: row.releasedAt != null,
+              reAdmitted: row.releasedAt != null &&
+                  !displacedRefusalRowIds.contains(row.id),
               rowId: row.id,
               detail: row.detail,
               memberId: row.authorMemberId,

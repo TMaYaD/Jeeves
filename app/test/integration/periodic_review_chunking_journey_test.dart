@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/providers/focus_settings_provider.dart';
 import 'package:jeeves/providers/periodic_review_provider.dart';
 import 'package:jeeves/providers/periodic_review_settings_provider.dart';
 import 'package:jeeves/providers/synced_preferences_provider.dart';
@@ -47,6 +48,9 @@ void main() {
     db = GtdDatabase(NativeDatabase(storeFile));
     container = createPeriodicReviewTestContainer(db);
     await container.read(syncedPreferencesProvider.future);
+    await container
+        .read(focusSettingsProvider.notifier)
+        .setSprintDurationMinutes(15);
     final createdAt = DateTime.utc(2026, 1, 1);
     // Six Captures and twelve Outcomes make eighteen minutes, so a
     // fifteen-minute session holds the Captures and six Outcomes.
@@ -164,7 +168,7 @@ void main() {
       child: MaterialApp.router(routerConfig: router),
     ));
     await settleWithRealAsync(tester);
-    await tap(tester, find.text('15 min'));
+    await tap(tester, find.text('15m'));
     await tap(tester, find.byKey(const Key('periodic_review_next_step')));
 
     final selected = container.read(periodicReviewProvider);

@@ -125,10 +125,18 @@ jobs:
       # Covers the extensionless test stubs as well as the *.sh scripts.
       - name: shellcheck
         run: |
-          find infra/ci .githooks -type f \( -name '*.sh' -o -path '*/stubs/*' \) -print0 \
+          find infra/ci infra/linux .githooks -type f \( -name '*.sh' -o -path '*/stubs/*' \) -print0 \
             | xargs -0 shellcheck --severity=style
           shellcheck --shell=sh .githooks/pre-commit
           shellcheck --shell=sh .githooks/prepare-commit-msg
+      # The packaging test checks the launcher entry with the desktop file
+      # validator.
+      - name: Install the desktop file validator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y desktop-file-utils
+      - name: linux packaging tests
+        run: ./infra/ci/tests/test-linux-packaging.sh
       - name: compute-server-version.sh tests
         run: ./infra/ci/tests/test-compute-server-version.sh
       - name: backend-cd-target.sh tests

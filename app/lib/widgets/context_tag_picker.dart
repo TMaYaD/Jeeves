@@ -23,6 +23,7 @@ class ContextTagPickerWidget extends ConsumerStatefulWidget {
     required this.onAssign,
     required this.onRemove,
     this.cloudOnly = false,
+    this.onCreateFailed,
   });
 
   final List<Tag> assignedTags;
@@ -31,6 +32,10 @@ class ContextTagPickerWidget extends ConsumerStatefulWidget {
 
   /// Show the tag cloud alone: no applied-tag row and no dotted `+`.
   final bool cloudOnly;
+
+  /// Called when creating a new tag throws, instead of the throw reaching the
+  /// tag cloud. Left null, the cloud reports the failure itself.
+  final VoidCallback? onCreateFailed;
 
   @override
   ConsumerState<ContextTagPickerWidget> createState() =>
@@ -97,8 +102,19 @@ class _ContextTagPickerWidgetState
   }
 
   Future<void> _createContext(String name) async {
-    final tag =
-        await ref.read(tagNotifierProvider).createTag(name, 'context');
+    final Tag tag;
+    try {
+      tag = await ref.read(tagNotifierProvider).createTag(name, 'context');
+    } catch (error, stackTrace) {
+      if (widget.onCreateFailed == null) rethrow;
+      // Logged here rather than by the host, so the failure leaves a trace
+      // even when the host has already gone.
+      debugPrint(
+        'ContextTagPickerWidget: creating a tag failed: $error\n$stackTrace',
+      );
+      widget.onCreateFailed!();
+      return;
+    }
     widget.onAssign(tag);
   }
 

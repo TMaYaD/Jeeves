@@ -157,6 +157,17 @@ class PeriodicReviewState {
             somedayNav.length,
       );
 
+  /// What the costliest kind of item in this review asks at [costs]; zero when
+  /// it holds nothing. A session shorter than this may hold nothing.
+  Duration costliestItemCostAt(CeremonyItemCosts costs) {
+    final captureCost =
+        inboxNav.length > 0 ? costs.captureCost : Duration.zero;
+    final outcomeCost = itemCount > inboxNav.length
+        ? costs.outcomeCost
+        : Duration.zero;
+    return captureCost > outcomeCost ? captureCost : outcomeCost;
+  }
+
   /// Person tags attached to each todo in [waitingForNav], keyed by todo id.
   /// Loaded once with the snapshot so the Waiting For card can render the
   /// delegate name(s) inline without a per-item DAO call.
