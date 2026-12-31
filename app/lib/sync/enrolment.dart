@@ -1030,8 +1030,9 @@ class EnrolmentService {
     void Function(Object, StackTrace) hold,
   ) async {
     try {
-      await scoped.flushOutbox();
-      return true;
+      // A refusal the flush handles itself leaves the queue, and the rotate may
+      // be in it.
+      return await scoped.flushOutbox() != FlushOutcome.retained;
     } on SyncTransportException catch (error, stackTrace) {
       try {
         final disposition = dispositionForResumeRefusal(
