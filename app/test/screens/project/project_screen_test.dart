@@ -124,9 +124,8 @@ void main() {
           },
         ),
         GoRoute(
-          path: '/next-actions',
-          builder: (context, state) =>
-              const Scaffold(body: Text('next actions')),
+          path: '/next',
+          builder: (context, state) => const Scaffold(body: Text('next')),
         ),
       ],
     );
@@ -262,7 +261,17 @@ void main() {
     await tester.runAsync(() => (db.delete(db.projects)).go());
     await drainRealAsync(tester);
 
-    expect(find.text('next actions'), findsOneWidget);
+    expect(find.text('next'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('Back with nothing to return to goes to Next', (tester) async {
+    await pump(tester);
+
+    await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
+    await drainRealAsync(tester);
+
+    expect(find.text('next'), findsOneWidget);
     await leave(tester);
   });
 

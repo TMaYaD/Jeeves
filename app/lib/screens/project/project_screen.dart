@@ -33,7 +33,7 @@ const _quiet = Color(0xFF6B7280);
 /// done and the trashed ones, folded.
 ///
 /// When the Project goes — here or on another device — the page leaves for
-/// Next Actions, as a Folder's page does.
+/// Next.
 class ProjectScreen extends ConsumerStatefulWidget {
   const ProjectScreen({super.key, required this.projectId});
 
@@ -48,14 +48,14 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
       projectEmptyPool[Random().nextInt(projectEmptyPool.length)];
 
   void _back() =>
-      context.canPop() ? context.pop() : context.go('/next-actions');
+      context.canPop() ? context.pop() : context.go('/next');
 
   @override
   Widget build(BuildContext context) {
     final project = ref.watch(projectProvider(widget.projectId));
     if (project.hasValue && project.value == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) context.go('/next-actions');
+        if (mounted) context.go('/next');
       });
     }
     final outcomes =

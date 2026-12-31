@@ -113,7 +113,7 @@ void main() {
           ));
     }
     router = GoRouter(
-      initialLocation: '/next-actions',
+      initialLocation: '/next',
       routes: [
         GoRoute(
           path: '/task/:id',
@@ -129,7 +129,7 @@ void main() {
           builder: (context, state, child) => AppShell(child: child),
           routes: [
             GoRoute(
-                path: '/next-actions', builder: (_, _) => const NextScreen()),
+                path: '/next', builder: (_, _) => const NextScreen()),
             GoRoute(
                 path: '/someday-maybe',
                 builder: (_, _) => const SomedayMaybeScreen()),
@@ -203,7 +203,7 @@ void main() {
       await _back(tester);
 
       // The second is on Next now.
-      router.go('/next-actions');
+      router.go('/next');
       await _settle(tester);
       expect(find.text('Book the removal men'), findsOneWidget);
 
