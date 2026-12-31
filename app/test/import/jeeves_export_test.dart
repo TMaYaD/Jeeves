@@ -318,6 +318,33 @@ void main() {
       expect(json1, encodeJeevesExportJson(doc2));
     });
 
+    test('a file from before Projects imports with no Project', () async {
+      final source = _openInMemory();
+      addTearDown(source.close);
+      await _seed(source);
+      final document = jsonDecode(encodeJeevesExportJson(
+              await buildJeevesExport(db: source, userId: _userId)))
+          as Map<String, dynamic>;
+      final collections =
+          document[jeevesExportCollectionsKey] as Map<String, dynamic>;
+      collections.remove('projects');
+      for (final row in collections['todos'] as List) {
+        (row as Map<String, dynamic>).remove('project_id');
+      }
+
+      final restored = _openInMemory();
+      addTearDown(restored.close);
+      final result = await importJeevesExport(
+          content: jsonEncode(document), userId: _userId, db: restored);
+
+      expect(result.importedCount, 2);
+      expect(await restored.select(restored.projects).get(), isEmpty);
+      expect(
+        (await restored.select(restored.todos).get()).map((t) => t.projectId),
+        everyElement(isNull),
+      );
+    });
+
     test('restores actual rows into an empty store', () async {
       final source = _openInMemory();
       addTearDown(source.close);
