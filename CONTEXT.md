@@ -215,7 +215,7 @@ A session is **the day's plan only if it started on that calendar day**, open or
 The three phases:
 
 - **Planning** — the user opens a FocusSession and curates its **Plan**: an explicit List of Outcomes scoped to this session. Surfaced today by the `focus_session_planning` Ceremony ("Daily Planning" at the daily cadence).
-- **Execution** — the body of the session. The user engages with one Outcome on the Plan at a time via its current Action; the **Focus** (below) identifies which. TimeLogs accumulate against the focused Outcome's current Action.
+- **Execution** — the body of the session. The user engages with one Outcome on the Plan at a time; the **Focus** (below) identifies which, and TimeLogs accumulate against it.
 - **Review** — the user closes the FocusSession, assigning a **Disposition** to every non-completed Outcome (from the Plan or off-Plan engagement). Surfaced today by the `focus_session_review` Ceremony ("Evening Shutdown" at the daily cadence).
 
 The **Plan** is a property of the FocusSession, not a stand-alone entity — it has no existence or meaning outside the session it scopes. A user-facing UI may render the Plan with cadence-flavoured copy ("Today's Plan" at the daily cadence), but the domain concept is just "the FocusSession's Plan."
@@ -226,16 +226,16 @@ A sibling concept, **PeriodicSession**, will be added when the Weekly Review sur
 _Avoid_: Engagement Session, Work Session, Day Session, Daily Session (all imply a cadence FocusSession is deliberately decoupled from)
 
 **Engagement**:
-The act of doing the current Action of an Outcome — manifests as TimeLog accumulation against that Action. The third sibling alongside **Clarification** and **Organising**. Does not stamp `last_clarified_at` (Engagement is the *signal* that re-clarification may be due, not the act of clarifying).
+The act of working on an Outcome — manifests as TimeLog accumulation against it. The third sibling alongside **Clarification** and **Organising**. Does not stamp `last_clarified_at` (Engagement is the *signal* that re-clarification may be due, not the act of clarifying).
 
 Engagement is **independent of FocusSession**: the user may engage ad hoc with any Outcome from any List, at any time, with or without an open FocusSession. The FocusSession is the *recommended* discipline — its Planning and Review phases create a curated environment for engagement — but the presence (or absence) of a session does not gate the act of doing.
 _Avoid_: Doing, Execution (Execution is FocusSession's middle phase, not the verb), Work
 
 **TimeLog**:
-A record of one continuous interval of engagement with a specific Action. Each TimeLog carries:
+A record of one continuous interval of engagement with a specific Outcome. Each TimeLog carries:
 
-- A reference to the engaged Action (conceptually required; a null there means "no Action attribution available", never a TimeLog that conceptually lacks one)
-- A reference to the engaged Outcome (the Action's Outcome — every time-spent total sums at this grain)
+- A reference to the engaged Outcome (every time-spent total sums at this grain)
+- The text of the next action worked on, if there was one, and how it ended
 - A start time (required)
 - An end time (null while open / in-progress; set when the engagement ends)
 - Optional attribution to the open FocusSession at start time (null for ad-hoc engagement)
@@ -246,7 +246,7 @@ Invariants:
 - **There is no "pause" concept.** A TimeLog runs continuously from start to stop. The user either keeps engaging or stops (closing the TimeLog); resuming later opens a new TimeLog.
 - During Pomodoro, sprint→break and break→sprint transitions do **not** close the TimeLog. Breaks are part of engagement — the clock keeps running through them.
 
-Switching Actions closes the current TimeLog and opens a new one against the new Action.
+Switching to another Outcome, or to a new next action, closes the current TimeLog and opens a new one.
 _Avoid_: Activity, Interval, WorkLog, Session (overloaded), Pause / Resume (these vocabulary items were removed in #246 / PR #252 — see ambiguities)
 
 **Suggested time**:
@@ -254,21 +254,21 @@ When Jeeves proposes the user work on a Plan entry today: a start time, lasting 
 _Avoid_: Timebox (the word now belongs to **Timeboxed**), Booking (collides with "Book the dentist"), ScheduledTask, CalendarBlock, Slot, Event (Event is reserved for external-calendar entries), "scheduled" as a state
 
 **Timeboxed**:
-A switch on an Action's estimate that makes it a limit rather than a guess: the user bounds one approach and looks for another if it does not pan out. Past it, each Sprint started is strongly discouraged, never blocked; carrying on never changes the estimate, only an explicit raise does. Off, an estimate may be exceeded without comment. Independent of the suggested time: any Plan entry can have one; only a Timeboxed Action enforces its limit.
-_Avoid_: "time-boxed" as a separate duration field, hard limit, locked, Timeboxed Outcome, Timebox as the name of a tile or a time
+A switch on an Outcome's estimate that makes it a limit rather than a guess: the user bounds one approach and looks for another if it does not pan out. The limit counts the time logged on the current next action. Past it, each Sprint started is strongly discouraged, never blocked; carrying on never changes the estimate, only an explicit raise does. Off, an estimate may be exceeded without comment. Independent of the suggested time: any Plan entry can have one; only a Timeboxed Outcome enforces its limit.
+_Avoid_: "time-boxed" as a separate duration field, hard limit, locked, Timebox as the name of a tile or a time
 
 **Settled** *(derived predicate, session-scoped)*:
-An Outcome on the open FocusSession's Review surface whose engagement in that session has reached a verdict. Either **(a)** its Completion is recorded, or **(b)** an Action of the Outcome was completed *within this FocusSession* and the Outcome has been re-clarified at or after that completion. Arm (b) is the session-scoped negation of **Stale** (GTD Core), so a Settled Outcome is by construction not Stale.
+An Outcome on the open FocusSession's Review surface whose engagement in that session has reached a verdict. Either **(a)** its Completion is recorded, or **(b)** a next action of the Outcome was finished *within this FocusSession* and the Outcome has been re-clarified at or after that completion. Arm (b) is the session-scoped negation of **Stale** (GTD Core), so a Settled Outcome is by construction not Stale.
 
-"Within this FocusSession" is session attribution, never a wall-clock window: the completed Action must carry a TimeLog attributed to the open session. Sessions are calendar-independent and may span days.
+"Within this FocusSession" is session attribution, never a wall-clock window: the finished next action must carry a TimeLog attributed to the open session. Sessions are calendar-independent and may span days.
 
-Settled says what the user has already *answered for this session*. It says nothing about List membership and writes nothing — an Outcome settled to "more work later" or "waiting" sits on its normal Lists (Next / Waiting For / Someday) exactly as its verdict left it. Its use is session-scoped: the Execution surface strikes off Settled Outcomes, and Review shows them in the summary rather than asking again. Two shapes deliberately do not settle — a **dismissed** re-clarify prompt (the Outcome genuinely still owes a re-clarification) and a Done on an **Actionless** Outcome (nothing was completed, so nothing settled).
+Settled says what the user has already *answered for this session*. It says nothing about List membership and writes nothing — an Outcome settled to "more work later" or "waiting" sits on its normal Lists (Next / Waiting For / Someday) exactly as its verdict left it. Its use is session-scoped: the Execution surface strikes off Settled Outcomes, and Review shows them in the summary rather than asking again. Two shapes deliberately do not settle — a **dismissed** re-clarify prompt (the Outcome genuinely still owes a re-clarification) and a Done on an Outcome with no next action (nothing was finished, so nothing settled).
 
 Settled Outcomes group for the Review summary by a **presentation ladder** — Completion → `done`; Intent `maybe` → `someday`; a PersonBlocker → `waitingFor`; otherwise `next`. The ladder is one heading per Outcome, not a statement of List membership: a due **Follow-up** is on both Next and Waiting For, and the ladder files it under Waiting For.
 _Avoid_: Resolved / Resolution (spoken for — see Disposition's _Avoid_ and the ambiguity below), Handled, Closed
 
 **Sprint** / **Break**:
-Subdivisions of a TimeLog applying the Pomodoro discipline. A **Sprint** is a timed stretch of work; a **Break** is the rest between Sprints, short or **long** (after a run of Sprints, counted across Actions). The clock keeps running through both without breaking the TimeLog's continuity. Sprints are recorded and show on every Device, eventually right; of two ends the earlier stands, and an open one reads as ending just before the next. A Sprint is what was done, never a plan. Small same-Context Actions may run back to back, a Sprint each, no Break between them and one Break after the last. The "about N sprints" hint, `Action.time_estimate / Sprint length` rounded up, is presentational only, never a target.
+Subdivisions of a TimeLog applying the Pomodoro discipline. A **Sprint** is a timed stretch of work; a **Break** is the rest between Sprints, short or **long** (after a run of Sprints, counted across Outcomes). The clock keeps running through both without breaking the TimeLog's continuity. Sprints are recorded and show on every Device, eventually right; of two ends the earlier stands, and an open one reads as ending just before the next. A Sprint is what was done, never a plan. Small same-Context Outcomes may run back to back, a Sprint each, no Break between them and one Break after the last. The "about N sprints" hint, the time estimate over the Sprint length, rounded up, is presentational only, never a target.
 _Avoid_: PomodoroPhase, FocusBlock, WorkBlock, "pomodoro" in UI copy
 
 **Disposition**:
@@ -289,14 +289,13 @@ _Avoid_: Resolution, Decision, Handling, Action (overloaded)
 - **Focus** may point to any Outcome the user is engaging with, whether or not that Outcome is on the Plan.
 - A **TimeLog** writes attribute to the open FocusSession (if one exists at engagement time) regardless of whether the engaged Outcome is on the Plan. If no FocusSession is open, the TimeLog is ad hoc — no session attribution.
 - The **Review** phase surfaces every Outcome that was either on the Plan or engaged with during the session (the union), so neither off-Plan work nor planned-but-untouched Outcomes slip past disposition. Review splits that surface by **Settled**: Settled Outcomes are reported (grouped by how they settled) and take an implied **Disposition**; the rest are asked about one at a time.
-- **Settled is session-scoped and changes no List membership.** It is derived from facts already recorded — the Outcome's Completion, its Actions' completions, the TimeLogs attributing them to this session, and `last_clarified_at` — so it is a read with no state of its own, nothing to migrate, and nothing to keep in step across Devices.
+- **Settled is session-scoped and changes no List membership.** It is derived from facts already recorded — the Outcome's Completion, when its next actions finished, the TimeLogs attributing them to this session, and `last_clarified_at` — so it is a read with no state of its own, nothing to migrate, and nothing to keep in step across Devices.
 - A **suggested time** belongs to exactly one Plan entry and shares the Plan's lifecycle — created or edited during Planning (and adjustable during Execution), never surviving the session. Off-Plan engagement by definition has no suggested time. TimeLogs record what actually happened; suggested times record what was intended — the two are never reconciled destructively.
-- **An Action may have many TimeLogs** over its lifetime — different engagement intervals on the same Action, possibly across multiple FocusSessions, possibly interspersed with engagement on other Actions within the same FocusSession. An Outcome's TimeLogs are the union of its Actions' TimeLogs.
+- **An Outcome may have many TimeLogs** over its lifetime, possibly across multiple FocusSessions, possibly interspersed with engagement on other Outcomes within the same FocusSession.
 - **The hierarchy is FocusSession → TimeLog → (Sprint+Break cycles).** A FocusSession is "from when the user sits down at the table to when they get up" and contains multiple TimeLogs (one per engagement interval). Each TimeLog is subdivided into Pomodoro Sprint+Break cycles at the user's chosen cadence; they never break the TimeLog's continuity.
 
 #### Flagged ambiguities
 
-- "Plan" is polymorphic in Jeeves' vocabulary. The **FocusSession's Plan** (this context) is a List of *Outcomes* selected for one session. An **Outcome's plan** (GTD Core) is its List of *planned Actions* — the user's externalised "what's next" thinking for a single Outcome. Different scopes, same English word; context disambiguates. If the clash bites in code or copy, the per-Outcome notion can be rewritten as "the planned Actions of an Outcome" without losing meaning; the per-session notion is the one that needs the short name.
 - **There is no "pause" in the engagement model.** An earlier implementation surfaced a pause control which was actually an unlabelled "start break" — corrected in #246 / PR #252. Residual `pause` / `isPaused` / `resume` references may persist in code, copy, or docs; treat any as a candidate for removal. The two real intents the misnomer collapsed: *abandon sprint* (Stop) and *take a break* (Start break — a phase transition, not a clock suspension).
 - **"Resolution" is spoken for, and the Review step still says it.** Disposition's `_Avoid_` list rejects Resolution, but the Evening Shutdown step-1 code uses it *to mean Disposition* — `_TaskResolutionCard`, `_ResolutionButton`, the step title "Resolve Unfinished". So "group the summary by resolution" would read in this codebase as "group by Disposition", which is exactly backwards; the summary groups by **Settled**. Renaming those identifiers and that copy to Disposition vocabulary is outstanding.
 - **"Settled" is a homonym across contexts.** In Engagement it is the per-session verdict predicate above. In **Sync Integrity** it describes a quarantined op whose gap claimant arrived, and a conflict that has been decided. Different bounded contexts and no shared code path, so both usages stand — but a reader meeting one after the other should know they are unrelated.
@@ -349,7 +348,7 @@ _Avoid_: Holiday, Time off, Do not disturb, Pause (a Habit's)
 
 #### Flagged ambiguities
 
-- **Nudge** (this context) and **Reminder** (forthcoming, GTD Core) are different concepts. A Nudge targets a *Ritual* — "it's time for your weekly review". A Reminder targets an *individual Action* — "remind me to call John at 5pm". Different scopes, triggers and lifecycles; do not collapse them into one primitive even though both surface as OS notifications.
+- **Nudge** (this context) and **Reminder** (forthcoming, GTD Core) are different concepts. A Nudge targets a *Ritual* — "it's time for your weekly review". A Reminder targets an *individual Outcome* — "remind me to call John at 5pm". Different scopes, triggers and lifecycles; do not collapse them into one primitive even though both surface as OS notifications.
 - The **due-date notification** (an Outcome due today), the **follow-up notification** (a **Follow-up** falls due) and the **habit notification** (a Habit's clock time on a day it is for) are neither a Nudge nor the reserved **Reminder**. `NotificationService.scheduleReminder` keeps its name but serves due-date notifications; the name is a candidate for renaming when Reminder is built.
 
 ### Habit Tracking
@@ -413,7 +412,7 @@ _Avoid_: Provider, backend, driver (for plugin)
 - **Sync types do not appear in GTD Core / Engagement / Habit Tracking / Ceremony Framework function signatures.** The dependency direction is strictly one-way: those contexts speak Drift/in-memory entities; Sync mechanically replicates those entities without adding semantics. The seam is the capture binding — a DAO write path describes *what changed* and never who is listening, so an un-enrolled device runs the same write paths and authors no ops. Any change that would add a Sync-tier type (a `SyncClient`, an `Op`, a `Workspace` id, an HLC) to a method signature in another context is the warning sign.
 - **Sync is additive — the app's offline behaviour does not depend on a working Sync layer.** If the server is unreachable, authored ops sit in the durable outbox and the user continues to work; the next flush drains it. A device that has never enrolled authors no ops, though it still keeps clocks and merge state, and remains a fully functional single-device GTD store. That is a **steady state, not a stage**: it holds whether or not the device is signed in, for as long as the user likes, and nothing in the app routes them out of it. Enrolling is offered — in Settings, and on the first-launch card — and taken by choice (#673).
 - **Nor does the *session*.** The account id is what every Workspace id, the escrow slot and the Grants derive from, so clearing a session is not merely a re-prompt for a password — it unbinds the capture seam and drops the session's ops. A Device therefore stays signed in and authoring unless the backend itself authoritatively says otherwise.
-- **Each context owns what is replicated.** GTD Core decides Outcomes, Actions, Tags, etc. are replicated; Engagement decides FocusSessions, TimeLogs and Sprints are; Ceremony Framework has nothing structural to replicate today, and Habit Tracking has nothing to replicate until habits sync (TMaYaD/Jeeves#400). Sync mechanically follows those choices but does not influence them.
+- **Each context owns what is replicated.** GTD Core decides Outcomes, Tags, etc. are replicated; Engagement decides FocusSessions, TimeLogs and Sprints are; Ceremony Framework has nothing structural to replicate today, and Habit Tracking has nothing to replicate until habits sync (TMaYaD/Jeeves#400). Sync mechanically follows those choices but does not influence them.
 - **No user data is device-only by design.** Sync replicates everything except sign-in and device identity ([Storage](docs/REQUIREMENTS.md)); ephemeral UI state (which screen is open) is not user data.
 - **Conflict resolution defaults to Last-Write-Wins (LWW).** Acceptable for the current single-user-many-devices model. Two cases refine it: `user_preferences` has a per-key strategy registry, and a Sprint's end is the earlier of two. Matrix in [docs/SYNC.md](docs/SYNC.md).
 - **A User participates in one or more Workspaces — two implicit ones today.** Participation is the set of grants held by that User's keyholders, not an ownership column. An **Area** belongs to exactly one Workspace; every other entity reaches its Workspace through its Area, or sits directly in it.
