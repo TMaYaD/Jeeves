@@ -35,7 +35,11 @@ import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 import 'package:jeeves/sync/ids.dart'
-    show focusSessionTaskIdFor, preferenceEntityId, userPreferencesWorkspaceId;
+    show
+        focusSessionTaskIdFor,
+        preferenceEntityId,
+        startsAfterIdFor,
+        userPreferencesWorkspaceId;
 
 import '../test_helpers.dart';
 
@@ -62,6 +66,37 @@ void main() {
       userId: _userId,
       now: _ts,
     );
+    capture.clear();
+    return id;
+  }
+
+  /// A Starts after link, written whole: the row and the op that says so.
+  Future<String> seedLink(String laterId, String earlierId) async {
+    final id = startsAfterIdFor(laterId, earlierId);
+    final linkedAt = encodeInstant(_ts)!;
+    await db.capturing(() async {
+      await db
+          .into(db.outcomeStartsAfter)
+          .insert(
+            OutcomeStartsAfterCompanion(
+              id: Value(id),
+              outcomeId: Value(laterId),
+              startsAfterOutcomeId: Value(earlierId),
+              linkedAt: Value(linkedAt),
+              userId: const Value(_userId),
+            ),
+          );
+      db.opCapture.write(
+        collection: outcomeStartsAfterCollection,
+        entityId: id,
+        fields: {
+          'outcome_id': laterId,
+          'starts_after_outcome_id': earlierId,
+          'linked_at': linkedAt,
+          'user_id': _userId,
+        },
+      );
+    });
     capture.clear();
     return id;
   }
@@ -277,6 +312,17 @@ void main() {
       await db.timeLogDao.openLog(taskId: id, userId: _userId, now: _ts);
       final logId = (await db.select(db.timeLogs).getSingle()).id;
       final actionId = (await db.select(db.actions).getSingle()).id;
+      // A Starts after link at each end: this Outcome is the earlier one of
+      // one and the later one of the other. A third joins two Outcomes that
+      // survive, which this delete has no business touching.
+      final keys = await seedOutcome(
+        id: 'outcome-keys',
+        title: 'Hand over the keys',
+      );
+      final van = await seedOutcome(id: 'outcome-van', title: 'Book the van');
+      await seedLink(keys, id);
+      await seedLink(id, van);
+      await seedLink(van, keys);
       capture.clear();
 
       await db.todoDao.deleteOutcome(id);
@@ -291,10 +337,51 @@ void main() {
         byKey['$captureOutcomesCollection/${captureOutcomeIdFor('c1', id)}']!.tombstone,
         isTrue,
       );
+      // Both ends of a link go with the Outcome, or a peer keeps a row that
+      // points at an Outcome that is gone for good.
+      expect(
+        byKey['$outcomeStartsAfterCollection/${startsAfterIdFor(keys, id)}']!
+            .tombstone,
+        isTrue,
+      );
+      expect(
+        byKey['$outcomeStartsAfterCollection/${startsAfterIdFor(id, van)}']!
+            .tombstone,
+        isTrue,
+      );
+      expect(
+        byKey.containsKey(
+          '$outcomeStartsAfterCollection/${startsAfterIdFor(van, keys)}',
+        ),
+        isFalse,
+        reason: 'a link between two surviving Outcomes is left alone',
+      );
       // SET NULL, never a delete: time data survives its Outcome.
       final logOp = byKey['$timeLogsCollection/$logId']!;
       expect(logOp.tombstone, isFalse);
       expect(logOp.fields, {'action_id': null});
+    });
+
+    test('deleteOutcome leaves no Starts after link at either end', () async {
+      final pack = await seedOutcome(id: 'outcome-pack', title: 'Pack');
+      final keys = await seedOutcome(
+        id: 'outcome-keys',
+        title: 'Hand over the keys',
+      );
+      final van = await seedOutcome(id: 'outcome-van', title: 'Book the van');
+      await seedLink(keys, pack);
+      await seedLink(van, keys);
+      await seedLink(van, pack);
+      expect(await db.select(db.outcomeStartsAfter).get(), hasLength(3));
+
+      await db.todoDao.deleteOutcome(keys);
+
+      final left = await db.select(db.outcomeStartsAfter).get();
+      expect(
+        [for (final row in left) row.id],
+        [startsAfterIdFor(van, pack)],
+        reason: 'only the link between the two survivors is left',
+      );
     });
 
     test('deleteOutcome authors nothing when the Outcome is already gone',

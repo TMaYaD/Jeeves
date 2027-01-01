@@ -295,6 +295,9 @@ class DomainProjector {
     if (collections.contains(projectsCollection)) {
       domain.notifyProjectsViewWrite();
     }
+    if (collections.contains(outcomeStartsAfterCollection)) {
+      domain.notifyOutcomeStartsAfterViewWrite();
+    }
   }
 
   Future<bool> _upsert(

@@ -281,12 +281,14 @@ const Map<int, List<({String table, String column})>>
   24: [
     (table: 'todos', column: 'project_id'),
   ],
+  25: [],
 };
 
 /// The tables a step of the read model's schema added, keyed like the columns
 /// above and dropped for the same reason.
 const Map<int, List<String>> _domainTablesAddedByStep = {
   24: ['projects'],
+  25: ['outcome_starts_after'],
 };
 
 /// The columns a step of the op log's schema added, keyed by the version that

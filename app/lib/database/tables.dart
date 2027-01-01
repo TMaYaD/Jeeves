@@ -929,6 +929,45 @@ class Projects extends Table {
 }
 
 // ---------------------------------------------------------------------------
+// outcome_starts_after  (what an Outcome starts after — issue #1334)
+// ---------------------------------------------------------------------------
+
+/// One row per link saying that one Outcome cannot start until another has
+/// finished.
+///
+/// **No foreign keys and no CHECK constraints.** A link may arrive before
+/// either Outcome does — the projector writes rows in the order reduced state
+/// reaches it — so a row naming an Outcome this store has not seen yet is
+/// kept, not refused, and the DAO validates what it writes.
+///
+/// The primary key is the pair, so the same link written twice — on one device
+/// or on two — is one row.
+class OutcomeStartsAfter extends Table {
+  /// Sync row identifier — not the domain key. Derive it deterministically via
+  /// `startsAfterIdFor(outcomeId, startsAfterOutcomeId)` (see `sync/ids.dart`)
+  /// so two devices that make the same link while apart converge on one
+  /// entity instead of two rows that fight over the pair.
+  TextColumn get id => text().unique()();
+
+  /// The later Outcome: the one that waits.
+  TextColumn get outcomeId => text()();
+
+  /// The earlier Outcome: the one that has to finish first.
+  TextColumn get startsAfterOutcomeId => text()();
+
+  /// ISO-8601 UTC: when the user made the link. Text rather than a date-time
+  /// column, so both devices hold the same value and order links identically.
+  TextColumn get linkedAt => text()();
+
+  /// Denormalized from the parent's `user_id` so a link carries its owner
+  /// without a JOIN.
+  TextColumn get userId => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {outcomeId, startsAfterOutcomeId};
+}
+
+// ---------------------------------------------------------------------------
 // habits  (the Habit data model — issue #401)
 // ---------------------------------------------------------------------------
 

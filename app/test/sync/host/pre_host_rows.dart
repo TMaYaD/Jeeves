@@ -15,7 +15,11 @@ import 'package:jeeves/database/daos/tag_dao.dart' show todoTagIdFor;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/ids.dart'
-    show focusSessionTaskIdFor, preferenceEntityId, userPreferencesWorkspaceId;
+    show
+        focusSessionTaskIdFor,
+        preferenceEntityId,
+        startsAfterIdFor,
+        userPreferencesWorkspaceId;
 
 const String preHostUserId = 'pre-host-user';
 const String preHostOutcomeId = '5b4c3d2e-1f0a-4b9c-8d7e-6f5a4b3c2d1e';
@@ -26,6 +30,11 @@ const String _tagId = 'pre-host-tag';
 const String _captureId = 'pre-host-capture';
 const String _sessionId = 'pre-host-session';
 const String _instant = '2026-01-01T00:00:00.000Z';
+
+/// The earlier end of the fixture's one Starts after link. The fixture holds a
+/// single Outcome — the tests that read `todos` use `.single` — and references
+/// are never enforced, so the link names an Outcome that has no row.
+const String _earlierOutcomeId = '7c8d9e0f-1a2b-4c3d-8e9f-0a1b2c3d4e5f';
 
 /// The entity id each collection's row becomes in merge state.
 Map<String, String> get preHostEntityIdByCollection => {
@@ -38,6 +47,8 @@ Map<String, String> get preHostEntityIdByCollection => {
       placesCollection: 'pre-host-place',
       timeWindowsCollection: 'pre-host-window',
       projectsCollection: 'pre-host-project',
+      outcomeStartsAfterCollection:
+          startsAfterIdFor(preHostOutcomeId, _earlierOutcomeId),
       focusSessionsCollection: _sessionId,
       todoTagsCollection: todoTagIdFor(preHostOutcomeId, _tagId),
       captureOutcomesCollection:
@@ -133,6 +144,18 @@ Future<void> writeRowInEveryCollection(
     "INSERT INTO projects (id, user_id, name, created_at) "
     "VALUES (?, ?, 'Move house', ?)",
     [ids[projectsCollection], preHostUserId, _instant],
+  );
+  await run(
+    "INSERT INTO outcome_starts_after "
+    "(id, outcome_id, starts_after_outcome_id, linked_at, user_id) "
+    "VALUES (?, ?, ?, ?, ?)",
+    [
+      ids[outcomeStartsAfterCollection],
+      preHostOutcomeId,
+      _earlierOutcomeId,
+      _instant,
+      preHostUserId,
+    ],
   );
   await run(
     "INSERT INTO capture_outcomes (id, capture_id, outcome_id, created_at, user_id) "

@@ -20,7 +20,8 @@
 ///    preference offline converge as one entity under field-grain LWW instead
 ///    of forking into two rows.
 /// 2. **Junction collections** — `todo_tags`, `capture_outcomes`,
-///    `capture_tags`, `focus_session_tasks`, `focus_session_dispositions`.
+///    `capture_tags`, `focus_session_tasks`, `focus_session_dispositions`,
+///    `outcome_starts_after`.
 ///    Their domain identity *is* the relation, and the shipped DAOs already
 ///    derive their row ids as `uuid5` of the pair ([todoTagIdFor] and its
 ///    siblings) precisely so concurrent or replayed assignment collapses onto
@@ -144,6 +145,19 @@ String todoTagIdFor(String todoId, String tagId) =>
 /// The sibling of [todoTagIdFor], for the same reason.
 String captureTagIdFor(String captureId, String tagId) =>
     _uuid.v5(Namespace.url.value, 'jeeves://capture_tag/$captureId/$tagId');
+
+/// Deterministic `outcome_starts_after` entity id for the (later, earlier)
+/// Outcome pair.
+///
+/// A link's identity is the relation, so two devices that say the same thing
+/// while apart — "Hand over the keys starts after Pack" — converge on one
+/// entity rather than two rows fighting over the same pair. The later Outcome
+/// comes first, then the one it starts after.
+String startsAfterIdFor(String outcomeId, String startsAfterOutcomeId) =>
+    _uuid.v5(
+      Namespace.url.value,
+      'jeeves://outcome_starts_after/$outcomeId/$startsAfterOutcomeId',
+    );
 
 /// Deterministic `captures` entity id for an item another Android app pushed
 /// into Jeeves: the package Android verified as the caller, and the id that app
