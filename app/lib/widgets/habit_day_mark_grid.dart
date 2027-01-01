@@ -226,7 +226,7 @@ class HabitDayMarkPainter extends CustomPainter {
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(left + 1, top + 1, cellWidth - 2, cellHeight - 2),
-            const Radius.circular(8),
+            const Radius.circular(6),
           ),
           Paint()
             ..style = PaintingStyle.stroke

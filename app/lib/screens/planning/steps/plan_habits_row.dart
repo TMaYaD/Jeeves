@@ -45,7 +45,7 @@ class PlanHabitsRow extends ConsumerWidget {
         key: const Key('plan_habits_card'),
         decoration: BoxDecoration(
           border: Border.all(color: const Color(0xFFE5E7EB)),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(6),
         ),
         child: Padding(
           padding: const EdgeInsets.all(12),

@@ -115,7 +115,7 @@ class _OutcomeSuggestionRowState extends ConsumerState<OutcomeSuggestionRow> {
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(6),
     ),
     child: child,
   );

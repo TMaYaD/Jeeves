@@ -152,13 +152,13 @@ class FolderPickerWidget extends ConsumerWidget {
 
     return InkWell(
       onTap: () => _showPicker(context, ref, tags),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(4),
       child: customChild ??
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               border: Border.all(color: const Color(0xFFE5E7EB)),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(4),
             ),
             child: Row(
               children: [

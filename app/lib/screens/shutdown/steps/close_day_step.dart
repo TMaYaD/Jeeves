@@ -420,7 +420,7 @@ class _CloseDayStepState extends ConsumerState<CloseDayStep>
                               const Color(0xFFE2C97E).withAlpha(120),
                           padding: const EdgeInsets.symmetric(vertical: 18),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(2),
                           ),
                         ),
                       ),

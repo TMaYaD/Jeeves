@@ -164,13 +164,13 @@ class OutcomeSelectionBar extends ConsumerWidget {
                         icon: Icons.folder_outlined, label: 'Folder'),
                   ),
                   InkWell(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(2),
                     onTap: () => _showLabelsSheet(context, selectedIds),
                     child: const _BarButton(
                         icon: Icons.sell_outlined, label: 'Labels'),
                   ),
                   InkWell(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(2),
                     onTap: () => _showStatusSheet(
                         context, database, userId, selectedIds, onClear),
                     child: const _BarButton(
@@ -247,7 +247,7 @@ class SelectionBarAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(2),
       onTap: onTap,
       child: _BarButton(icon: icon, label: label),
     );

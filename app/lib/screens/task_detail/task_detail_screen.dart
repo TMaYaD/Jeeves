@@ -720,7 +720,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     if (onTap != null) {
       return InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: body,

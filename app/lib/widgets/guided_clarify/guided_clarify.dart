@@ -812,7 +812,7 @@ class GuidedChoiceRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: highlighted ? scheme.primaryContainer : scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(6),
         child: ListTile(
           leading: icon == null ? null : Icon(icon, color: iconColor),
           title: Text(label),

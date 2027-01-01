@@ -681,7 +681,7 @@ class _FocusBodyState extends ConsumerState<_FocusBody>
                     side: BorderSide(color: Colors.red[300]!),
                     minimumSize: const Size.fromHeight(48),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                        borderRadius: BorderRadius.circular(2)),
                   ),
                   child: const Icon(Icons.stop_rounded, size: 22),
                 ),
@@ -696,7 +696,7 @@ class _FocusBodyState extends ConsumerState<_FocusBody>
                     backgroundColor: const Color(0xFF2667B7),
                     minimumSize: const Size.fromHeight(48),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                        borderRadius: BorderRadius.circular(2)),
                   ),
                   child: const Text('Done'),
                 ),
