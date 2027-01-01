@@ -15,6 +15,7 @@ Each design lives in `<name>/`. Git keeps the earlier versions: a change edits t
 | [Guided clarify](guided-clarify/README.md) | 2026-12-15 | [#1186](https://github.com/TMaYaD/Jeeves/issues/1186) |
 | [Places and time](places-and-time/README.md) | 2026-12-30 | [#46](https://github.com/TMaYaD/Jeeves/issues/46) |
 | [Projects](projects/README.md) | 2026-12-30 | [#1340](https://github.com/TMaYaD/Jeeves/issues/1340) |
+| [Wide windows and the keyboard](wide-windows/README.md) | 2027-01-01 | [#399](https://github.com/TMaYaD/Jeeves/issues/399) |
 
 `tools/render.js <source-dir> <out-dir>` turns a canvas source folder into one static HTML page per screen.
 

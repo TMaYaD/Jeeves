@@ -1,0 +1,106 @@
+/* Jeeves Design System — generated from tokens.json */
+:root, [data-theme="light"] {
+  --jeeves-primary: #2667b7;
+  --jeeves-primary-hover: #1e4f8f;
+  --jeeves-primary-soft: #eff6ff;
+  --jeeves-primary-border: #dbeafe;
+  --jeeves-primary-ink: #1d4ed8;
+  --jeeves-secondary: #1e4f8f;
+  --jeeves-tertiary: #4a5568;
+  --jeeves-neutral: #4a5568;
+  --gray-50: #f9fafb;
+  --gray-100: #f3f4f6;
+  --gray-200: #e5e7eb;
+  --gray-300: #d1d5db;
+  --gray-400: #9ca3af;
+  --gray-500: #6b7280;
+  --gray-600: #4b5563;
+  --gray-700: #374151;
+  --gray-800: #1f2937;
+  --gray-900: #111827;
+  --ink: #1a1a2e;
+  --fg-primary: var(--ink);
+  --fg-secondary: var(--gray-600);
+  --fg-muted: var(--gray-400);
+  --fg-disabled: var(--gray-300);
+  --fg-on-brand: #ffffff;
+  --bg-app: #ffffff;
+  --bg-subtle: var(--gray-50);
+  --bg-chip: var(--gray-100);
+  --bg-selected: var(--jeeves-primary-soft);
+  --border-hairline: var(--gray-100);
+  --border-default: var(--gray-200);
+  --border-strong: var(--gray-300);
+  --status-inbox: #3b82f6;
+  --status-next: #10b981;
+  --status-waiting: #f59e0b;
+  --status-blocked: #f97316;
+  --status-scheduled: #8b5cf6;
+  --status-someday: #a855f7;
+  --status-done: #10b981;
+  --danger: #ef4444;
+  --danger-soft: #fef2f2;
+  --warning: #f97316;
+  --warning-soft: #fff7ed;
+  --success: #10b981;
+  --success-soft: #ecfdf5;
+  --info: var(--jeeves-primary);
+  --info-soft: var(--jeeves-primary-soft);
+  --tag-blue-bg: #eff6ff;
+  --tag-blue-ink: #1d4ed8;
+  --tag-blue-border: #dbeafe;
+  --tag-purple-bg: #faf5ff;
+  --tag-purple-ink: #7e22ce;
+  --tag-purple-border: #f3e8ff;
+  --tag-emerald-bg: #ecfdf5;
+  --tag-emerald-ink: #047857;
+  --tag-emerald-border: #d1fae5;
+  --tag-orange-bg: #fff7ed;
+  --tag-orange-ink: #c2410c;
+  --tag-orange-border: #ffedd5;
+  --tag-pink-bg: #fdf2f8;
+  --tag-pink-ink: #be185d;
+  --tag-pink-border: #fce7f3;
+  --tag-indigo-bg: #eef2ff;
+  --tag-indigo-ink: #4338ca;
+  --tag-indigo-border: #e0e7ff;
+  --tag-teal-bg: #f0fdfa;
+  --tag-teal-ink: #0f766e;
+  --tag-teal-border: #ccfbf1;
+  --shadow-none: none;
+  --shadow-card: 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-pop: 0 8px 24px rgba(38, 103, 183, 0.18);
+  --shadow-cta: 0 10px 20px -6px rgba(37, 99, 235, 0.35);
+}
+:root {
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --radius-xxs: 2px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --font-icon: 'Material Symbols Outlined';
+}
+.jv-display { font-family: var(--font-sans); font-size: 32px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+.jv-title { font-family: var(--font-sans); font-size: 26px; font-weight: 500; line-height: 1.2; }
+.jv-h1 { font-family: var(--font-sans); font-size: 24px; font-weight: 500; line-height: 1.2; }
+.jv-h4 { font-family: var(--font-sans); font-size: 18px; font-weight: 500; }
+.jv-body { font-family: var(--font-sans); font-size: 16px; font-weight: 400; line-height: 1.5; }
+.jv-list-title { font-family: var(--font-sans); font-size: 16px; font-weight: 600; }
+.jv-list-meta { font-family: var(--font-sans); font-size: 14px; font-weight: 400; }
+.jv-eyebrow { font-family: var(--font-sans); font-size: 11px; font-weight: 700; letter-spacing: 0.16em; }
+.jv-micro-eyebrow { font-family: var(--font-sans); font-size: 10px; font-weight: 700; letter-spacing: 0.16em; }
+.jv-project-crumb { font-family: var(--font-sans); font-size: 11px; font-weight: 600; letter-spacing: 0.12em; }
+@font-face { font-family: "Manrope"; src: url("fonts/Manrope-VariableFont_wght.ttf"); font-weight: 400 800; font-style: normal; font-display: swap; }

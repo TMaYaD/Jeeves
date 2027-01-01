@@ -41,7 +41,7 @@ In build order; what each one waits for is in the issue.
 | W1 (list and Project), W4 | See my Projects and the open one side by side | [#1786](https://github.com/TMaYaD/Jeeves/issues/1786) |
 | W1 (the drawing), W2, W3 | Draw what starts after what, and change it by dragging | [#1787](https://github.com/TMaYaD/Jeeves/issues/1787) |
 
-Part of the same work, with no section here: [#1189](https://github.com/TMaYaD/Jeeves/issues/1189) (Folder names in the code), [#1785](https://github.com/TMaYaD/Jeeves/issues/1785) (removing what is left of Actions) and [#1788](https://github.com/TMaYaD/Jeeves/issues/1788) (the stored Folder type). In no issue: an Outcome beside its list (`Wide-Outcome`), which concerns every list and not only Projects.
+Part of the same work, with no section here: [#1189](https://github.com/TMaYaD/Jeeves/issues/1189) (Folder names in the code), [#1785](https://github.com/TMaYaD/Jeeves/issues/1785) (removing what is left of Actions) and [#1788](https://github.com/TMaYaD/Jeeves/issues/1788) (the stored Folder type). An Outcome beside its list (`Wide-Outcome`) concerns every list and not only Projects: see [Wide windows and the keyboard](../wide-windows/README.md), L.
 
 ## G Rules that apply everywhere
 
@@ -205,7 +205,7 @@ More screens: [The timeline: the later one comes after, with other work between]
 - **D1 Up Next** offers a later Outcome only when everything it starts after is on the Plan, and says why: "After Get quotes, which is on the Plan".
 - **D2 Taking the earlier one off** takes the later one too: "Get quotes is off the Plan, and Book the van with it" / Undo.
 - **D3 Timeline.** A thin line joins the two. A later tile dragged above the earlier one stops just below it. Other work can stand between.
-- **D4 Now and Focus Mode.** One that cannot start yet has no Start button, only its reason. Opened from its own screen, Focus Mode says what comes first and still offers "Start anyway".
+- **D4 Now and Focus Mode.** The list on Now is the tab Plan ([Wide windows and the keyboard](../wide-windows/README.md), N). One that cannot start yet has no Start button, only its reason. Opened from its own screen, Focus Mode says what comes first and still offers "Start anyway".
 - **D5 Evening Shutdown** asks about the one that could be worked on: "Book the van was planned to follow. It goes the same way as your answer." After "Done" he asks about Book the van next.
 
 Jeeves's lines, D4: "Get quotes comes first, sir." · "If I may, sir: Get quotes is not yet done." · "A little early, sir. Get quotes precedes it." Answer: "Right ho, take me there".
@@ -225,11 +225,11 @@ Jeeves's lines, D4: "Get quotes comes first, sir." · "If I may, sir: Get quotes
 
 <img src="screens/Wide-Project.png" width="560" alt="Projects: the list and the open Project side by side, with what starts after what drawn beside its words"> <img src="screens/Wide-Drag.png" width="560" alt="Adding by dragging from a ring: the sentence appears before you let go"> <img src="screens/Wide-Large.png" width="560" alt="A large Project: only the open Outcomes are drawn. Done and trashed stay as two lines"> <img src="screens/Wide-Planning.png" width="560" alt="Daily Planning: the Plan, Up Next and the timeline at once">
 
-More screens: [Dragging into a loop: refused before you let go](screens/Wide-DragLoop.png) · [Removing: select a line, and it says what it means](screens/Wide-Remove.png) · [The same by keyboard: arrows move between Outcomes, Enter on one opens its “Starts after” list](screens/Wide-Keys.png) · [Next: the same groups by Project, on the full width](screens/Wide-Next.png) · [An Outcome beside its list: the Project picker opens next to its line](screens/Wide-Outcome.png) · [840 px: the list alone. A Project opens in its place](screens/Mid-Projects.png) · [840 px: the open Project, with the lines beside the words and no separate drawing](screens/Mid-Project.png).
+More screens: [Dragging into a loop: refused before you let go](screens/Wide-DragLoop.png) · [Removing: select a line, and it says what it means](screens/Wide-Remove.png) · [The same by keyboard: arrows move between Outcomes, Enter opens one, and A opens its “Starts after” list](screens/Wide-Keys.png) · [Next: the same groups by Project, on the full width](screens/Wide-Next.png) · [An Outcome beside its list: the Project picker opens next to its line](screens/Wide-Outcome.png) · [840 px: the list alone. A Project opens in its place](screens/Mid-Projects.png) · [840 px: the open Project, with the lines beside the words and no separate drawing](screens/Mid-Project.png).
 
 - **W1 From 1200 px** the list of Projects and the open one stand side by side, with the open Outcomes drawn beside the list in the same colours. The drawing flows downwards. Focus in one frames the other. When nothing starts after anything, there is no drawing.
 - **W2 Drag from the ring under an Outcome** to another to say it starts after. This is the only dragging, and it never moves an Outcome. A loop is refused before the drop, in plain words that name the Outcomes. Boxes say "Later", not what they start after.
-- **W3 Removing:** select a line, or Tab to it and press Delete. Arrows move between Outcomes, Enter opens N4, O opens the Outcome.
+- **W3 Removing:** select a line, or Tab to it and press Delete. Arrows move between Outcomes, Enter opens the Outcome, A opens N4.
 - **W4 At 840 px** with the side menu open, the list and the Project take turns, without the drawing.
 
 ## Decisions
@@ -267,6 +267,11 @@ More screens: [Dragging into a loop: refused before you let go](screens/Wide-Dra
 
 - A time limit counts all the time logged on the Outcome. This replaces the decision of 2026-12-30 that it counts only the current next action (O5).
 - "Add next step" keeps what comes next waiting, with a tick for each, and leaves out the "Starts after" that is implied (O3).
+
+**2027-01-01**, from [Wide windows and the keyboard](../wide-windows/README.md):
+
+- On the drawing Enter opens the Outcome, as in every list, and A opens "Starts after" (W3). This replaces Enter for "Starts after" and O for the Outcome, as O is Folder everywhere.
+- Beside its list an Outcome closes with ×, and Now has the tabs Plan and Schedule (pictures `Wide-Outcome` and `Day-Now`).
 
 ## What this changes in the issues
 

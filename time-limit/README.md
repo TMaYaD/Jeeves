@@ -82,14 +82,15 @@ Jeeves's lines, A1: "That approach has had its time, sir." · "It has had the ti
 
 ## D The rest of the day
 
-<img src="screens/Now-Carried.png" width="200" alt="Carried on: two suggested times moved"> <img src="screens/Now-Any.png" width="200" alt="An Outcome that is not Timeboxed runs over: the same"> <img src="screens/Now-NoFit.png" width="200" alt="One no longer fits: it stays, flagged">
+<img src="screens/Now-Carried.png" width="200" alt="Carried on: two suggested times moved"> <img src="screens/Now-Any.png" width="200" alt="An Outcome that is not Timeboxed runs over: the same"> <img src="screens/Now-NoFit.png" width="200" alt="One no longer fits: the foot says so, and it stays in Plan">
 
 More screens: [Nothing later had to move: no notice](screens/Now-Same.png).
 
 - **D1 For every Outcome, Timeboxed or not:** when a Sprint starts and the Outcome's planned time is already used up, breaks included, the later suggested times make room, as on a calendar change. A Sprint that starts within the planned time and runs past it moves nothing. Saving a raised estimate moves them at once (E4).
 - **D2** Times the user set never move. Nor do past tiles, or the one being worked on.
 - **D3** Focus Mode stays quiet. Back on Now: "You carried on, sir, so I have moved two suggested times." (or "one suggested time.") / "Very good" / "Undo". When nothing moved there is no notice.
-- **D4** An Outcome that no longer fits stays on Today's Plan, in the "Not wholly placed" tray as built: "30m has no free time today." / "Set the time".
+- **D4** An Outcome that no longer fits stays on Today's Plan. Its row in Plan says "30m has no free time today." with "Set the time", and the foot under the schedule counts it: "1 not on the schedule" / "Show in Plan".
+- **Now has two tabs,** Plan and Schedule, in these pictures. [Wide windows and the keyboard](../wide-windows/README.md), N, says how they work.
 - **D5** The notice is about the day. An estimate that is not Timeboxed is still exceeded without comment, and its Sprints are never red.
 - **D6** A stopped approach's Sprints stay drawn as they ran, red past the limit. Its tile is an ordinary Done tile.
 
@@ -121,6 +122,10 @@ The note itself looks as it does today, in a week with limits passed and in one 
 - "Raise the estimate" opens where a whole Sprint fits, not on the first step above the time logged, which could leave only minutes (E2). Its button says "Save and start", because that is what it does (E4).
 - "We gave it the time we agreed, sir." goes: Jeeves speaks for himself only (A1). The question under his line becomes "What did it show?"
 - After an answer the user is on Now, as built (A7). The brief says Focus Mode moves on.
+
+**2027-01-01**, from [Wide windows and the keyboard](../wide-windows/README.md):
+
+- Now on a phone has the tabs Plan and Schedule, and the "Not wholly placed" tray goes (D4). Nothing about when times move has changed (D1–D3).
 
 The brief's open questions: 1 and 5 (For today, For later, and where the new tile goes) no longer arise. 2 is A5. 3 (an approach with no name) no longer arises, since the Outcome has one. 4 is S.
 
