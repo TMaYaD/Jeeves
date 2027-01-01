@@ -119,6 +119,19 @@ void main() {
     expect(await stored(), (null, 'next'));
   });
 
+  test('Undo leaves a later Project, and still puts Someday/Maybe back',
+      () async {
+    final house = await newProject('Move house');
+    final allotment = await newProject('Allotment');
+    await onMaybe();
+    final change = await put(house);
+
+    await peerWrites({'project_id': allotment});
+    await device.domain.projectDao.undoPlacement(change);
+
+    expect(await stored(), (allotment, 'maybe'));
+  });
+
   test('Undo of a take-out leaves a later take-out', () async {
     final house = await newProject('Move house');
     final allotment = await newProject('Allotment');

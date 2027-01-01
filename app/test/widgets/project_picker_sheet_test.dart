@@ -258,4 +258,45 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+
+  for (final (name, target, isExpected) in [
+    (
+      'take-out',
+      () => takeOut(),
+      isA<TakeOutOfProject>(),
+    ),
+    (
+      'a Project',
+      () => find.byKey(const Key('project_row_all_Project 03')),
+      isA<ChosenProject>()
+          .having((c) => c.projectId, 'projectId', 'Project 03'),
+    ),
+  ]) {
+    testWidgets('$name can be tapped at 320 dp and 130%, keyboard up',
+        (tester) async {
+      await open(
+        tester,
+        _projects(8),
+        currentProjectId: _projects(8).first.project.id,
+        textScale: 1.3,
+        size: const Size(320, 700),
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(target(), 100,
+          scrollable: find
+              .descendant(
+                  of: find.byType(CustomScrollView),
+                  matching: find.byType(Scrollable))
+              .first);
+      await tester.ensureVisible(target());
+      await tester.pumpAndSettle();
+      expect(target().hitTestable(), findsOneWidget);
+      await tester.tap(target());
+      await tester.pumpAndSettle();
+
+      expect(choices.single, isExpected);
+    });
+  }
 }
