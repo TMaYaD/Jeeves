@@ -14,6 +14,7 @@ Canvas (private): https://claude.ai/code/artifact/36fb8aa8-a293-4b72-a6cc-fd949a
 - **A Timeboxed Outcome differs in two things only:** how going over the limit is shown at the end, and the first set of options when it is resolved. Everything else is the same as for any Outcome, in design and in code, including how an Outcome becomes part of a Project.
 - "Add next step" stays on "Approach stopped", as on "What is next?".
 - **"Add next step" settles what comes next.** When something unfinished starts after the same Outcome, the sheet has a line for it with a tick: "Book the van starts after this". It is part of the sheet, not a question of its own.
+- **"Add next step" does not say "Starts after <this Outcome>"** when it is opened from that Outcome: it is implied. The order is still recorded as in Projects O3.
 - **Later suggested times move for every Outcome that runs over**, not only a Timeboxed one. When a Sprint starts that would run past the Outcome's planned time, later suggested times make room, and Now says so with the built notice. The notice is about the day, not the estimate: an estimate that is not Timeboxed is still exceeded without comment. This goes beyond the brief (#1117 covers only Timeboxed), so the product owner adds it to the stories.
 
 Replaced the same day by the decisions above:
