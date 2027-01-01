@@ -755,7 +755,7 @@ void main() {
       await link('o1', _large, wallMs: 2000);
       capture.clear();
 
-      await db.tagDao.outcomesWithMultipleProjects().then(
+      await db.tagDao.outcomesWithMultipleFolders().then(
             (contested) => expect(contested, isEmpty),
           );
       expect(await linkedTags('o1'), {_small, _large});
@@ -810,7 +810,7 @@ void main() {
       final assigning = _AssigningClockRegistry(
         sync,
         assign: () async {
-          await db.tagDao.enforceSingleProject('o1', _userId, _large);
+          await db.tagDao.enforceSingleFolder('o1', _userId, _large);
           capture.clear();
         },
       );

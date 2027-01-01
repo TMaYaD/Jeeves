@@ -1,5 +1,5 @@
 /// Clarifying a Capture by answering one question at a time (design
-/// `guided-clarify/v1`).
+/// `guided-clarify`).
 ///
 /// Takes the same host hooks as `ClarifyCard.forCapture`, so a host swaps one
 /// for the other on the layout setting. Every answer ends in the write the card
@@ -812,7 +812,7 @@ class GuidedChoiceRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: highlighted ? scheme.primaryContainer : scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(6),
         child: ListTile(
           leading: icon == null ? null : Icon(icon, color: iconColor),
           title: Text(label),

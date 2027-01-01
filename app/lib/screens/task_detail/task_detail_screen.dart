@@ -23,7 +23,7 @@ import '../../widgets/meta_chip.dart';
 import '../../widgets/outcome_attribute_strip.dart';
 import '../../widgets/outcome_plan_section.dart';
 import '../../widgets/outcome_labels_and_people.dart';
-import '../../widgets/project_picker.dart';
+import '../../widgets/folder_picker.dart';
 import '../../widgets/timeboxed_gate.dart';
 import '../../widgets/task_status_row.dart';
 
@@ -243,11 +243,12 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           }
 
           final tags = tagsAsync.asData?.value ?? [];
-          final projectTag = tags.where((t) => t.type == 'project').firstOrNull;
+          final folderTag =
+              tags.where((t) => t.type == folderTagType).firstOrNull;
           final sublistTag = tags.where((t) => t.type == 'sublist').firstOrNull;
           return Scaffold(
             backgroundColor: Colors.white,
-            appBar: _buildTitleBar(todo, projectTag),
+            appBar: _buildTitleBar(todo, folderTag),
             body: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -261,18 +262,18 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Project Picker Custom UI
-                      ProjectPickerWidget(
-                        currentTag: projectTag,
+                      // Folder Picker Custom UI
+                      FolderPickerWidget(
+                        currentTag: folderTag,
                         onAssign: (tag) => unawaited(fileAndReport(
                           messenger: messenger,
                           destinationNoun: 'Folder',
-                          write: () => notifier.assignProject(tag.id),
+                          write: () => notifier.assignFolder(tag.id),
                         )),
                         onClear: () => unawaited(fileAndReport(
                           messenger: messenger,
                           destinationNoun: 'Folder',
-                          write: notifier.clearProject,
+                          write: notifier.clearFolder,
                         )),
                         customChild: Padding(
                           padding: const EdgeInsets.only(bottom: 4),
@@ -282,7 +283,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                               const Icon(Icons.folder_outlined, color: Color(0xFF2563EB), size: 16),
                               const SizedBox(width: 4),
                               Text(
-                                projectTag?.name.toUpperCase() ?? 'ADD FOLDER',
+                                folderTag?.name.toUpperCase() ?? 'ADD FOLDER',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
@@ -299,7 +300,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                       // means something while the Outcome is in Someday/Maybe,
                       // so the row is there and nowhere else.
                       if (todo.intent == 'maybe') ...[
-                        ProjectPickerWidget(
+                        FolderPickerWidget(
                           key: const Key('task_detail_sublist_picker'),
                           tagType: 'sublist',
                           currentTag: sublistTag,
@@ -556,15 +557,15 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
   void _back() => context.pop();
 
   /// The screen's chrome. The bar carries the read-only identity of
-  /// the Outcome — project as the overline, title as the title — while the
-  /// body keeps the editable title field and project picker.
-  AppTitleBar _buildTitleBar(Todo todo, Tag? projectTag) {
+  /// the Outcome — folder as the overline, title as the title — while the
+  /// body keeps the editable title field and folder picker.
+  AppTitleBar _buildTitleBar(Todo todo, Tag? folderTag) {
     return AppTitleBar(
       title: todo.title,
-      overline: projectTag == null
+      overline: folderTag == null
           ? null
           : AppTitleBarOverline(
-              label: projectTag.name,
+              label: folderTag.name,
               icon: Icons.folder_outlined,
               iconColor: const Color(0xFF2563EB),
             ),
@@ -719,7 +720,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     if (onTap != null) {
       return InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: body,

@@ -296,7 +296,7 @@ void main() {
       expect(renamed.userId, _userId);
     });
 
-    test('enforceSingleProject removes old project and assigns new one',
+    test('enforceSingleFolder removes old project and assigns new one',
         () async {
       final now = DateTime.now();
       await db.into(db.todos).insert(TodosCompanion(
@@ -323,11 +323,11 @@ void main() {
 
       // Assign first project.
       expect(
-        await db.tagDao.enforceSingleProject('todo2', _userId, 'p1'),
+        await db.tagDao.enforceSingleFolder('todo2', _userId, 'p1'),
         OrganisingOutcome.organised,
       );
       // Reassign to second project.
-      await db.tagDao.enforceSingleProject('todo2', _userId, 'p2');
+      await db.tagDao.enforceSingleFolder('todo2', _userId, 'p2');
 
       // Only the second project should remain.
       final rows = await (db.select(db.todoTags)
@@ -338,7 +338,7 @@ void main() {
       expect(rows.first.userId, _userId);
     });
 
-    test('enforceSingleProject leaves the Outcome in its Folder when the chosen '
+    test('enforceSingleFolder leaves the Outcome in its Folder when the chosen '
         'Folder has gone (issue #1404)', () async {
       final now = DateTime.now();
       await db.into(db.todos).insert(TodosCompanion(
@@ -356,12 +356,12 @@ void main() {
           userId: const Value(_userId),
         ));
       }
-      await db.tagDao.enforceSingleProject('todo-gone', _userId, 'folder-a');
+      await db.tagDao.enforceSingleFolder('todo-gone', _userId, 'folder-a');
       // A sync deletes Folder B while the picker is still open.
       await db.tagDao.deleteTag('folder-b');
 
       expect(
-        await db.tagDao.enforceSingleProject('todo-gone', _userId, 'folder-b'),
+        await db.tagDao.enforceSingleFolder('todo-gone', _userId, 'folder-b'),
         OrganisingOutcome.destinationGone,
         reason: 'the write says the Folder has gone',
       );

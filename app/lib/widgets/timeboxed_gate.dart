@@ -66,7 +66,7 @@ Future<TimeboxedGateChoice?> showTimeboxedSprintGate(
     isScrollControlled: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(8)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(6)),
     ),
     builder: (_) => _TimeboxedGateSheet(
       actionText: actionText,

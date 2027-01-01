@@ -14,10 +14,10 @@ import 'database_provider.dart';
 export '../database/daos/tag_dao.dart' show TagWithCount;
 export '../models/sublist_choice.dart' show kSublistOrderPrefKey;
 
-/// Stream of all project tags.
-final projectTagsProvider = StreamProvider<List<Tag>>((ref) {
+/// Stream of all Folder tags.
+final folderTagsProvider = StreamProvider<List<Tag>>((ref) {
   final db = ref.watch(databaseProvider);
-  return db.tagDao.watchByType('project');
+  return db.tagDao.watchByType(folderTagType);
 });
 
 /// Stream of all context tags.

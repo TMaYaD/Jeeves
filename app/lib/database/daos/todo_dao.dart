@@ -1,4 +1,4 @@
-/// DAO for GTD views: next actions, waiting for, maybe, by-project, by-area.
+/// DAO for GTD views: next actions, waiting for, maybe, by-folder, by-area.
 library;
 
 import 'package:drift/drift.dart';
@@ -569,13 +569,13 @@ EXISTS (
     );
   }
 
-  /// Stream of every active Outcome carrying [projectTagId], whatever its
+  /// Stream of every active Outcome carrying [folderTagId], whatever its
   /// Intent (`next` or `maybe`): not done, not trashed.
   ///
   /// Unlike [watchNext] this applies no Next List rule and no context-tag
-  /// filter — a Project's page answers "what is in this project", so a
+  /// filter — a Folder's page answers "what is in this folder", so a
   /// someday Outcome or an actionless person-blocked one still shows.
-  Stream<List<Todo>> watchByProject(String projectTagId) {
+  Stream<List<Todo>> watchByFolder(String folderTagId) {
     return customSelect(
       'SELECT ${todoProjectionSql('todos')} FROM todos '
       'WHERE done_at IS NULL '
@@ -583,7 +583,7 @@ EXISTS (
       'AND EXISTS (SELECT 1 FROM todo_tags tt '
       '            WHERE tt.todo_id = todos.id AND tt.tag_id = ?) '
       'ORDER BY created_at',
-      variables: [Variable(projectTagId)],
+      variables: [Variable(folderTagId)],
       readsFrom: {todos, todoTags, actions},
     ).watch().map((rows) => rows.map((r) => todos.map(r.data)).toList());
   }
@@ -607,12 +607,12 @@ EXISTS (
       'SELECT ${todoProjectionSql('todos')}, '
       "(SELECT pt.tag_id FROM todo_tags pt "
       "JOIN tags ptag ON ptag.id = pt.tag_id "
-      "WHERE pt.todo_id = todos.id AND ptag.type = 'project' LIMIT 1) "
-      'AS project_tag_id, '
+      "WHERE pt.todo_id = todos.id AND ptag.type = '$folderTagType' LIMIT 1) "
+      'AS folder_tag_id, '
       "(SELECT ptag.name FROM todo_tags pt "
       "JOIN tags ptag ON ptag.id = pt.tag_id "
-      "WHERE pt.todo_id = todos.id AND ptag.type = 'project' LIMIT 1) "
-      'AS project_name, '
+      "WHERE pt.todo_id = todos.id AND ptag.type = '$folderTagType' LIMIT 1) "
+      'AS folder_name, '
       'EXISTS (SELECT 1 FROM todo_tags it '
       'WHERE it.todo_id = todos.id AND it.tag_id = ?) AS in_target '
       'FROM todos '
@@ -625,8 +625,8 @@ EXISTS (
     ).watch().map((rows) => rows
         .map((row) => BulkAddCandidate(
               outcome: todos.map(row.data),
-              projectTagId: row.read<String?>('project_tag_id'),
-              projectName: row.read<String?>('project_name'),
+              folderTagId: row.read<String?>('folder_tag_id'),
+              folderName: row.read<String?>('folder_name'),
               inTarget: row.read<int>('in_target') == 1,
             ))
         .toList());
@@ -2968,8 +2968,8 @@ class _RoutingEffects {
 class BulkAddCandidate {
   const BulkAddCandidate({
     required this.outcome,
-    this.projectTagId,
-    this.projectName,
+    this.folderTagId,
+    this.folderName,
     this.inTarget = false,
   });
 
@@ -2977,10 +2977,10 @@ class BulkAddCandidate {
   final Todo outcome;
 
   /// The id of the Folder the Outcome currently belongs to, if any.
-  final String? projectTagId;
+  final String? folderTagId;
 
   /// The name of that Folder, for the row's second line.
-  final String? projectName;
+  final String? folderName;
 
   /// Whether the Outcome already carries the target Folder or Label.
   final bool inTarget;

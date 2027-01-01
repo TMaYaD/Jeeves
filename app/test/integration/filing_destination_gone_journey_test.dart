@@ -15,7 +15,7 @@ import 'package:jeeves/providers/nudge_provider.dart';
 import 'package:jeeves/screens/task_detail/task_detail_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/widgets/filing_report.dart';
-import 'package:jeeves/widgets/project_picker.dart';
+import 'package:jeeves/widgets/folder_picker.dart';
 import 'package:jeeves/widgets/nudge_banner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -176,11 +176,11 @@ void main() {
     await insertOutcome('next');
     await _insertTag(db, 'folder-a', 'project');
     await _insertTag(db, 'folder-b', 'project');
-    await db.tagDao.enforceSingleProject('o1', 'local', 'folder-a');
+    await db.tagDao.enforceSingleFolder('o1', 'local', 'folder-a');
     await pumpDetail(tester);
     try {
       await pickAfterDeleting(
-          tester, find.byType(ProjectPickerWidget).first, 'folder-b');
+          tester, find.byType(FolderPickerWidget).first, 'folder-b');
 
       expect(find.byKey(filingDestinationGoneSnackBarKey), findsOneWidget);
       expect(find.byKey(filingFailedSnackBarKey), findsNothing);
@@ -213,10 +213,10 @@ void main() {
       (tester) async {
     await insertOutcome('next');
     await _insertTag(db, 'folder-a', 'project');
-    await db.tagDao.enforceSingleProject('o1', 'local', 'folder-a');
+    await db.tagDao.enforceSingleFolder('o1', 'local', 'folder-a');
     await pumpDetail(tester);
     try {
-      await tester.tap(find.byType(ProjectPickerWidget).first);
+      await tester.tap(find.byType(FolderPickerWidget).first);
       await tester.pumpAndSettle();
       await tester.tap(rowIn('folder-a'));
       await _settle(tester);
@@ -252,10 +252,10 @@ void main() {
     await insertOutcome('next');
     await _insertTag(db, 'folder-a', 'project');
     await _insertTag(db, 'folder-b', 'project');
-    await db.tagDao.enforceSingleProject('o1', 'local', 'folder-a');
+    await db.tagDao.enforceSingleFolder('o1', 'local', 'folder-a');
     await pumpDetail(tester);
     try {
-      await tester.tap(find.byType(ProjectPickerWidget).first);
+      await tester.tap(find.byType(FolderPickerWidget).first);
       await tester.pumpAndSettle();
       await tester.tap(rowIn('folder-b'));
       await _settle(tester);

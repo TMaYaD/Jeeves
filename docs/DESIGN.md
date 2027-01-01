@@ -6,7 +6,7 @@ This document outlines the core aesthetic and functional principles of our desig
 
 ## Reference design prototypes
 
-Six design references are canonical. Epic-level design work extends them; new surfaces must match their design language and this document's tokens:
+Seven design references are canonical. Epic-level design work extends them; new surfaces must match their design language and this document's tokens:
 
 | Project | Covers |
 |---|---|
@@ -15,13 +15,14 @@ Six design references are canonical. Epic-level design work extends them; new su
 | [Jeeves — System Trust guardrails](https://claude.ai/artifact/4cwXKxksQeWFdNesbQvAFQ) | The guardrail surfaces of TMaYaD/Jeeves#45: the Banner's Bertie buttons and swipe dismiss, the Now screen's empty-state nudge, Inbox too full, System Trust in Settings, the Weekly Review's Bypassed step — light and dark. |
 | [Day timeline and sprints](proposals/day-timeline-and-sprints-design.html) | The epic-level pass for TMaYaD/Jeeves#43, phone first and then wide: the day timeline with suggested-time tiles beside hatched calendar events, Autoflow chunking and batching, the Timeboxed switch on the estimate and its red overflow dots, Focus Mode's "Sprint N" with hint dots, short and long breaks, and the capacity bar — light and dark. Open the file in a browser. |
 | [Jeeves — Habits](https://claude.ai/artifact/PNwLJBVCVMv6QTG7MRSLRR) | Every habit surface of TMaYaD/Jeeves#400: list, detail, field editors, Check-in, Planning, Shutdown, Focus, reminders. |
-| [Places and time](https://github.com/TMaYaD/Jeeves/blob/design/places-and-time/v1/README.md) | TMaYaD/Jeeves#46: Places, Time, filters, Outcome lines, Next, rituals, devices. |
+| [Places and time](https://github.com/TMaYaD/Jeeves/blob/ec325aeeb4553a24cbd4531da6d448de8427e738/places-and-time/README.md) | TMaYaD/Jeeves#46: Places, Time, filters, Outcome lines, Next, rituals, devices. |
+| [Projects](https://github.com/TMaYaD/Jeeves/blob/ec325aeeb4553a24cbd4531da6d448de8427e738/projects/README.md) | TMaYaD/Jeeves#1340: the Projects tab and page, what starts after what, choosing a Project, the Outcome's screen, Someday/Maybe, Done and Trash, lists, Search, the day, Focus Mode, wide screens. |
 
-The first two are accessible via the claude_design MCP (`https://api.anthropic.com/v1/design/mcp`, auth via `/design-login`); the third and fifth are claude.ai canvases; the sixth is on the `design` branch.
+The first two are accessible via the claude_design MCP (`https://api.anthropic.com/v1/design/mcp`, auth via `/design-login`); the third and fifth are claude.ai canvases; the last two are on the `design` branch.
 
 ### Epic-level design precedes stories
 
-Every epic carries a **Design** section in its GitHub issue: one epic-level UX design pass, produced with the design skill in claude.ai/design, covering all surfaces the epic's stories touch. Child stories do not begin UI implementation until that pass is published and reviewed. This keeps the experience coherent instead of accreting per-story patches.
+Stories with UI work wait for an approved design; this keeps the experience coherent instead of accreting per-story patches. The [`design` branch README](https://github.com/TMaYaD/Jeeves/blob/design/README.md) says how a design is made and approved.
 
 ## Brand
 
@@ -143,10 +144,10 @@ Our brand font is **Manrope**, used consistently across every surface of the app
 The canonical radii scale is the reference design system's tokens (`jeeves.css` in the Daily Execution Layer project — see Reference design prototypes above):
 
 *   **2px** (`--radius-xxs`) — buttons: primary, soft, outline, text, icon
-*   **4px** (`--radius-xs`) — chips, tags, small meta, inputs (the default small radius)
+*   **4px** (`--radius-xs`) — chips, tags, badges, small meta, inputs, segmented controls (the default small radius)
 *   **6px** (`--radius-sm`) — cards, rows, sheets, and most surfaces (the default surface radius)
 
-**Pill radii are out** — including on chips. Only genuine circles (status dots, the sprint ring) stay circular. The 8/12/16/20px values in the shipped widgets are **migration-era legacy, deprecated for new work**; new surfaces use the 2/4/6 scale, and touched screens migrate toward it. Ruled 2026-07-16 during the epic #34/#35 design pass.
+**Pill radii are out** — including on chips. Only genuine circles (status dots, the sprint ring and its button) stay circular, and on/off switches keep Material's track, which cannot be reshaped. [`theme.dart`](../app/lib/theme.dart) gives Material's components these corners.
 
 ### Spacing
 We maintain a **normal (2)** level of spacing, balancing information density with visual comfort.
@@ -455,7 +456,7 @@ A Plan entry's suggested time, drawn at the day's scale: 1.2 px a minute in the 
 | Overlaps | A tile that covers another is drawn beside it, in lanes; any number may overlap and none hides another. A tile kept at its window's start is drawn to the right of the tile it covers. |
 | Words on a tile | A chunked piece reads "part N"; a user-set time carries a "Set by you" chip; a Timeboxed Action carries a "Timeboxed" chip; a tile that covers an event carries an "Overlaps <event>" chip, since the event stands in a column of its own; one kept at its window's start says why on a line of its own. A chip is white in every state, so its words are `#18202E`. |
 | Events | Hatched, read-only, in the column beside the tiles; the line with the time only when the event is tall enough for it. |
-| Now line | A line across the day with a pill that reads "Now" and the time. The pill is as tall as its words at the text size in force, so it never covers the line. |
+| Now line | A line across the day with a label that reads "Now" and the time. The label is as tall as its words at the text size in force, so it never covers the line. |
 | Timeboxed | A heavier bottom edge on the tile. |
 | Sprint lane | Each recorded Sprint is a bar in the lane at the real time it ran — a record, never a correction of the tile. The day's window grows to hold a Sprint that ran outside it; the planned tiles do not move. A Sprint still running is striped. |
 | Sprint count | The meta line ends with the Outcome's Sprints and their time: "2 sprints · 46m". A running Sprint counts the time since it started. A tile too short for a meta line shows the count beside its title, and drops it when the tile is too narrow for the count and the title both; the title keeps its room at the text size in force, so the count gives way first. |
@@ -571,7 +572,7 @@ are listed with their reasons.
 | `OutcomeMetaLine` | Read-only chips, ordered energy · estimate · time logged · due · place. Unset attributes omitted; the caller supplies the attributes it shows. The place chip is grey-blue and rides the Next list's rows and Daily Planning's Up Next rows. | No gestures; the containing surface owns the tap target. |
 | [`PriorityLabel`](../app/lib/widgets/priority_label.dart) | The level's word in INK on its fill, clearing WCAG AA on all three fills in any theme; 4px radius, no icon, never muted, absent with no Priority. First in the metadata of every [`OutcomeRow`](../app/lib/widgets/outcome_row.dart) and under the title on [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart). Read out as "Priority: High", so it is never heard as Energy's High, Medium or Low. | No gestures. |
 | [`AddedDuringTheDayTag`](../app/lib/widgets/added_during_the_day_tag.dart) | Text tag `Added during the day`, marking an Outcome added to the Plan during Execution rather than chosen in Planning. Last item in the row's meta line. 12sp medium `#4B5563` on `#F3F4F6`, 4px radius, no icon; the text carries the state, not colour. Shown on the Now screen's Plan list and on the Evening Shutdown unfinished-Outcome card and Settled rows. | No gestures; the containing surface owns the tap target. |
-| [`OutcomeRow`](../app/lib/widgets/outcome_row.dart) | Optional leading slot, title (normal, muted or struck), secondary line, metadata (default `OutcomeMetaLine`, preceded by the `PriorityLabel` when the Outcome has a Priority), optional trailing slot. Flat or framed with r12 border and h16/v12 padding. | Whole-row tap and long-press callbacks. No ink or chevron when no tap callback exists. |
+| [`OutcomeRow`](../app/lib/widgets/outcome_row.dart) | Optional leading slot, title (normal, muted or struck), secondary line, metadata (default `OutcomeMetaLine`, preceded by the `PriorityLabel` when the Outcome has a Priority), optional trailing slot. Flat or framed with r6 border and h16/v12 padding. | Whole-row tap and long-press callbacks. No ink or chevron when no tap callback exists. |
 | [`OutcomeReviewCard`](../app/lib/widgets/outcome_review_card.dart) | Banner (icon, text, tone), people chips, title, the `PriorityLabel` under the title when the Outcome has a Priority, current Action, notes, optional metadata and actions. Absent Action and notes are omitted. | Injected `ProcessToHandlers` or resolution buttons. |
 | [`LoggedTimeField`](../app/lib/widgets/logged_time_field.dart) | Digits only, labelled "Time spent (optional)", a `min` suffix, quick picks at 15m, 30m and 1h, an error past 600 minutes (10h), and a line for the caller's own words about the value. The caller's controller holds the value, so the caller can empty it when the card moves on. | The field on the Evening Shutdown disposition card, above Done. |
 | Outcome detail / [`OutcomeAttributeStrip`](../app/lib/widgets/outcome_attribute_strip.dart), [`OutcomeLabelsAndPeople`](../app/lib/widgets/outcome_labels_and_people.dart) | Title → editable attribute strip → Labels → people → Plan → notes. The strip uses the metadata order with shared attribute editors, and starts with Priority; the Labels and the people it waits on are the one block Task detail and Peek both draw, with the people sorted by name, ignoring case. | Each editable chip has an ancestor tap target; logged time stays read-only. |

@@ -11,7 +11,7 @@
 /// inline confirmation row is the affordance that the Capture landed — no
 /// snackbar, no navigation away from the screen the user was on. Radii follow
 /// the canonical 2/4/6 scale (DESIGN.md): 6px sheet corners, 4px input, 2px
-/// button. QuickAddBar's legacy `circular(999)` pill is not propagated.
+/// button.
 library;
 
 import 'package:flutter/material.dart';

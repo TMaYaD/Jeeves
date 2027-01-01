@@ -578,7 +578,7 @@ class _UnfinishedTasksStepState extends ConsumerState<UnfinishedTasksStep> {
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
             decoration: BoxDecoration(
               color: const Color(0xFFF9FAFB),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(6),
               border: Border.all(color: const Color(0xFFE5E7EB)),
             ),
             child: LoggedTimeField(
@@ -710,13 +710,13 @@ class _ResolutionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: color.withAlpha(isPreviouslySelected ? 40 : 20),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(6),
       child: InkWell(
         onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(6),
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(6),
             border: Border.all(
               color: isPreviouslySelected ? color : Colors.transparent,
               width: isPreviouslySelected ? 2.0 : 0.0,
@@ -730,7 +730,7 @@ class _ResolutionButton extends StatelessWidget {
                 height: 36,
                 decoration: BoxDecoration(
                   color: color.withAlpha(40),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(4),
                 ),
                 child: Icon(icon, size: 18, color: color),
               ),

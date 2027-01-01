@@ -7,7 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
 import 'package:jeeves/providers/database_provider.dart';
-import 'package:jeeves/screens/project/project_screen.dart';
+import 'package:jeeves/screens/folder/folder_screen.dart';
 import '../helpers/record_surface_test_helpers.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
@@ -31,20 +31,20 @@ Future<void> _tag(GtdDatabase db, String todoId, String tagId,
 void main() {
   setUpAll(configureSqliteForTests);
 
-  group('ProjectScreen', () {
+  group('FolderScreen', () {
     late GtdDatabase db;
 
     setUp(() => db = openInMemoryDb());
     tearDown(() async => db.close());
 
     Widget buildScreen() => buildRecordSurfaceApp(db,
-        path: '/projects/proj',
-        screen: const ProjectScreen(projectTagId: 'proj'),
+        path: '/folders/proj',
+        screen: const FolderScreen(folderTagId: 'proj'),
         // The shell hosts a Folder unfiltered: no funnel, no sidebar, no strip.
         filtered: false);
 
     testWidgets(
-        'lists every active Outcome in the project — Next, Maybe and '
+        'lists every active Outcome in the folder — Next, Maybe and '
         'actionless person-blocked — and nothing else', (tester) async {
       await insertClarifiedTodo(db, id: 'n', title: 'Next outcome');
       await _tag(db, 'n', 'proj');
@@ -61,7 +61,7 @@ void main() {
       await _tag(db, 't', 'proj');
       await db.todoDao.setIntent('t', Intent.trash);
       await insertClarifiedTodo(db, id: 'u', title: 'Untagged outcome');
-      await insertClarifiedTodo(db, id: 'o', title: 'Other project outcome');
+      await insertClarifiedTodo(db, id: 'o', title: 'Other folder outcome');
       await _tag(db, 'o', 'other');
 
       await tester.pumpWidget(buildScreen());
@@ -74,12 +74,12 @@ void main() {
       expect(find.text('Done outcome'), findsNothing);
       expect(find.text('Trashed outcome'), findsNothing);
       expect(find.text('Untagged outcome'), findsNothing);
-      expect(find.text('Other project outcome'), findsNothing);
+      expect(find.text('Other folder outcome'), findsNothing);
 
       await disposeScreen(tester);
     });
 
-    testWidgets('shows the empty state for a project with no Outcomes',
+    testWidgets('shows the empty state for a folder with no Outcomes',
         (tester) async {
       await db.tagDao.upsertTag(const TagsCompanion(
           id: Value('proj'),
@@ -101,11 +101,11 @@ void main() {
     // nowhere to land. This one does, and the assertions name the destination.
     Widget buildScreenWithNextActions() {
       final router = GoRouter(
-        initialLocation: '/projects/proj',
+        initialLocation: '/folders/proj',
         routes: [
           GoRoute(
-            path: '/projects/proj',
-            builder: (_, _) => const ProjectScreen(projectTagId: 'proj'),
+            path: '/folders/proj',
+            builder: (_, _) => const FolderScreen(folderTagId: 'proj'),
           ),
           GoRoute(
             path: '/next-actions',
@@ -119,9 +119,9 @@ void main() {
       );
     }
 
-    testWidgets('leaves for Next Actions when its project does not exist',
+    testWidgets('leaves for Next Actions when its folder does not exist',
         (tester) async {
-      // No `proj` tag row: the project was merged away or deleted elsewhere.
+      // No `proj` tag row: the folder was merged away or deleted elsewhere.
       await tester.pumpWidget(buildScreenWithNextActions());
       await settleWithRealAsync(tester, rounds: 2);
 
@@ -131,7 +131,7 @@ void main() {
       await disposeScreen(tester);
     });
 
-    testWidgets('leaves for Next Actions when its project is deleted while '
+    testWidgets('leaves for Next Actions when its folder is deleted while '
         'the page is open', (tester) async {
       await db.tagDao.upsertTag(const TagsCompanion(
           id: Value('proj'),

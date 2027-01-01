@@ -42,7 +42,7 @@ import 'package:jeeves/widgets/next_action_dialog.dart';
 import 'package:jeeves/widgets/outcome_suggestion_row.dart';
 import 'package:jeeves/widgets/person_tag_picker.dart';
 import 'package:jeeves/widgets/process_to_handlers.dart';
-import 'package:jeeves/widgets/project_picker.dart';
+import 'package:jeeves/widgets/folder_picker.dart';
 import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/tag_text.dart';
 
@@ -373,7 +373,7 @@ Widget _harness(
       contextTagsWithCountProvider.overrideWith((_) => Stream.value([
         for (final t in contextTags) TagWithCount(tag: t, count: 0),
       ])),
-      projectTagsProvider.overrideWith((_) => Stream.value(projectTags)),
+      folderTagsProvider.overrideWith((_) => Stream.value(projectTags)),
       taskTagsProvider(todo.id).overrideWith(
         (_) => taskTagsStream ?? Stream.value(const <Tag>[]),
       ),
@@ -422,7 +422,7 @@ List<Override> _captureOverrides(
       contextTagsWithCountProvider.overrideWith((_) => Stream.value([
         for (final t in contextTags) TagWithCount(tag: t, count: 0),
       ])),
-      projectTagsProvider.overrideWith((_) => Stream.value(projectTags)),
+      folderTagsProvider.overrideWith((_) => Stream.value(projectTags)),
     ];
 
 /// Harness for the Inbox surface: a Capture on its first pass. Routing creates
@@ -1596,7 +1596,7 @@ void main() {
       // pickers would still pass the two assertions above.
       final projectHeadingY = tester.getTopLeft(find.text('FOLDER')).dy;
       final projectPickerY =
-          tester.getTopLeft(find.byType(ProjectPickerWidget)).dy;
+          tester.getTopLeft(find.byType(FolderPickerWidget)).dy;
       final labelsHeadingY = tester.getTopLeft(find.text('LABELS')).dy;
       final labelPickerY =
           tester.getTopLeft(find.byType(ContextTagPickerWidget)).dy;
@@ -1706,7 +1706,7 @@ void main() {
       final joined = await _joinedTagIds(db, 't-proj-switch');
       expect(joined, contains('p2'));
       expect(joined, isNot(contains('p1')),
-          reason: 'enforceSingleProject swaps the old project for the new one');
+          reason: 'enforceSingleFolder swaps the old project for the new one');
     });
 
     // Orthogonality invariant (ARCHITECTURE.md): tag edits must not touch the
@@ -1945,7 +1945,7 @@ void main() {
         // closed lists the same project names.
         expect(
           tester
-              .widget<ProjectPickerWidget>(find.byType(ProjectPickerWidget))
+              .widget<FolderPickerWidget>(find.byType(FolderPickerWidget))
               .currentTag
               ?.name,
           'Alpha',
@@ -1977,7 +1977,7 @@ void main() {
         expect(await _joinedTagIds(db, 't-proj-remove-fails'), contains('p1'));
         expect(
           tester
-              .widget<ProjectPickerWidget>(find.byType(ProjectPickerWidget))
+              .widget<FolderPickerWidget>(find.byType(FolderPickerWidget))
               .currentTag
               ?.name,
           'Alpha',

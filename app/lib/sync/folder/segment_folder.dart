@@ -2,8 +2,9 @@
 ///
 /// The plugin reads and writes only through this, using `/`-separated paths
 /// relative to the chosen folder. The production implementations are
-/// [DirectorySegmentFolder] (`dart:io`) and, on Android, [AndroidSegmentFolder]
-/// over the `jeeves/folder` platform channel. Both are real implementations of
+/// [DirectorySegmentFolder] (`dart:io`), `MacSegmentFolder` over it with the
+/// Mac's access to a picked folder, and, on Android, [AndroidSegmentFolder]
+/// over the `jeeves/folder` platform channel. All are real implementations of
 /// the same contract, so nothing here is a mock.
 ///
 /// Everything read back through it is untrusted input (another app or the file

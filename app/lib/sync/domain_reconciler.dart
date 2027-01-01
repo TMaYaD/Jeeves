@@ -64,7 +64,7 @@ class DomainReconciler {
   /// Reduced state, read for two things: the last-asserted `(name, type)` of a
   /// Tag entity whose row is gone (recoverable nowhere else; without it
   /// duplicates stay on screen for ever), and the clock of each `todo_tags` link
-  /// (to pick the most recently assigned Project link as the survivor). It is a
+  /// (to pick the most recently assigned Folder link as the survivor). It is a
   /// deliberately widened seam (a domain repair reading the sync substrate),
   /// reviewed as such rather than absorbed as a detail.
   final CollectionRegistry registry;
@@ -120,23 +120,23 @@ class DomainReconciler {
   /// at most one of each, and the two passes are independent — a Folder and a
   /// Sublist are different types, so neither displaces the other.
   Future<void> resolveMultipleExclusiveLinks() async {
-    await resolveMultipleExclusiveLinksOfType('project');
+    await resolveMultipleExclusiveLinksOfType(folderTagType);
     await resolveMultipleExclusiveLinksOfType('sublist');
   }
 
-  /// Leave each Outcome with one Project: the link with the greatest clock wins
+  /// Leave each Outcome with one Folder: the link with the greatest clock wins
   /// (ties go to the smaller tag id), and every other link is unassigned through
   /// [TagDao.unassignTag] so the tombstone travels to peers.
-  Future<void> resolveMultipleProjects() =>
-      resolveMultipleExclusiveLinksOfType('project');
+  Future<void> resolveMultipleFolders() =>
+      resolveMultipleExclusiveLinksOfType(folderTagType);
 
   /// Leave each Outcome with one link of the exclusive [type]: the link with
   /// the greatest clock wins (ties go to the smaller tag id), and every other
   /// link is unassigned through [TagDao.unassignTag] so the tombstone travels
   /// to peers.
   ///
-  /// Each link is its own sync entity, so two devices assigning different Projects
-  /// author entities last-write-wins never compares; the writer's single-Project
+  /// Each link is its own sync entity, so two devices assigning different Folders
+  /// author entities last-write-wins never compares; the writer's single-Folder
   /// rule can only remove links its own device can see. The winner is not
   /// re-asserted: that would stamp it "now" and beat a genuinely later assignment
   /// from a device still offline. An Outcome with a link that has no clock at all

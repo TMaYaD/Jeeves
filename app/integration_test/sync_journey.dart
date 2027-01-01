@@ -72,9 +72,19 @@ Future<void> enterCredentials(WidgetTester tester) async {
   await _enter(tester, 'password_field', _given('JEEVES_SYNC_PASSWORD'));
 }
 
+/// Scrolls Settings to the row keyed [key]: the list builds only what is near
+/// the screen, and how far down a row is differs between platforms.
+Future<void> _scrollToSettingsRow(WidgetTester tester, String key) =>
+    scrollSettingsTo(tester, find.byKey(Key(key)));
+
+Future<void> _tapSettingsRow(WidgetTester tester, String key) async {
+  await _scrollToSettingsRow(tester, key);
+  await tapKey(tester, key);
+}
+
 Future<void> _openEnrolment(WidgetTester tester) async {
   await openFromDrawer(tester, 'Settings');
-  await tapKey(tester, 'enrolment_ceremony_tile');
+  await _tapSettingsRow(tester, 'enrolment_ceremony_tile');
 }
 
 /// From the finished enrolment screen back to the list.
@@ -93,21 +103,20 @@ Future<void> _leaveEnrolment(WidgetTester tester) async {
 /// sync. Ends where it began.
 Future<void> _expectSetUp(WidgetTester tester) async {
   await openFromDrawer(tester, 'Settings');
-  await waitFor(tester, find.byKey(const Key('sign_out_tile')));
+  await _scrollToSettingsRow(tester, 'sign_out_tile');
   expect(find.byKey(const Key('sign_in_to_sync_tile')), findsNothing);
   expect(find.byKey(const Key('enrolment_ceremony_tile')), findsNothing);
   await goBack(tester);
 }
 
-/// Waits until the drawer's indicator says synced, and leaves the Inbox open.
-Future<void> _waitForHealthySync(WidgetTester tester) async {
+/// Waits until the drawer's indicator says [status], and leaves the Inbox open.
+Future<void> waitForSyncStatus(WidgetTester tester, SyncStatus status) async {
   await tapWhenReady(tester, find.byTooltip('Open navigation menu'));
   await waitFor(
     tester,
     find.byWidgetPredicate(
       (widget) =>
-          widget is SyncIndicator &&
-          widget.indication?.status == SyncStatus.synced,
+          widget is SyncIndicator && widget.indication?.status == status,
     ),
     timeout: _serverWork,
   );
@@ -150,7 +159,7 @@ Future<void> _found(WidgetTester tester) async {
   await planTheDay(tester, firstOutcome);
 
   await openFromDrawer(tester, 'Settings');
-  await tapKey(tester, 'sign_in_to_sync_tile');
+  await _tapSettingsRow(tester, 'sign_in_to_sync_tile');
   await tapWhenReady(tester, find.text("Don't have an account? Create one"));
   await waitFor(tester, find.byKey(const Key('create_account_button')));
   await enterCredentials(tester);
@@ -170,7 +179,7 @@ Future<void> _found(WidgetTester tester) async {
   await _leaveEnrolment(tester);
 
   await _expectSetUp(tester);
-  await _waitForHealthySync(tester);
+  await waitForSyncStatus(tester, SyncStatus.synced);
 }
 
 Future<void> _offline(WidgetTester tester) async {
@@ -197,7 +206,7 @@ Future<void> _online(WidgetTester tester) async {
   await _expectOn(tester, 'Now', [firstOutcome, offlineOutcome]);
   await _expectOn(tester, 'Inbox', [firstCapture, offlineCapture]);
   await _expectSetUp(tester);
-  await _waitForHealthySync(tester);
+  await waitForSyncStatus(tester, SyncStatus.synced);
 
   // The script now brings in the other device. Nothing is relaunched or
   // reopened here: what that device makes has to arrive by itself.
@@ -222,14 +231,14 @@ Future<void> _join(WidgetTester tester) async {
   await _leaveEnrolment(tester);
 
   await _expectSetUp(tester);
-  await _waitForHealthySync(tester);
+  await waitForSyncStatus(tester, SyncStatus.synced);
   await _expectOn(
       tester, 'Inbox', [firstCapture, offlineCapture, otherDeviceCapture]);
   await _expectOn(tester, 'Next', [firstOutcome, offlineOutcome]);
   await _expectOn(tester, 'Now', [firstOutcome, offlineOutcome]);
 
   await openFromDrawer(tester, 'Settings');
-  await tapKey(tester, 'sign_out_tile');
+  await _tapSettingsRow(tester, 'sign_out_tile');
   await tapWhenReady(
     tester,
     find.descendant(
@@ -237,7 +246,15 @@ Future<void> _join(WidgetTester tester) async {
       matching: find.text('Sign out'),
     ),
   );
-  await waitFor(tester, find.byKey(const Key('sign_in_to_sync_tile')));
+  // Signing out changes the rows: wait for that before looking for the new one.
+  final signOut =
+      find.byKey(const Key('sign_out_tile'), skipOffstage: false);
+  final deadline = DateTime.now().add(const Duration(seconds: 30));
+  while (signOut.evaluate().isNotEmpty) {
+    if (DateTime.now().isAfter(deadline)) fail('Never signed out');
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await _scrollToSettingsRow(tester, 'sign_in_to_sync_tile');
 }
 
 /// The runs that sync, each over the started app.

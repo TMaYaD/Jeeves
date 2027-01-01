@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../database/gtd_database.dart' show Tag;
+import '../../database/gtd_database.dart' show Tag, folderTagType;
 import '../../providers/sublist_review_provider.dart';
 import '../../providers/synced_preferences_provider.dart';
 import '../../providers/tags_provider.dart';
@@ -10,7 +10,7 @@ import '../../widgets/capture/capture_action.dart';
 import '../common/tag_management_sheet.dart';
 
 /// The kinds of entry the user can manage from Settings. Each maps to a
-/// `tags.type` value: Labels are `context` rows, Projects `project`, People
+/// `tags.type` value: Labels are `context` rows, Folders `project`, People
 /// `person`, Sublists `sublist`.
 enum TagManagementKind {
   tags(
@@ -19,9 +19,9 @@ enum TagManagementKind {
     title: 'Labels',
     emptyText: 'No labels yet.',
   ),
-  projects(
-    type: 'project',
-    routePath: '/manage/projects',
+  folders(
+    type: folderTagType,
+    routePath: '/manage/folders',
     title: 'Folders',
     emptyText: 'No folders yet.',
   ),
@@ -107,7 +107,7 @@ class TagManagementScreen extends ConsumerWidget {
                   isScrollControlled: true,
                   shape: const RoundedRectangleBorder(
                     borderRadius:
-                        BorderRadius.vertical(top: Radius.circular(16)),
+                        BorderRadius.vertical(top: Radius.circular(6)),
                   ),
                   builder: (_) => TagManagementSheet(tag: row.tag),
                 ),
@@ -189,7 +189,7 @@ class _SublistManagementScreen extends ConsumerWidget {
                   isScrollControlled: true,
                   shape: const RoundedRectangleBorder(
                     borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(16),
+                      top: Radius.circular(6),
                     ),
                   ),
                   builder: (_) => TagManagementSheet(tag: sublist),

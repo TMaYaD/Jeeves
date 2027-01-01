@@ -33,7 +33,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
             SnackBar(
               content: Text(
                 'Imported ${r.importedCount} tasks'
-                '${r.projectTagsCreated > 0 ? ', ${r.projectTagsCreated} folders created' : ''}'
+                '${r.folderTagsCreated > 0 ? ', ${r.folderTagsCreated} folders created' : ''}'
                 '${r.skippedCount > 0 ? ' (${r.skippedCount} skipped)' : ''}'
                 '${r.failedRecords.isNotEmpty ? ' — ${r.failedRecords.length} left out' : ''}',
               ),
@@ -124,7 +124,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
                 color: const Color(0xFFEFF6FF),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: const Color(0xFFBFDBFE)),
               ),
               child: Row(
@@ -170,7 +170,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: const Color(0xFFFECACA)),
               ),
               child: Row(
@@ -215,7 +215,7 @@ class _FormatInfoCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(color: const Color(0xFFE5E7EB)),
       ),
       child: Row(
@@ -254,7 +254,7 @@ class _SummaryCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xFFF0FDF4),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(color: const Color(0xFFBBF7D0)),
       ),
       child: Column(
@@ -293,7 +293,7 @@ class _SummaryCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           _SummaryRow(label: 'Tasks imported', value: result.importedCount),
-          _SummaryRow(label: 'Folders created', value: result.projectTagsCreated),
+          _SummaryRow(label: 'Folders created', value: result.folderTagsCreated),
           if (result.skippedCount > 0)
             _SummaryRow(label: 'Items skipped', value: result.skippedCount),
           if (result.failedRecords.isNotEmpty) ...[

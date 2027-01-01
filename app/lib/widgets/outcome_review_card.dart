@@ -46,7 +46,7 @@ class OutcomeReviewCard extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(6),
             border: Border.all(color: const Color(0xFFE5E7EB)),
           ),
           child: Column(
@@ -142,7 +142,7 @@ class _PersonTagChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: const Color(0xFFF3E8FF),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: const Color(0xFFE9D5FF)),
       ),
       child: Row(
@@ -187,7 +187,7 @@ class OutcomeReviewBanner extends StatelessWidget {
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       color: backgroundColor,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(6),
       border: Border.all(color: borderColor),
     ),
     child: Row(

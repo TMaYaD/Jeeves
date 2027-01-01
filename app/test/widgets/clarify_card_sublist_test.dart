@@ -114,7 +114,7 @@ Widget _captureHarness(
       contextTagsWithCountProvider.overrideWith(
         (_) => Stream.value(const <TagWithCount>[]),
       ),
-      projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+      folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
     ],
     child: MaterialApp(
       home: Scaffold(
@@ -143,7 +143,7 @@ Widget _outcomeHarness(
       contextTagsWithCountProvider.overrideWith(
         (_) => Stream.value(const <TagWithCount>[]),
       ),
-      projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+      folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       taskTagsProvider(
         todo.id,
       ).overrideWith((_) => Stream.value(const <Tag>[])),

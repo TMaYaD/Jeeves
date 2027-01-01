@@ -966,6 +966,19 @@ void main() {
           collectionCodecs[tagsCollection]!.columns.keys.toSet());
     });
 
+    test('a Folder authored through folderTagType travels as project', () async {
+      // The constant names the stored `tags.type` of a Folder, and the stored
+      // value has not changed: a row, an op and an export still carry the
+      // literal 'project'.
+      await db.tagDao.upsertTag(const TagsCompanion(
+        name: Value('Home'),
+        type: Value(folderTagType),
+        userId: Value(_userId),
+      ));
+      final op = only(tagsCollection);
+      expect(op.fields['type'], 'project');
+    });
+
     test('creation asserts the row; a colour edit asserts only the colour',
         () async {
       final tagId = await db.tagDao.findOrCreateTag('errand', 'context', _userId);
@@ -1041,13 +1054,13 @@ void main() {
       expect(byKey, hasLength(3));
     });
 
-    test('enforceSingleProject tombstones the displaced project link', () async {
+    test('enforceSingleFolder tombstones the displaced project link', () async {
       final outcome = await seedOutcome();
       final first = await db.tagDao.findOrCreateTag('p1', 'project', _userId);
       final second = await db.tagDao.findOrCreateTag('p2', 'project', _userId);
-      await db.tagDao.enforceSingleProject(outcome, _userId, first);
+      await db.tagDao.enforceSingleFolder(outcome, _userId, first);
       capture.clear();
-      await db.tagDao.enforceSingleProject(outcome, _userId, second);
+      await db.tagDao.enforceSingleFolder(outcome, _userId, second);
       final byKey = {
         for (final op in capture.forCollection(todoTagsCollection))
           op.entityId: op.tombstone,
@@ -1064,7 +1077,7 @@ void main() {
       capture.clear();
 
       await db.tagDao.assignTagToOutcomes({a, b}, tag, _userId);
-      await db.tagDao.setProjectForOutcomes({a, b}, project, _userId);
+      await db.tagDao.setFolderForOutcomes({a, b}, project, _userId);
       await db.tagDao.removeTagFromOutcomes({a, b}, tag);
 
       expect(capture.recorded.map((o) => o.collection).toSet(),
@@ -1137,10 +1150,10 @@ void main() {
       final project =
           await db.tagDao.findOrCreateTag('Move house', 'project', _userId);
       final notifier = notifierFor(id);
-      await notifier.assignProject(project);
+      await notifier.assignFolder(project);
       capture.clear();
 
-      expect(await notifier.clearProject(), OrganisingOutcome.organised);
+      expect(await notifier.clearFolder(), OrganisingOutcome.organised);
 
       final junction = only(todoTagsCollection);
       expect(junction.entityId, todoTagIdFor(id, project));
