@@ -28,6 +28,7 @@ import 'package:jeeves/providers/auth_provider.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_provider.dart';
+import 'package:jeeves/providers/sprint_indicator_host.dart';
 import 'package:jeeves/providers/sprint_timer_provider.dart';
 import 'package:jeeves/providers/sync_stack_provider.dart';
 import 'package:jeeves/router.dart';
@@ -207,6 +208,8 @@ void main() {
         authTokenProvider.overrideWith(_SignedOut.new),
         nudgeNotificationDebounceProvider.overrideWithValue(Duration.zero),
         clockProvider.overrideWithValue(clock),
+        // Its Sprints are not to reach for the machine's own bus.
+        sprintIndicatorSurfaceProvider.overrideWithValue(null),
       ],
     );
     openContainer = container;

@@ -30,6 +30,13 @@ bool get ongoingFocusNotificationSupported =>
     const {TargetPlatform.android, TargetPlatform.iOS}
         .contains(defaultTargetPlatform);
 
+/// Whether a computer shows the running Sprint outside Jeeves' window, in the
+/// menu bar, on the taskbar or in the tray: macOS, Windows and Linux.
+bool get sprintIndicatorSupported =>
+    !kIsWeb &&
+    const {TargetPlatform.macOS, TargetPlatform.windows, TargetPlatform.linux}
+        .contains(defaultTargetPlatform);
+
 /// Whether notifications here are Windows toasts, which the plugin handles
 /// unlike any other platform's.
 bool get windowsToastNotifications =>

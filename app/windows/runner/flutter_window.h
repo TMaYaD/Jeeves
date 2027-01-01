@@ -8,6 +8,7 @@
 
 #include <memory>
 
+#include "sprint_indicator.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -34,6 +35,9 @@ class FlutterWindow : public Win32Window {
   // Answers lib/services/windows_shell.dart.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       shell_channel_;
+
+  // The running Sprint on the taskbar and in the tray.
+  std::unique_ptr<SprintIndicator> sprint_indicator_;
 
   void RegisterShellChannel();
 

@@ -32,12 +32,14 @@ on:
       - "infra/ci/sync-server.sh"
       - "infra/ci/macos-share-queue-check.sh"
       - "infra/ci/macos-share-check.sh"
+      - "infra/ci/macos-sprint-indicator-check.sh"
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
       - "infra/ci/windows-toast-launch-check.ps1"
+      - "infra/ci/windows-sprint-indicator-check.ps1"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -69,12 +71,14 @@ on:
       - "infra/ci/sync-server.sh"
       - "infra/ci/macos-share-queue-check.sh"
       - "infra/ci/macos-share-check.sh"
+      - "infra/ci/macos-sprint-indicator-check.sh"
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
       - "infra/ci/windows-toast-launch-check.ps1"
+      - "infra/ci/windows-sprint-indicator-check.ps1"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -196,6 +200,9 @@ jobs:
               - 'infra/ci/sync-server.sh'
               - 'infra/ci/macos-share-queue-check.sh'
               - 'infra/ci/macos-share-check.sh'
+              - 'infra/ci/macos-sprint-indicator-check.sh'
+              - 'app/lib/services/sprint_indicator*.dart'
+              - 'app/lib/providers/sprint_indicator_host.dart'
               - 'infra/ci/macos-sandbox-denials.sh'
               - 'infra/ci/share-to-jeeves.swift'
               - 'Makefile'
@@ -245,6 +252,9 @@ jobs:
               - 'app/test/live_server/**'
               - 'infra/ci/sync-server.sh'
               - 'infra/ci/windows-toast-launch-check.ps1'
+              - 'infra/ci/windows-sprint-indicator-check.ps1'
+              - 'app/lib/services/sprint_indicator*.dart'
+              - 'app/lib/providers/sprint_indicator_host.dart'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
             # What can break the Linux app: as for the Windows app.
@@ -281,6 +291,10 @@ jobs:
               - 'app/lib/services/running_app_notification_schedule.dart'
               - 'app/lib/services/linux_notification_client*.dart'
               - 'app/lib/services/linux_shell.dart'
+              - 'app/lib/services/linux_sprint_indicator*.dart'
+              - 'app/lib/services/sprint_indicator*.dart'
+              - 'app/lib/providers/sprint_indicator_host.dart'
+              - 'app/test/helpers/test_status_notifier_host.dart'
               - 'app/lib/providers/location_source_provider.dart'
               - 'app/lib/services/geofence_registrar_io.dart'
               - 'app/lib/services/calendar/calendar_source_io.dart'
@@ -752,6 +766,18 @@ jobs:
       - name: Check sharing into Jeeves
         run: ./infra/ci/macos-share-check.sh /Applications/Jeeves.app
 
+      # The running Sprint's item in the real menu bar, clicked (#1487). A
+      # program of its own, built as the development app, which the step below
+      # builds again as itself.
+      - name: Build the app that shows a Sprint
+        working-directory: app
+        run: flutter build macos --debug -t integration_test/sprint_indicator_launch.dart
+
+      - name: Click the running Sprint in the menu bar
+        run: >-
+          ./infra/ci/macos-sprint-indicator-check.sh
+          "app/build/macos/Build/Products/Debug/Jeeves dev.app"
+
       # The build folder's debug app is a test build until it is built again.
       - name: Build the development app
         working-directory: app
@@ -868,6 +894,14 @@ jobs:
       - name: Press toast buttons
         run: ./infra/ci/windows-toast-launch-check.ps1
 
+      - name: Build the app that shows a Sprint
+        working-directory: app
+        run: flutter build windows --debug -t integration_test/sprint_indicator_launch.dart
+
+      # The running Sprint's icon in the real tray, pressed (#1487).
+      - name: Press the running Sprint in the tray
+        run: ./infra/ci/windows-sprint-indicator-check.ps1
+
       # Windows drops a toast without telling the app; its own log says why.
       - name: Say what Windows did with the toasts
         if: failure()
@@ -942,7 +976,7 @@ jobs:
         run: ./infra/ci/linux-bundle-check.sh app/build/linux/jeeves-linux-x64.tar.gz
 
       - name: Install a display, a window manager and a session bus
-        run: sudo apt-get install -y xvfb openbox wmctrl dbus
+        run: sudo apt-get install -y xvfb openbox wmctrl x11-utils dbus
 
       - name: Build the sync journey as a release app
         working-directory: app
