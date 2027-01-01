@@ -505,7 +505,7 @@
  },
  {
   "name": "Wide-Keys",
-  "title": "The same by keyboard: arrows move between Outcomes, Enter on one opens its “Starts after” list",
+  "title": "The same by keyboard: arrows move between Outcomes, Enter opens one, and A opens its “Starts after” list",
   "x": 6080,
   "y": 0
  },

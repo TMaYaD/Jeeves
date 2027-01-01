@@ -1,0 +1,644 @@
+[
+ {
+  "name": "Main",
+  "title": "Next with an Outcome open beside it: the open row is tinted with a bar, the ring is where the keyboard is",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Next-Done",
+  "title": "Marked Done: the same Outcome stays open and says so, and the keyboard is on the next row",
+  "x": 1520,
+  "y": 0
+ },
+ {
+  "name": "Inbox-Open",
+  "title": "Inbox with a Capture open: the clarify questions beside the list, each answer on a number key",
+  "x": 3040,
+  "y": 0
+ },
+ {
+  "name": "Nav-Rail",
+  "title": "The sidebar folded to icons: the page takes the room, and Inbox keeps its count",
+  "x": 0,
+  "y": 1243
+ },
+ {
+  "name": "Nav-Rail-Hover",
+  "title": "Pointed at, it opens over the page. Nothing beneath it moves, and every row stays at its height",
+  "x": 1520,
+  "y": 1243
+ },
+ {
+  "name": "Nav-Rail-840",
+  "title": "From 840 to 1199: folding the sidebar makes two panes, here at 840. Opening it goes back to one page",
+  "x": 3040,
+  "y": 1243
+ },
+ {
+  "name": "Now-Wide",
+  "title": "Now: a faint band joins each Outcome to its place in the day. The one you are on is stronger. The list runs in the schedule’s order, so bands never cross",
+  "x": 0,
+  "y": 2486
+ },
+ {
+  "name": "Now-Open",
+  "title": "Now with an Outcome open: it covers the schedule until it is closed",
+  "x": 1520,
+  "y": 2486
+ },
+ {
+  "name": "Now-Phone-Plan",
+  "title": "Now on a phone, Plan: the list, with every action",
+  "x": 3040,
+  "y": 2486
+ },
+ {
+  "name": "Now-Phone-Switch",
+  "title": "Changing tabs: each Outcome travels from its row to its place in the day, along the curve of the bands. It plays in a loop here",
+  "x": 3480,
+  "y": 2486
+ },
+ {
+  "name": "Now-Phone-Schedule",
+  "title": "Now on a phone, Schedule: the day by the clock",
+  "x": 3920,
+  "y": 2486
+ },
+ {
+  "name": "Now-Three-1440",
+  "title": "At 1440 with the sidebar folded, an open Outcome gets a pane of its own and the schedule stays",
+  "x": 0,
+  "y": 3729
+ },
+ {
+  "name": "Now-Three-1920",
+  "title": "From 1640 the same three panes fit with the sidebar open, here at 1920",
+  "x": 1520,
+  "y": 3729
+ },
+ {
+  "name": "Next-Mid",
+  "title": "Next at 840: one page beside the sidebar",
+  "x": 0,
+  "y": 4972
+ },
+ {
+  "name": "Next-Mid-Open",
+  "title": "The Outcome opens in the list’s place, and Back or Esc returns to its row",
+  "x": 920,
+  "y": 4972
+ },
+ {
+  "name": "Now-Mid",
+  "title": "Now at 840: the sidebar stays and the page keeps the two tabs",
+  "x": 1840,
+  "y": 4972
+ },
+ {
+  "name": "Now-Rail-840",
+  "title": "Now at 840 with the sidebar folded: the list and the schedule together, so no tabs",
+  "x": 2760,
+  "y": 4972
+ },
+ {
+  "name": "Focus-Start",
+  "title": "Start pressed: Today’s Schedule slides to the first pane and narrows, and the clock follows it in. It plays in a loop here",
+  "x": 0,
+  "y": 6215
+ },
+ {
+  "name": "Focus-Wide",
+  "title": "Focus Mode: the day’s schedule in the first pane, the sprint clock and the notes in the other",
+  "x": 1520,
+  "y": 6215
+ },
+ {
+  "name": "Ritual-Wide",
+  "title": "A ritual step: everything it deals with on the left, each with what you decided. Click one to go to it",
+  "x": 0,
+  "y": 7458
+ },
+ {
+  "name": "Ritual-Mid",
+  "title": "The same step at 840: the list is narrower, and still there",
+  "x": 1520,
+  "y": 7458
+ },
+ {
+  "name": "Keys",
+  "title": "The list of keys, on ?. It opens with the keys for the page you are on",
+  "x": 0,
+  "y": 8701
+ },
+ {
+  "name": "Capture-Over",
+  "title": "Control, Command and J, over any app: write, Enter, back to work",
+  "x": 1520,
+  "y": 8701
+ },
+ {
+  "name": "Nav-Edge",
+  "title": "Folding the sidebar: a small arrow on its line. The corner is the logo’s",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Nav-Short",
+  "title": "Many Sublists and Folders in a short window: the middle scrolls, and the name, Search and Settings stay",
+  "x": 1520,
+  "y": 0
+ },
+ {
+  "name": "Nav-Sync",
+  "title": "The sync indicator: beside the name when open, and among the icons only when something is wrong",
+  "x": 3040,
+  "y": 0
+ },
+ {
+  "name": "Banner-Wide",
+  "title": "The Banner spans the panes, beside the sidebar. Its menu closes it for today, as a swipe does",
+  "x": 0,
+  "y": 1243
+ },
+ {
+  "name": "Next-1200",
+  "title": "1200, the narrowest window with three: sidebar, list and Outcome",
+  "x": 0,
+  "y": 2486
+ },
+ {
+  "name": "Text-130",
+  "title": "A laptop 1366 wide and 640 high with text at 130%: the sidebar widens with its words, and each pane scrolls by itself",
+  "x": 1280,
+  "y": 2486
+ },
+ {
+  "name": "Narrow-Drawer",
+  "title": "Under 840, on a computer too: one page and the drawer, with no fold button in it",
+  "x": 0,
+  "y": 3729
+ },
+ {
+  "name": "Tablet-Upright",
+  "title": "A tablet held upright, 768 wide: an Outcome takes the page, as on a phone",
+  "x": 780,
+  "y": 3729
+ },
+ {
+  "name": "Tablet-Turned",
+  "title": "The same tablet turned, 1024 wide: the sidebar arrives and the same Outcome is still open",
+  "x": 1628,
+  "y": 3729
+ },
+ {
+  "name": "Next-Closed",
+  "title": "Nothing chosen: the list has the whole page",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Next-Empty",
+  "title": "An empty list: one message in the middle of the page, no second pane",
+  "x": 1520,
+  "y": 0
+ },
+ {
+  "name": "Long-Open",
+  "title": "A long name, long notes and 412 Outcomes: names wrap in full, each pane scrolls alone, and both titles stay",
+  "x": 3040,
+  "y": 0
+ },
+ {
+  "name": "Select-Wide",
+  "title": "Several ticked, one open, one with the keyboard: a tick, a bar with a tint, and a ring. The actions sit under the list they act on",
+  "x": 0,
+  "y": 1243
+ },
+ {
+  "name": "Select-Mid",
+  "title": "The same at 840 with the sidebar open: an open Outcome has closed, as the list needs its place",
+  "x": 1520,
+  "y": 1243
+ },
+ {
+  "name": "Filter-Wide",
+  "title": "The filter stays open beside the list. Opening an Outcome takes its place until you close it",
+  "x": 2440,
+  "y": 1243
+ },
+ {
+  "name": "Filter-Mid",
+  "title": "At 840 the filter is a drawer over the page",
+  "x": 3960,
+  "y": 1243
+ },
+ {
+  "name": "Left-Moved",
+  "title": "Moved to another list: it stays open and says where it went",
+  "x": 0,
+  "y": 2486
+ },
+ {
+  "name": "Left-Filtered",
+  "title": "A change that the filter no longer shows: it stays open and says why it is not in the list",
+  "x": 1520,
+  "y": 2486
+ },
+ {
+  "name": "Left-Device",
+  "title": "Put in Trash on another device while it was open",
+  "x": 3040,
+  "y": 2486
+ },
+ {
+  "name": "Row-Menu",
+  "title": "Right-click, a long press or the full stop key: every action on a row, with its key",
+  "x": 0,
+  "y": 3729
+ },
+ {
+  "name": "Move-Pick",
+  "title": "M, or the status line: the choices open beside what was clicked, each on a number key. Esc returns to the line",
+  "x": 1520,
+  "y": 3729
+ },
+ {
+  "name": "Error-Wide",
+  "title": "A change that could not be saved says so in the pane where you made it",
+  "x": 3040,
+  "y": 3729
+ },
+ {
+  "name": "Waiting-Open",
+  "title": "Waiting For: the Person and the follow-up lead the open Outcome",
+  "x": 0,
+  "y": 4972
+ },
+ {
+  "name": "Someday-Open",
+  "title": "Someday/Maybe, and each of its Sublists: the Sublist is a line, and Move to Next is the button",
+  "x": 1520,
+  "y": 4972
+ },
+ {
+  "name": "Folder-Open",
+  "title": "A Folder: its Outcomes by list, and the open one beside them",
+  "x": 3040,
+  "y": 4972
+ },
+ {
+  "name": "Done-Open",
+  "title": "Done: what it took is read only, and Restore is the button. Trash is the same with its own line",
+  "x": 4560,
+  "y": 4972
+ },
+ {
+  "name": "Trash-Open",
+  "title": "Trash: an Outcome can be read and restored",
+  "x": 6080,
+  "y": 4972
+ },
+ {
+  "name": "Search-Open",
+  "title": "Search: the words stay in the field and the results stay beside what you open. The arrow keys move in the results while you type",
+  "x": 0,
+  "y": 6215
+ },
+ {
+  "name": "Places-Open",
+  "title": "Places, and Time in the same way: the Outcome covers the map or the week until you close it",
+  "x": 1520,
+  "y": 6215
+ },
+ {
+  "name": "Time-Open",
+  "title": "Time at 1200: the week needs 1440, so here the list has the page until an Outcome opens beside it",
+  "x": 3040,
+  "y": 6215
+ },
+ {
+  "name": "Habits-Open",
+  "title": "Habits from 1200: the same pattern, and Start because this one has a time",
+  "x": 4320,
+  "y": 6215
+ },
+ {
+  "name": "Habits-Mid",
+  "title": "Habits at 840 with the sidebar open: one page, where the app shows two today",
+  "x": 5840,
+  "y": 6215
+ },
+ {
+  "name": "Resize-1440",
+  "title": "Half a line typed in the open Outcome",
+  "x": 0,
+  "y": 7458
+ },
+ {
+  "name": "Resize-1100",
+  "title": "Narrower than 1200: the Outcome takes the list’s place. The words and the cursor are where they were",
+  "x": 1520,
+  "y": 7458
+ },
+ {
+  "name": "Resize-700",
+  "title": "Narrower than 840: the sidebar goes too. Widening again undoes all of it",
+  "x": 2700,
+  "y": 7458
+ },
+ {
+  "name": "Resize-Tick",
+  "title": "Narrowed with rows ticked: the ticks and the bar stay",
+  "x": 3480,
+  "y": 7458
+ },
+ {
+  "name": "Inbox-Closed",
+  "title": "Nothing chosen: the list has the page",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Inbox-Left",
+  "title": "Answered: the Capture leaves the list and says what it became. Enter opens the next one",
+  "x": 1520,
+  "y": 0
+ },
+ {
+  "name": "Inbox-Mid",
+  "title": "840 with the sidebar folded: the list and the questions",
+  "x": 3040,
+  "y": 0
+ },
+ {
+  "name": "Inbox-Empty",
+  "title": "An empty Inbox still takes a Capture",
+  "x": 0,
+  "y": 1243
+ },
+ {
+  "name": "Inbox-Long",
+  "title": "A long Capture and very many: it wraps in full in both panes. Over 50, the Banner says so",
+  "x": 1520,
+  "y": 1243
+ },
+ {
+  "name": "Now-Empty",
+  "title": "No Plan yet: Jeeves asks in the list, and the schedule already shows what your calendar holds",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Now-Empty-Phone",
+  "title": "The same on a phone: no tabs until there is a Plan",
+  "x": 1520,
+  "y": 0
+ },
+ {
+  "name": "Now-AllDone",
+  "title": "Everything answered: struck rows in the order they were finished, a hollow tick for what is settled but not Done, and the way out is filled in",
+  "x": 1960,
+  "y": 0
+ },
+ {
+  "name": "Now-SetTime",
+  "title": "Set the time without dragging: the arrow keys or the buttons move it, and the schedule shows where it will go",
+  "x": 0,
+  "y": 1243
+ },
+ {
+  "name": "Now-SetTime-Phone",
+  "title": "On a phone: the Schedule tab, with the same field in a sheet",
+  "x": 1520,
+  "y": 1243
+ },
+ {
+  "name": "Now-Notice",
+  "title": "“You carried on”: above the schedule, because that is what moved",
+  "x": 0,
+  "y": 2486
+ },
+ {
+  "name": "Now-Notice-Phone",
+  "title": "On a phone: above the tabs, so either tab shows it",
+  "x": 1520,
+  "y": 2486
+ },
+ {
+  "name": "Now-Scrolled",
+  "title": "Scrolled: the bands follow both sides, and go when either end is out of view",
+  "x": 0,
+  "y": 3729
+ },
+ {
+  "name": "Now-Long",
+  "title": "Long names: in full in the list, and cut to fit on the schedule, where the list already says the rest",
+  "x": 1520,
+  "y": 3729
+ },
+ {
+  "name": "Now-1200",
+  "title": "1200 with the sidebar open",
+  "x": 0,
+  "y": 4972
+ },
+ {
+  "name": "Now-Mid-Schedule",
+  "title": "840 with the sidebar open, Schedule: the foot says how many have no place on it",
+  "x": 1280,
+  "y": 4972
+ },
+ {
+  "name": "Now-320-Plan",
+  "title": "320 dp with text at 130%, Plan: the action drops under its Outcome, and Re-plan and Add move into the menu",
+  "x": 2200,
+  "y": 4972
+ },
+ {
+  "name": "Now-320-Schedule",
+  "title": "The same, Schedule",
+  "x": 2600,
+  "y": 4972
+ },
+ {
+  "name": "Focus-Break",
+  "title": "A Break: the ring turns green and says Break, and its button skips it",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Focus-Limit",
+  "title": "A passed limit: a line in words above the clock, and the minutes past it in red on the schedule",
+  "x": 1520,
+  "y": 0
+ },
+ {
+  "name": "Focus-Stop",
+  "title": "A sheet from a phone opens beside what was clicked: here over Stop. The words are as approved",
+  "x": 3040,
+  "y": 0
+ },
+ {
+  "name": "Focus-NoNotes",
+  "title": "No notes yet, and nothing else on the Plan: the schedule holds this and your calendar",
+  "x": 0,
+  "y": 1243
+ },
+ {
+  "name": "Focus-NoDay",
+  "title": "Started with no day open: there is no schedule, so there is no first pane",
+  "x": 1520,
+  "y": 1243
+ },
+ {
+  "name": "Focus-Folded",
+  "title": "The schedule folded away: its button waits beside Back",
+  "x": 3040,
+  "y": 1243
+ },
+ {
+  "name": "Focus-1200",
+  "title": "1200: the clock and the notes side by side",
+  "x": 0,
+  "y": 2486
+ },
+ {
+  "name": "Focus-Mid",
+  "title": "840: the schedule stays the first pane, and the notes go under the clock",
+  "x": 1280,
+  "y": 2486
+ },
+ {
+  "name": "Ritual-Intro",
+  "title": "The start of a ritual: one centred column, as there is nothing to list yet",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Ritual-Form",
+  "title": "Daily Planning, one question for the whole step: one centred column",
+  "x": 1520,
+  "y": 0
+ },
+ {
+  "name": "Ritual-End",
+  "title": "The end of a ritual: centred, one button, which has the keyboard",
+  "x": 3040,
+  "y": 0
+ },
+ {
+  "name": "Ritual-Clarify",
+  "title": "Process Inbox: every Capture on the left. A long one wraps, and the list scrolls to keep the current one in view",
+  "x": 0,
+  "y": 1243
+ },
+ {
+  "name": "Ritual-Changed",
+  "title": "Back to one you have answered: the answer is marked, and another one replaces it",
+  "x": 1520,
+  "y": 1243
+ },
+ {
+  "name": "Ritual-StepDone",
+  "title": "The step is done: what you skipped is still there to open, and the main button has the keyboard",
+  "x": 3040,
+  "y": 1243
+ },
+ {
+  "name": "Ritual-Evening",
+  "title": "Evening Shutdown, Resolve Unfinished: the same pattern, with its own answers",
+  "x": 0,
+  "y": 2486
+ },
+ {
+  "name": "Ritual-List",
+  "title": "A step that only shows a list: one column of readable width, nothing beside it",
+  "x": 1520,
+  "y": 2486
+ },
+ {
+  "name": "Ritual-Narrow",
+  "title": "Narrowed below 840 in the middle of a step: the list goes, a count takes its place, and the question has not moved on",
+  "x": 3040,
+  "y": 2486
+ },
+ {
+  "name": "Keys-Now",
+  "title": "On Now the list opens with what Now adds",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Keys-Focus",
+  "title": "In Focus Mode: only what works here",
+  "x": 1520,
+  "y": 0
+ },
+ {
+  "name": "Keys-Ritual",
+  "title": "In a ritual",
+  "x": 3040,
+  "y": 0
+ },
+ {
+  "name": "Keys-Vim",
+  "title": "With vim keys on, each one is shown beside the key it repeats",
+  "x": 0,
+  "y": 1243
+ },
+ {
+  "name": "Keys-Web",
+  "title": "In a browser: no key that the browser wants",
+  "x": 1520,
+  "y": 1243
+ },
+ {
+  "name": "Focus-Looks",
+  "title": "What has the keyboard: a black line 3 thick, the same on every control",
+  "x": 0,
+  "y": 2486
+ },
+ {
+  "name": "Keys-Pick",
+  "title": "A picker with many: it opens beside what was chosen, typing finds, the arrows choose, Enter takes it",
+  "x": 1520,
+  "y": 2486
+ },
+ {
+  "name": "Settings-Keys",
+  "title": "Settings: the keyboard, and Capture over other apps",
+  "x": 3040,
+  "y": 2486
+ },
+ {
+  "name": "Capture-Empty",
+  "title": "Just opened: the cursor is in it already",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Capture-Long",
+  "title": "Long words: the field grows to six lines, then scrolls. Nothing typed is cut",
+  "x": 1520,
+  "y": 0
+ },
+ {
+  "name": "Capture-Error",
+  "title": "It could not be saved: the window stays, and so do the words",
+  "x": 3040,
+  "y": 0
+ },
+ {
+  "name": "Capture-Kept",
+  "title": "Closed with words in it, then opened again: they are still there, marked so that typing replaces them",
+  "x": 4560,
+  "y": 0
+ },
+ {
+  "name": "Settings-Capture",
+  "title": "Capture over other apps, in every other state",
+  "x": 0,
+  "y": 1243
+ }
+]

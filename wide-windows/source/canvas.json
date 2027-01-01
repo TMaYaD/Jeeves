@@ -1,0 +1,1360 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2027-01-01T21:07:57Z"
+ },
+ "title": "Jeeves: Wide windows and the keyboard",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [
+  {
+   "id": "main",
+   "name": "Main flow"
+  },
+  {
+   "id": "frame",
+   "name": "The frame"
+  },
+  {
+   "id": "lists",
+   "name": "Beside its list"
+  },
+  {
+   "id": "inbox",
+   "name": "Inbox"
+  },
+  {
+   "id": "now",
+   "name": "Now"
+  },
+  {
+   "id": "focus",
+   "name": "Focus Mode"
+  },
+  {
+   "id": "ritual",
+   "name": "Rituals"
+  },
+  {
+   "id": "keys",
+   "name": "Keyboard"
+  },
+  {
+   "id": "cap",
+   "name": "Capture"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Next with an Outcome open beside it: the open row is tinted with a bar, the ring is where the keyboard is",
+   "page": "main"
+  },
+  "Next-Done.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Marked Done: the same Outcome stays open and says so, and the keyboard is on the next row",
+   "page": "main"
+  },
+  "Inbox-Open.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Inbox with a Capture open: the clarify questions beside the list, each answer on a number key",
+   "page": "main"
+  },
+  "Nav-Rail.dc.html": {
+   "x": 0,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "The sidebar folded to icons: the page takes the room, and Inbox keeps its count",
+   "page": "main"
+  },
+  "Nav-Rail-Hover.dc.html": {
+   "x": 1520,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "Pointed at, it opens over the page. Nothing beneath it moves, and every row stays at its height",
+   "page": "main"
+  },
+  "Nav-Rail-840.dc.html": {
+   "x": 3040,
+   "y": 1243,
+   "w": 840,
+   "h": 900,
+   "title": "From 840 to 1199: folding the sidebar makes two panes, here at 840. Opening it goes back to one page",
+   "page": "main"
+  },
+  "Now-Wide.dc.html": {
+   "x": 0,
+   "y": 2486,
+   "w": 1440,
+   "h": 900,
+   "title": "Now: a faint band joins each Outcome to its place in the day. The one you are on is stronger. The list runs in the schedule’s order, so bands never cross",
+   "page": "main"
+  },
+  "Now-Open.dc.html": {
+   "x": 1520,
+   "y": 2486,
+   "w": 1440,
+   "h": 900,
+   "title": "Now with an Outcome open: it covers the schedule until it is closed",
+   "page": "main"
+  },
+  "Now-Phone-Plan.dc.html": {
+   "x": 3040,
+   "y": 2486,
+   "w": 360,
+   "h": 800,
+   "title": "Now on a phone, Plan: the list, with every action",
+   "page": "main"
+  },
+  "Now-Phone-Switch.dc.html": {
+   "x": 3480,
+   "y": 2486,
+   "w": 360,
+   "h": 800,
+   "title": "Changing tabs: each Outcome travels from its row to its place in the day, along the curve of the bands. It plays in a loop here",
+   "page": "main"
+  },
+  "Now-Phone-Schedule.dc.html": {
+   "x": 3920,
+   "y": 2486,
+   "w": 360,
+   "h": 800,
+   "title": "Now on a phone, Schedule: the day by the clock",
+   "page": "main"
+  },
+  "Now-Three-1440.dc.html": {
+   "x": 0,
+   "y": 3729,
+   "w": 1440,
+   "h": 900,
+   "title": "At 1440 with the sidebar folded, an open Outcome gets a pane of its own and the schedule stays",
+   "page": "main"
+  },
+  "Now-Three-1920.dc.html": {
+   "x": 1520,
+   "y": 3729,
+   "w": 1920,
+   "h": 900,
+   "title": "From 1640 the same three panes fit with the sidebar open, here at 1920",
+   "page": "main"
+  },
+  "Next-Mid.dc.html": {
+   "x": 0,
+   "y": 4972,
+   "w": 840,
+   "h": 900,
+   "title": "Next at 840: one page beside the sidebar",
+   "page": "main"
+  },
+  "Next-Mid-Open.dc.html": {
+   "x": 920,
+   "y": 4972,
+   "w": 840,
+   "h": 900,
+   "title": "The Outcome opens in the list’s place, and Back or Esc returns to its row",
+   "page": "main"
+  },
+  "Now-Mid.dc.html": {
+   "x": 1840,
+   "y": 4972,
+   "w": 840,
+   "h": 900,
+   "title": "Now at 840: the sidebar stays and the page keeps the two tabs",
+   "page": "main"
+  },
+  "Now-Rail-840.dc.html": {
+   "x": 2760,
+   "y": 4972,
+   "w": 840,
+   "h": 900,
+   "title": "Now at 840 with the sidebar folded: the list and the schedule together, so no tabs",
+   "page": "main"
+  },
+  "Focus-Start.dc.html": {
+   "x": 0,
+   "y": 6215,
+   "w": 1440,
+   "h": 900,
+   "title": "Start pressed: Today’s Schedule slides to the first pane and narrows, and the clock follows it in. It plays in a loop here",
+   "page": "main"
+  },
+  "Focus-Wide.dc.html": {
+   "x": 1520,
+   "y": 6215,
+   "w": 1440,
+   "h": 900,
+   "title": "Focus Mode: the day’s schedule in the first pane, the sprint clock and the notes in the other",
+   "page": "main"
+  },
+  "Ritual-Wide.dc.html": {
+   "x": 0,
+   "y": 7458,
+   "w": 1440,
+   "h": 900,
+   "title": "A ritual step: everything it deals with on the left, each with what you decided. Click one to go to it",
+   "page": "main"
+  },
+  "Ritual-Mid.dc.html": {
+   "x": 1520,
+   "y": 7458,
+   "w": 840,
+   "h": 900,
+   "title": "The same step at 840: the list is narrower, and still there",
+   "page": "main"
+  },
+  "Keys.dc.html": {
+   "x": 0,
+   "y": 8701,
+   "w": 1440,
+   "h": 900,
+   "title": "The list of keys, on ?. It opens with the keys for the page you are on",
+   "page": "main"
+  },
+  "Capture-Over.dc.html": {
+   "x": 1520,
+   "y": 8701,
+   "w": 1440,
+   "h": 900,
+   "title": "Control, Command and J, over any app: write, Enter, back to work",
+   "page": "main"
+  },
+  "Nav-Edge.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 540,
+   "title": "Folding the sidebar: a small arrow on its line. The corner is the logo’s",
+   "page": "frame"
+  },
+  "Nav-Short.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 640,
+   "title": "Many Sublists and Folders in a short window: the middle scrolls, and the name, Search and Settings stay",
+   "page": "frame"
+  },
+  "Nav-Sync.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1320,
+   "h": 760,
+   "title": "The sync indicator: beside the name when open, and among the icons only when something is wrong",
+   "page": "frame"
+  },
+  "Banner-Wide.dc.html": {
+   "x": 0,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "The Banner spans the panes, beside the sidebar. Its menu closes it for today, as a swipe does",
+   "page": "frame"
+  },
+  "Next-1200.dc.html": {
+   "x": 0,
+   "y": 2486,
+   "w": 1200,
+   "h": 900,
+   "title": "1200, the narrowest window with three: sidebar, list and Outcome",
+   "page": "frame"
+  },
+  "Text-130.dc.html": {
+   "x": 1280,
+   "y": 2486,
+   "w": 1366,
+   "h": 640,
+   "title": "A laptop 1366 wide and 640 high with text at 130%: the sidebar widens with its words, and each pane scrolls by itself",
+   "page": "frame"
+  },
+  "Narrow-Drawer.dc.html": {
+   "x": 0,
+   "y": 3729,
+   "w": 700,
+   "h": 900,
+   "title": "Under 840, on a computer too: one page and the drawer, with no fold button in it",
+   "page": "frame"
+  },
+  "Tablet-Upright.dc.html": {
+   "x": 780,
+   "y": 3729,
+   "w": 768,
+   "h": 1024,
+   "title": "A tablet held upright, 768 wide: an Outcome takes the page, as on a phone",
+   "page": "frame"
+  },
+  "Tablet-Turned.dc.html": {
+   "x": 1628,
+   "y": 3729,
+   "w": 1024,
+   "h": 768,
+   "title": "The same tablet turned, 1024 wide: the sidebar arrives and the same Outcome is still open",
+   "page": "frame"
+  },
+  "Next-Closed.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Nothing chosen: the list has the whole page",
+   "page": "lists"
+  },
+  "Next-Empty.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "An empty list: one message in the middle of the page, no second pane",
+   "page": "lists"
+  },
+  "Long-Open.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "A long name, long notes and 412 Outcomes: names wrap in full, each pane scrolls alone, and both titles stay",
+   "page": "lists"
+  },
+  "Select-Wide.dc.html": {
+   "x": 0,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "Several ticked, one open, one with the keyboard: a tick, a bar with a tint, and a ring. The actions sit under the list they act on",
+   "page": "lists"
+  },
+  "Select-Mid.dc.html": {
+   "x": 1520,
+   "y": 1243,
+   "w": 840,
+   "h": 900,
+   "title": "The same at 840 with the sidebar open: an open Outcome has closed, as the list needs its place",
+   "page": "lists"
+  },
+  "Filter-Wide.dc.html": {
+   "x": 2440,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "The filter stays open beside the list. Opening an Outcome takes its place until you close it",
+   "page": "lists"
+  },
+  "Filter-Mid.dc.html": {
+   "x": 3960,
+   "y": 1243,
+   "w": 840,
+   "h": 900,
+   "title": "At 840 the filter is a drawer over the page",
+   "page": "lists"
+  },
+  "Left-Moved.dc.html": {
+   "x": 0,
+   "y": 2486,
+   "w": 1440,
+   "h": 900,
+   "title": "Moved to another list: it stays open and says where it went",
+   "page": "lists"
+  },
+  "Left-Filtered.dc.html": {
+   "x": 1520,
+   "y": 2486,
+   "w": 1440,
+   "h": 900,
+   "title": "A change that the filter no longer shows: it stays open and says why it is not in the list",
+   "page": "lists"
+  },
+  "Left-Device.dc.html": {
+   "x": 3040,
+   "y": 2486,
+   "w": 1440,
+   "h": 900,
+   "title": "Put in Trash on another device while it was open",
+   "page": "lists"
+  },
+  "Row-Menu.dc.html": {
+   "x": 0,
+   "y": 3729,
+   "w": 1440,
+   "h": 900,
+   "title": "Right-click, a long press or the full stop key: every action on a row, with its key",
+   "page": "lists"
+  },
+  "Move-Pick.dc.html": {
+   "x": 1520,
+   "y": 3729,
+   "w": 1440,
+   "h": 900,
+   "title": "M, or the status line: the choices open beside what was clicked, each on a number key. Esc returns to the line",
+   "page": "lists"
+  },
+  "Error-Wide.dc.html": {
+   "x": 3040,
+   "y": 3729,
+   "w": 1440,
+   "h": 900,
+   "title": "A change that could not be saved says so in the pane where you made it",
+   "page": "lists"
+  },
+  "Waiting-Open.dc.html": {
+   "x": 0,
+   "y": 4972,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting For: the Person and the follow-up lead the open Outcome",
+   "page": "lists"
+  },
+  "Someday-Open.dc.html": {
+   "x": 1520,
+   "y": 4972,
+   "w": 1440,
+   "h": 900,
+   "title": "Someday/Maybe, and each of its Sublists: the Sublist is a line, and Move to Next is the button",
+   "page": "lists"
+  },
+  "Folder-Open.dc.html": {
+   "x": 3040,
+   "y": 4972,
+   "w": 1440,
+   "h": 900,
+   "title": "A Folder: its Outcomes by list, and the open one beside them",
+   "page": "lists"
+  },
+  "Done-Open.dc.html": {
+   "x": 4560,
+   "y": 4972,
+   "w": 1440,
+   "h": 900,
+   "title": "Done: what it took is read only, and Restore is the button. Trash is the same with its own line",
+   "page": "lists"
+  },
+  "Trash-Open.dc.html": {
+   "x": 6080,
+   "y": 4972,
+   "w": 1440,
+   "h": 900,
+   "title": "Trash: an Outcome can be read and restored",
+   "page": "lists"
+  },
+  "Search-Open.dc.html": {
+   "x": 0,
+   "y": 6215,
+   "w": 1440,
+   "h": 900,
+   "title": "Search: the words stay in the field and the results stay beside what you open. The arrow keys move in the results while you type",
+   "page": "lists"
+  },
+  "Places-Open.dc.html": {
+   "x": 1520,
+   "y": 6215,
+   "w": 1440,
+   "h": 900,
+   "title": "Places, and Time in the same way: the Outcome covers the map or the week until you close it",
+   "page": "lists"
+  },
+  "Time-Open.dc.html": {
+   "x": 3040,
+   "y": 6215,
+   "w": 1200,
+   "h": 900,
+   "title": "Time at 1200: the week needs 1440, so here the list has the page until an Outcome opens beside it",
+   "page": "lists"
+  },
+  "Habits-Open.dc.html": {
+   "x": 4320,
+   "y": 6215,
+   "w": 1440,
+   "h": 900,
+   "title": "Habits from 1200: the same pattern, and Start because this one has a time",
+   "page": "lists"
+  },
+  "Habits-Mid.dc.html": {
+   "x": 5840,
+   "y": 6215,
+   "w": 840,
+   "h": 900,
+   "title": "Habits at 840 with the sidebar open: one page, where the app shows two today",
+   "page": "lists"
+  },
+  "Resize-1440.dc.html": {
+   "x": 0,
+   "y": 7458,
+   "w": 1440,
+   "h": 900,
+   "title": "Half a line typed in the open Outcome",
+   "page": "lists"
+  },
+  "Resize-1100.dc.html": {
+   "x": 1520,
+   "y": 7458,
+   "w": 1100,
+   "h": 900,
+   "title": "Narrower than 1200: the Outcome takes the list’s place. The words and the cursor are where they were",
+   "page": "lists"
+  },
+  "Resize-700.dc.html": {
+   "x": 2700,
+   "y": 7458,
+   "w": 700,
+   "h": 900,
+   "title": "Narrower than 840: the sidebar goes too. Widening again undoes all of it",
+   "page": "lists"
+  },
+  "Resize-Tick.dc.html": {
+   "x": 3480,
+   "y": 7458,
+   "w": 700,
+   "h": 900,
+   "title": "Narrowed with rows ticked: the ticks and the bar stay",
+   "page": "lists"
+  },
+  "Inbox-Closed.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Nothing chosen: the list has the page",
+   "page": "inbox"
+  },
+  "Inbox-Left.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Answered: the Capture leaves the list and says what it became. Enter opens the next one",
+   "page": "inbox"
+  },
+  "Inbox-Mid.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 840,
+   "h": 900,
+   "title": "840 with the sidebar folded: the list and the questions",
+   "page": "inbox"
+  },
+  "Inbox-Empty.dc.html": {
+   "x": 0,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "An empty Inbox still takes a Capture",
+   "page": "inbox"
+  },
+  "Inbox-Long.dc.html": {
+   "x": 1520,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "A long Capture and very many: it wraps in full in both panes. Over 50, the Banner says so",
+   "page": "inbox"
+  },
+  "Now-Empty.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "No Plan yet: Jeeves asks in the list, and the schedule already shows what your calendar holds",
+   "page": "now"
+  },
+  "Now-Empty-Phone.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "The same on a phone: no tabs until there is a Plan",
+   "page": "now"
+  },
+  "Now-AllDone.dc.html": {
+   "x": 1960,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Everything answered: struck rows in the order they were finished, a hollow tick for what is settled but not Done, and the way out is filled in",
+   "page": "now"
+  },
+  "Now-SetTime.dc.html": {
+   "x": 0,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "Set the time without dragging: the arrow keys or the buttons move it, and the schedule shows where it will go",
+   "page": "now"
+  },
+  "Now-SetTime-Phone.dc.html": {
+   "x": 1520,
+   "y": 1243,
+   "w": 360,
+   "h": 800,
+   "title": "On a phone: the Schedule tab, with the same field in a sheet",
+   "page": "now"
+  },
+  "Now-Notice.dc.html": {
+   "x": 0,
+   "y": 2486,
+   "w": 1440,
+   "h": 900,
+   "title": "“You carried on”: above the schedule, because that is what moved",
+   "page": "now"
+  },
+  "Now-Notice-Phone.dc.html": {
+   "x": 1520,
+   "y": 2486,
+   "w": 360,
+   "h": 800,
+   "title": "On a phone: above the tabs, so either tab shows it",
+   "page": "now"
+  },
+  "Now-Scrolled.dc.html": {
+   "x": 0,
+   "y": 3729,
+   "w": 1440,
+   "h": 900,
+   "title": "Scrolled: the bands follow both sides, and go when either end is out of view",
+   "page": "now"
+  },
+  "Now-Long.dc.html": {
+   "x": 1520,
+   "y": 3729,
+   "w": 1440,
+   "h": 900,
+   "title": "Long names: in full in the list, and cut to fit on the schedule, where the list already says the rest",
+   "page": "now"
+  },
+  "Now-1200.dc.html": {
+   "x": 0,
+   "y": 4972,
+   "w": 1200,
+   "h": 900,
+   "title": "1200 with the sidebar open",
+   "page": "now"
+  },
+  "Now-Mid-Schedule.dc.html": {
+   "x": 1280,
+   "y": 4972,
+   "w": 840,
+   "h": 900,
+   "title": "840 with the sidebar open, Schedule: the foot says how many have no place on it",
+   "page": "now"
+  },
+  "Now-320-Plan.dc.html": {
+   "x": 2200,
+   "y": 4972,
+   "w": 320,
+   "h": 640,
+   "title": "320 dp with text at 130%, Plan: the action drops under its Outcome, and Re-plan and Add move into the menu",
+   "page": "now"
+  },
+  "Now-320-Schedule.dc.html": {
+   "x": 2600,
+   "y": 4972,
+   "w": 320,
+   "h": 640,
+   "title": "The same, Schedule",
+   "page": "now"
+  },
+  "Focus-Break.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "A Break: the ring turns green and says Break, and its button skips it",
+   "page": "focus"
+  },
+  "Focus-Limit.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "A passed limit: a line in words above the clock, and the minutes past it in red on the schedule",
+   "page": "focus"
+  },
+  "Focus-Stop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "A sheet from a phone opens beside what was clicked: here over Stop. The words are as approved",
+   "page": "focus"
+  },
+  "Focus-NoNotes.dc.html": {
+   "x": 0,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "No notes yet, and nothing else on the Plan: the schedule holds this and your calendar",
+   "page": "focus"
+  },
+  "Focus-NoDay.dc.html": {
+   "x": 1520,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "Started with no day open: there is no schedule, so there is no first pane",
+   "page": "focus"
+  },
+  "Focus-Folded.dc.html": {
+   "x": 3040,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "The schedule folded away: its button waits beside Back",
+   "page": "focus"
+  },
+  "Focus-1200.dc.html": {
+   "x": 0,
+   "y": 2486,
+   "w": 1200,
+   "h": 900,
+   "title": "1200: the clock and the notes side by side",
+   "page": "focus"
+  },
+  "Focus-Mid.dc.html": {
+   "x": 1280,
+   "y": 2486,
+   "w": 840,
+   "h": 900,
+   "title": "840: the schedule stays the first pane, and the notes go under the clock",
+   "page": "focus"
+  },
+  "Ritual-Intro.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "The start of a ritual: one centred column, as there is nothing to list yet",
+   "page": "ritual"
+  },
+  "Ritual-Form.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Daily Planning, one question for the whole step: one centred column",
+   "page": "ritual"
+  },
+  "Ritual-End.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "The end of a ritual: centred, one button, which has the keyboard",
+   "page": "ritual"
+  },
+  "Ritual-Clarify.dc.html": {
+   "x": 0,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "Process Inbox: every Capture on the left. A long one wraps, and the list scrolls to keep the current one in view",
+   "page": "ritual"
+  },
+  "Ritual-Changed.dc.html": {
+   "x": 1520,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "Back to one you have answered: the answer is marked, and another one replaces it",
+   "page": "ritual"
+  },
+  "Ritual-StepDone.dc.html": {
+   "x": 3040,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "The step is done: what you skipped is still there to open, and the main button has the keyboard",
+   "page": "ritual"
+  },
+  "Ritual-Evening.dc.html": {
+   "x": 0,
+   "y": 2486,
+   "w": 1440,
+   "h": 900,
+   "title": "Evening Shutdown, Resolve Unfinished: the same pattern, with its own answers",
+   "page": "ritual"
+  },
+  "Ritual-List.dc.html": {
+   "x": 1520,
+   "y": 2486,
+   "w": 1440,
+   "h": 900,
+   "title": "A step that only shows a list: one column of readable width, nothing beside it",
+   "page": "ritual"
+  },
+  "Ritual-Narrow.dc.html": {
+   "x": 3040,
+   "y": 2486,
+   "w": 700,
+   "h": 900,
+   "title": "Narrowed below 840 in the middle of a step: the list goes, a count takes its place, and the question has not moved on",
+   "page": "ritual"
+  },
+  "Keys-Now.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "On Now the list opens with what Now adds",
+   "page": "keys"
+  },
+  "Keys-Focus.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "In Focus Mode: only what works here",
+   "page": "keys"
+  },
+  "Keys-Ritual.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "In a ritual",
+   "page": "keys"
+  },
+  "Keys-Vim.dc.html": {
+   "x": 0,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "With vim keys on, each one is shown beside the key it repeats",
+   "page": "keys"
+  },
+  "Keys-Web.dc.html": {
+   "x": 1520,
+   "y": 1243,
+   "w": 1440,
+   "h": 900,
+   "title": "In a browser: no key that the browser wants",
+   "page": "keys"
+  },
+  "Focus-Looks.dc.html": {
+   "x": 0,
+   "y": 2486,
+   "w": 1440,
+   "h": 760,
+   "title": "What has the keyboard: a black line 3 thick, the same on every control",
+   "page": "keys"
+  },
+  "Keys-Pick.dc.html": {
+   "x": 1520,
+   "y": 2486,
+   "w": 1440,
+   "h": 900,
+   "title": "A picker with many: it opens beside what was chosen, typing finds, the arrows choose, Enter takes it",
+   "page": "keys"
+  },
+  "Settings-Keys.dc.html": {
+   "x": 3040,
+   "y": 2486,
+   "w": 1440,
+   "h": 900,
+   "title": "Settings: the keyboard, and Capture over other apps",
+   "page": "keys"
+  },
+  "Capture-Empty.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Just opened: the cursor is in it already",
+   "page": "cap"
+  },
+  "Capture-Long.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Long words: the field grows to six lines, then scrolls. Nothing typed is cut",
+   "page": "cap"
+  },
+  "Capture-Error.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "It could not be saved: the window stays, and so do the words",
+   "page": "cap"
+  },
+  "Capture-Kept.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Closed with words in it, then opened again: they are still there, marked so that typing replaces them",
+   "page": "cap"
+  },
+  "Settings-Capture.dc.html": {
+   "x": 0,
+   "y": 1243,
+   "w": 1440,
+   "h": 800,
+   "title": "Capture over other apps, in every other state",
+   "page": "cap"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Next-Done.dc.html",
+  "Inbox-Open.dc.html",
+  "Nav-Rail.dc.html",
+  "Nav-Rail-Hover.dc.html",
+  "Nav-Rail-840.dc.html",
+  "Now-Wide.dc.html",
+  "Now-Open.dc.html",
+  "Now-Phone-Plan.dc.html",
+  "Now-Phone-Switch.dc.html",
+  "Now-Phone-Schedule.dc.html",
+  "Now-Three-1440.dc.html",
+  "Now-Three-1920.dc.html",
+  "Next-Mid.dc.html",
+  "Next-Mid-Open.dc.html",
+  "Now-Mid.dc.html",
+  "Now-Rail-840.dc.html",
+  "Focus-Start.dc.html",
+  "Focus-Wide.dc.html",
+  "Ritual-Wide.dc.html",
+  "Ritual-Mid.dc.html",
+  "Keys.dc.html",
+  "Capture-Over.dc.html",
+  "Nav-Edge.dc.html",
+  "Nav-Short.dc.html",
+  "Nav-Sync.dc.html",
+  "Banner-Wide.dc.html",
+  "Next-1200.dc.html",
+  "Text-130.dc.html",
+  "Narrow-Drawer.dc.html",
+  "Tablet-Upright.dc.html",
+  "Tablet-Turned.dc.html",
+  "Next-Closed.dc.html",
+  "Next-Empty.dc.html",
+  "Long-Open.dc.html",
+  "Select-Wide.dc.html",
+  "Select-Mid.dc.html",
+  "Filter-Wide.dc.html",
+  "Filter-Mid.dc.html",
+  "Left-Moved.dc.html",
+  "Left-Filtered.dc.html",
+  "Left-Device.dc.html",
+  "Row-Menu.dc.html",
+  "Move-Pick.dc.html",
+  "Error-Wide.dc.html",
+  "Waiting-Open.dc.html",
+  "Someday-Open.dc.html",
+  "Folder-Open.dc.html",
+  "Done-Open.dc.html",
+  "Trash-Open.dc.html",
+  "Search-Open.dc.html",
+  "Places-Open.dc.html",
+  "Time-Open.dc.html",
+  "Habits-Open.dc.html",
+  "Habits-Mid.dc.html",
+  "Resize-1440.dc.html",
+  "Resize-1100.dc.html",
+  "Resize-700.dc.html",
+  "Resize-Tick.dc.html",
+  "Inbox-Closed.dc.html",
+  "Inbox-Left.dc.html",
+  "Inbox-Mid.dc.html",
+  "Inbox-Empty.dc.html",
+  "Inbox-Long.dc.html",
+  "Now-Empty.dc.html",
+  "Now-Empty-Phone.dc.html",
+  "Now-AllDone.dc.html",
+  "Now-SetTime.dc.html",
+  "Now-SetTime-Phone.dc.html",
+  "Now-Notice.dc.html",
+  "Now-Notice-Phone.dc.html",
+  "Now-Scrolled.dc.html",
+  "Now-Long.dc.html",
+  "Now-1200.dc.html",
+  "Now-Mid-Schedule.dc.html",
+  "Now-320-Plan.dc.html",
+  "Now-320-Schedule.dc.html",
+  "Focus-Break.dc.html",
+  "Focus-Limit.dc.html",
+  "Focus-Stop.dc.html",
+  "Focus-NoNotes.dc.html",
+  "Focus-NoDay.dc.html",
+  "Focus-Folded.dc.html",
+  "Focus-1200.dc.html",
+  "Focus-Mid.dc.html",
+  "Ritual-Intro.dc.html",
+  "Ritual-Form.dc.html",
+  "Ritual-End.dc.html",
+  "Ritual-Clarify.dc.html",
+  "Ritual-Changed.dc.html",
+  "Ritual-StepDone.dc.html",
+  "Ritual-Evening.dc.html",
+  "Ritual-List.dc.html",
+  "Ritual-Narrow.dc.html",
+  "Keys-Now.dc.html",
+  "Keys-Focus.dc.html",
+  "Keys-Ritual.dc.html",
+  "Keys-Vim.dc.html",
+  "Keys-Web.dc.html",
+  "Focus-Looks.dc.html",
+  "Keys-Pick.dc.html",
+  "Settings-Keys.dc.html",
+  "Capture-Empty.dc.html",
+  "Capture-Long.dc.html",
+  "Capture-Error.dc.html",
+  "Capture-Kept.dc.html",
+  "Settings-Capture.dc.html"
+ ],
+ "notes": {
+  "row1": {
+   "x": 0,
+   "y": -223,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "An Outcome beside its list",
+   "page": "main"
+  },
+  "row2": {
+   "x": 0,
+   "y": 1020,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "The sidebar, folded to icons",
+   "page": "main"
+  },
+  "row3": {
+   "x": 0,
+   "y": 2263,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Now: the list acts, the schedule tells the time",
+   "page": "main"
+  },
+  "row4": {
+   "x": 0,
+   "y": 3506,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Now: three panes, where they fit",
+   "page": "main"
+  },
+  "row5": {
+   "x": 0,
+   "y": 4749,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "From 840 to 1199: the sidebar and one page",
+   "page": "main"
+  },
+  "row6": {
+   "x": 0,
+   "y": 5992,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Focus Mode: the schedule stays in view",
+   "page": "main"
+  },
+  "row7": {
+   "x": 0,
+   "y": 7235,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Rituals: the whole step on the left",
+   "page": "main"
+  },
+  "row8": {
+   "x": 0,
+   "y": 8478,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "The keyboard",
+   "page": "main"
+  },
+  "frame-row1": {
+   "x": 0,
+   "y": -223,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "The sidebar",
+   "page": "frame"
+  },
+  "frame-row2": {
+   "x": 0,
+   "y": 1020,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "The Banner",
+   "page": "frame"
+  },
+  "frame-row3": {
+   "x": 0,
+   "y": 2263,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Sizes between",
+   "page": "frame"
+  },
+  "frame-row4": {
+   "x": 0,
+   "y": 3506,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Under 840, and a tablet turned",
+   "page": "frame"
+  },
+  "lists-row1": {
+   "x": 0,
+   "y": -223,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Nothing open, nothing there, and very much there",
+   "page": "lists"
+  },
+  "lists-row2": {
+   "x": 0,
+   "y": 1020,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Several at once, and the filter",
+   "page": "lists"
+  },
+  "lists-row3": {
+   "x": 0,
+   "y": 2263,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "It leaves the list while it is open",
+   "page": "lists"
+  },
+  "lists-row4": {
+   "x": 0,
+   "y": 3506,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Acting on a row, and an error",
+   "page": "lists"
+  },
+  "lists-row5": {
+   "x": 0,
+   "y": 4749,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Every other list",
+   "page": "lists"
+  },
+  "lists-row6": {
+   "x": 0,
+   "y": 5992,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Search, Places, Time and Habits",
+   "page": "lists"
+  },
+  "lists-row7": {
+   "x": 0,
+   "y": 7235,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "The window changes size",
+   "page": "lists"
+  },
+  "inbox-row1": {
+   "x": 0,
+   "y": -223,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "The Inbox",
+   "page": "inbox"
+  },
+  "inbox-row2": {
+   "x": 0,
+   "y": 1020,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "None, and too many",
+   "page": "inbox"
+  },
+  "now-row1": {
+   "x": 0,
+   "y": -223,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "No Plan, and everything done",
+   "page": "now"
+  },
+  "now-row2": {
+   "x": 0,
+   "y": 1020,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Set the time",
+   "page": "now"
+  },
+  "now-row3": {
+   "x": 0,
+   "y": 2263,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Jeeves moved something",
+   "page": "now"
+  },
+  "now-row4": {
+   "x": 0,
+   "y": 3506,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Scrolled, and long names",
+   "page": "now"
+  },
+  "now-row5": {
+   "x": 0,
+   "y": 4749,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Other sizes",
+   "page": "now"
+  },
+  "focus-row1": {
+   "x": 0,
+   "y": -223,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "A Break, a passed limit, and stopping",
+   "page": "focus"
+  },
+  "focus-row2": {
+   "x": 0,
+   "y": 1020,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Less to show",
+   "page": "focus"
+  },
+  "focus-row3": {
+   "x": 0,
+   "y": 2263,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Other sizes",
+   "page": "focus"
+  },
+  "ritual-row1": {
+   "x": 0,
+   "y": -223,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Beginning and ending",
+   "page": "ritual"
+  },
+  "ritual-row2": {
+   "x": 0,
+   "y": 1020,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "A step with several",
+   "page": "ritual"
+  },
+  "ritual-row3": {
+   "x": 0,
+   "y": 2263,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Evening Shutdown, a plain list, and a narrow window",
+   "page": "ritual"
+  },
+  "keys-row1": {
+   "x": 0,
+   "y": -223,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "The list of keys, place by place",
+   "page": "keys"
+  },
+  "keys-row2": {
+   "x": 0,
+   "y": 1020,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Vim keys, and a browser",
+   "page": "keys"
+  },
+  "keys-row3": {
+   "x": 0,
+   "y": 2263,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "What has the keyboard, a picker, and Settings",
+   "page": "keys"
+  },
+  "cap-row1": {
+   "x": 0,
+   "y": -223,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "The window",
+   "page": "cap"
+  },
+  "cap-row2": {
+   "x": 0,
+   "y": 1020,
+   "w": 900,
+   "kind": "title1",
+   "maxW": 1600,
+   "text": "Its key",
+   "page": "cap"
+  }
+ },
+ "designSystems": [
+  {
+   "title": "Jeeves Design System",
+   "namespace": "jeeves",
+   "artifact": "https://claude.ai/code/artifact/f729e987-5974-4568-8d9d-5418b9f4c505",
+   "version": "1798795163-c4b5",
+   "copiedAt": "2027-01-01T21:07:57Z"
+  }
+ ]
+}
