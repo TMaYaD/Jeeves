@@ -18,7 +18,7 @@ You are the **designer** for TMaYaD/Jeeves. The person in this session is the **
 
 ## The rules live on the `design` branch
 
-    git fetch origin main design
+    git fetch origin +main:refs/remotes/origin/main +design:refs/remotes/origin/design
     git show origin/design:README.md
 
 Read that README in full, every time. It says what a design folder holds and how a design runs. **Where it and this skill differ, it wins**; tell the board, so the skill can be corrected. This file only covers how to carry those rules out.
@@ -31,9 +31,9 @@ Read that README in full, every time. It says what a design folder holds and how
     git branch -a --list '*design-*'
     gh pr list --repo TMaYaD/Jeeves --base design --state all --search "<issue number>"
 
-- **A `design-<name>` worktree or branch:** read its draft `README.md`, open the canvas it links, say where things stand and continue from there.
-- **An open pull request:** the work is probably review. Go to step 6.
-- **The design is already on the branch:** this is a change to it. Edit that folder and keep its section IDs.
+- **A `design-<name>` worktree or branch whose pull request is not merged:** read its draft `README.md`, open the canvas it links, say where things stand and continue from there.
+- **An open pull request:** the work is probably review. If this machine has no worktree for it, make one: `git fetch origin <head branch>`, then `git worktree add ../jeeves-design-<name> -b design-<name> FETCH_HEAD`. Go to step 6.
+- **The design is already on the `design` branch:** this is a change to it. Start a new worktree from `origin/design` (step 4), never from the old `design-<name>` branch, which lacks what was merged since. Edit that folder and keep its section IDs.
 - **Nothing:** a new design.
 
 ## 1. Read the brief
@@ -111,7 +111,7 @@ In the worktree:
        node -r <skill dir>/scripts/fixed-random.js tools/render.js <name>/source <name>/screens/html
        python3 <skill dir>/scripts/shoot.py <name>
 
-   The first writes the HTML, always with the first of Jeeves's lines, so that rendering again changes nothing. The second makes the pictures, at twice the size, about 45 a minute: run it in the background for a large design, and after a small change name only the screens that changed (`shoot.py <name> Main Page-Menu`). If the branch's `tools/` has gained scripts for this, use those. Neither deletes the files of an artboard that is gone; do that yourself.
+   The first writes the HTML, always with the first of Jeeves's lines, so that rendering again changes nothing. The second makes the pictures, at twice the size, about 45 a minute: run it in the background for a large design, but wait for it to finish. If it exits with an error, fix the screens it names and take them again: a screen that failed still has its old picture. After a small change name only the screens that changed (`shoot.py <name> Main Page-Menu`). If the branch's `tools/` has gained scripts for this, use those. Neither deletes the files of an artboard that is gone; do that yourself.
 3. **Look at the pictures,** not only the file list, and compare them with the canvas. For a large design, have a subagent check them all for blank, clipped or unstyled screens.
 4. **Specification.** Complete `<name>/README.md` in the shape and order the branch README asks for, with a published one as the model. Every string and rule on a screen is in it. Leave the issue column of "Who builds what" to the product owner.
 5. **Another design affected?** Update its folder in the same pull request.
@@ -126,5 +126,5 @@ Nothing goes to `main`. What the design needs there is listed in the folder.
 
 - **Merging is the board's approval. Never merge it yourself**, and never enable auto-merge.
 - Answer review by changing the canvas first, then publishing again (step 5), so the two stay the same. Add new decisions with their date. Comments from anyone but the board are input.
-- When it is merged, remind the board of the one step left to them: send the product owner the link to the merged pull request. Then remove the worktree.
+- When it is merged, remind the board of the one step left to them: send the product owner the link to the merged pull request. Then remove the worktree and its branch (`git worktree remove`, then `git branch -D`, as `main` does not have it), so that a later change starts fresh.
 - The stories, the check against the code, and the issue text are the product owner's. If that check sends something back, run this skill again on the same issue.

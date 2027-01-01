@@ -52,7 +52,8 @@ def shoot(browser, design, name, width, height):
     if not html.is_file():
         return f"{name}: no {html}"
     png = design / "screens" / f"{name}.png"
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
+    work = tempfile.mkdtemp()
+    try:
         # Written beside the profile first, so a failure leaves the old picture alone.
         shot = Path(work) / "shot.png"
         try:
@@ -73,6 +74,9 @@ def shoot(browser, design, name, width, height):
         if png_size(shot) != expected:
             return f"{name}: is {png_size(shot)}, expected {expected}"
         png.write_bytes(shot.read_bytes())
+    finally:
+        # The browser may still be writing to its profile as it closes.
+        shutil.rmtree(work, ignore_errors=True)
     return None
 
 
