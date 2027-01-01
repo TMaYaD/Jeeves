@@ -1032,6 +1032,71 @@ void main() {
     });
   });
 
+  group('Starts after', () {
+    const vanId = '8a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d';
+
+    Future<String> pageOf(_VaultDevice device, String outcomeId) async {
+      for (final path in await device.folder.listMarkdownFiles('Outcomes')) {
+        final text = (await device.folder.read(path))!;
+        if (parsePage(text).frontmatter['id'] == outcomeId) return text;
+      }
+      throw StateError('no page for $outcomeId');
+    }
+
+    /// Two devices with "Pack" and "Book the van" in Move house, and "Pack"
+    /// starting after "Book the van".
+    Future<({_VaultDevice a, _VaultDevice b, String house})> linked() async {
+      final a = await _open('a', root);
+      final b = await _open('b', root);
+      final domain = a.device.domain;
+      await domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Pack', userId: _userId);
+      await domain.todoDao
+          .insertOutcome(id: vanId, title: 'Book the van', userId: _userId);
+      final house = (await domain.projectDao.putOutcomeInNewProject(
+              outcomeId: _outcomeId, name: 'Move house', userId: _userId)
+          as Placed)
+          .change
+          .madeProjectId!;
+      await domain.projectDao
+          .putOutcomeInProject(outcomeId: vanId, projectId: house);
+      await domain.startsAfterDao
+          .changeLinks(outcomeId: _outcomeId, add: [vanId]);
+      await _settle(a, b);
+      return (a: a, b: b, house: house);
+    }
+
+    Future<int> linkCount(_VaultDevice device) async =>
+        (await device.device.domain
+                .select(device.device.domain.outcomeStartsAfter)
+                .get())
+            .length;
+
+    test('the link is on the later page and reaches a second device', () async {
+      final (:a, :b, house: _) = await linked();
+
+      final page = await pageOf(a, _outcomeId);
+      expect(page, contains('starts_after:\n  - $vanId # Book the van\n'));
+      expect(await pageOf(a, vanId), isNot(contains('starts_after:')));
+      expect(await pageOf(b, _outcomeId), page);
+      expect(await linkCount(b), 1);
+    });
+
+    test('a new title rewrites the page that shows it', () async {
+      final (:a, :b, house: _) = await linked();
+
+      a.device.wall.advance();
+      await a.device.domain.todoDao
+          .updateFields(vanId, title: 'Book a lorry');
+      await _settle(a, b);
+
+      for (final device in [a, b]) {
+        expect(await pageOf(device, _outcomeId),
+            contains('  - $vanId # Book a lorry\n'));
+      }
+    });
+  });
+
   group('Projects', () {
     Future<String> newProject(_VaultDevice device, String name) async {
       final result = await device.device.domain.projectDao

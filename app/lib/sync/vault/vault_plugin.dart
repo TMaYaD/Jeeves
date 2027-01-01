@@ -99,6 +99,14 @@ class VaultPlugin implements SyncPlugin {
   /// Outcome pages whose name record was minted, or changed by a page read,
   /// since the pages holding it were last asked for.
   final Set<VaultPageKey> _namedPages = {};
+
+  /// The Outcome pages that show each Outcome's title under `starts_after`.
+  /// That Outcome is not on those pages, so its title is not in their members.
+  final Map<String, Set<VaultPageKey>> _titleShownOn = {};
+
+  /// Outcomes whose title a page read may have changed, since the pages showing
+  /// it were last asked for.
+  final Set<String> _readTitles = {};
   Future<void> _tail = Future<void>.value();
 
   @override
@@ -156,6 +164,9 @@ class VaultPlugin implements SyncPlugin {
               change.collection == projectsCollection ||
               change.collection == vaultOutcomePageNamesCollection) {
             dirty.addAll(_pagesHolding('${change.collection}/${change.entityId}'));
+          }
+          if (change.collection == todosCollection) {
+            dirty.addAll(_titleShownOn[change.entityId] ?? const {});
           }
         }
         // A page may have been renamed since the last scan. Writing at its
@@ -285,6 +296,10 @@ class VaultPlugin implements SyncPlugin {
         ..._pagesHolding('$vaultOutcomePageNamesCollection/${named.entityId}'),
     ];
     _namedPages.clear();
+    for (final outcomeId in _readTitles) {
+      holders.addAll(_titleShownOn[outcomeId] ?? const {});
+    }
+    _readTitles.clear();
     return holders;
   }
 
@@ -302,7 +317,14 @@ class VaultPlugin implements SyncPlugin {
     final members = _members.putIfAbsent(key, () => <String>{});
     members.add('${change.collection}/${change.entityId}');
     members.addAll(linkedEntityRefs(change));
+    _noteShownTitle(key, change);
     return key;
+  }
+
+  void _noteShownTitle(VaultPageKey key, Change change) {
+    if (change.collection != outcomeStartsAfterCollection) return;
+    final earlier = change.fields['starts_after_outcome_id']?.value;
+    if (earlier is String) (_titleShownOn[earlier] ??= {}).add(key);
   }
 
   // --- reading the folder ----------------------------------------------------
@@ -685,6 +707,11 @@ class VaultPlugin implements SyncPlugin {
     for (final change in changes) {
       members.add('${change.collection}/${change.entityId}');
       members.addAll(linkedEntityRefs(change));
+      _noteShownTitle(key, change);
+      if (change.collection == todosCollection &&
+          change.fields.containsKey('title')) {
+        _readTitles.add(change.entityId);
+      }
     }
   }
 
@@ -1430,7 +1457,14 @@ class VaultPlugin implements SyncPlugin {
       changes.add(change);
     }
     if (changes.isEmpty) return null;
-    return renderPage(layOutPage(key, changes));
+    final titles = <String, String>{};
+    for (final earlier in startsAfterIds(key.entityId, changes)) {
+      final title = (await _host.mergedEntity(todosCollection, earlier))
+          .fields['title']
+          ?.value;
+      if (title is String) titles[earlier] = title;
+    }
+    return renderPage(layOutPage(key, changes, titles: titles));
   }
 
   /// Where this entity's page goes: where it went last, or a name of its own.

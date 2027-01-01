@@ -264,4 +264,63 @@ void main() {
       }
     });
   });
+
+  group('starts_after', () {
+    Change after(String earlier, String linkedAt) => _change(
+            'outcome_starts_after', 'link-$earlier', {
+          'outcome_id': 'o1',
+          'starts_after_outcome_id': earlier,
+          'linked_at': linkedAt,
+          'user_id': 'u',
+        });
+
+    final links = [
+      after('o3', '2026-12-02T00:00:00.000Z'),
+      after('o2', '2026-12-01T00:00:00.000Z'),
+    ];
+
+    test('lists the links in the order they were made, with titles', () {
+      final page = layOutPage(key, [outcome, ...links],
+          titles: {'o2': 'Get quotes'});
+
+      final text = renderPage(page);
+      expect(
+          text, contains('starts_after:\n  - o2 # Get quotes\n  - o3\n---\n'));
+      expect(parsePage(text).frontmatter['starts_after'], ['o2', 'o3']);
+      expect(
+          renderPage(layOutPage(key, [...links.reversed, outcome],
+              titles: {'o2': 'Get quotes'})),
+          text);
+    });
+
+    test('a deleted link is not listed', () {
+      final page = layOutPage(key, [
+        outcome,
+        _change('outcome_starts_after', 'gone',
+            {'outcome_id': 'o1', 'starts_after_outcome_id': 'o9'},
+            tombstone: _at(1700000000001)),
+      ]);
+
+      expect(page.frontmatter.containsKey('starts_after'), isFalse);
+    });
+
+    String framed(String frontmatter) =>
+        '---\n$frontmatter\n---\n\n## Actions\n';
+
+    test('an empty key reads as an empty list', () {
+      for (final line in ['starts_after:', 'starts_after: []']) {
+        expect(parsePage(framed(line)).frontmatter['starts_after'], isEmpty,
+            reason: line);
+      }
+    });
+
+    test('a comment is stripped from this key only', () {
+      final read = parsePage(framed(
+              'title: Fix # 3\nstarts_after:\n  - o2 # Get # quotes\n  - "o3"'))
+          .frontmatter;
+
+      expect(read['title'], 'Fix # 3');
+      expect(read['starts_after'], ['o2', 'o3']);
+    });
+  });
 }

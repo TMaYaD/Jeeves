@@ -42,6 +42,11 @@ const String _blockOpen = '<!-- jeeves-sync ';
 const String _blockNotice = 'Written by Jeeves. Leave this block alone.';
 const String _actionsHeading = '## Actions';
 
+/// The frontmatter key listing what an Outcome starts after. Written as a block
+/// list, one id a line with the title after ` # ` for the reader, and the only
+/// key a comment is stripped from: other values may hold `#`.
+const String startsAfterKey = 'starts_after';
+
 /// One field of one entity on a page: the clock of its last change, a digest of
 /// the value that clock stamped, and — for a field the page does not show — the
 /// value itself. A deletion is an entry whose [field] is [tombstoneField].
@@ -114,7 +119,12 @@ class PageModel {
     required this.notes,
     required this.checklist,
     required this.block,
+    this.startsAfterTitles = const {},
   });
+
+  /// The title written beside each id under [startsAfterKey]. Only rendered:
+  /// a page that is read keeps none.
+  final Map<String, String> startsAfterTitles;
 
   /// In the order they are written.
   final Map<String, Object> frontmatter;
@@ -149,7 +159,17 @@ String digestOf(Object? value) =>
 String renderPage(PageModel page) {
   final out = StringBuffer('---\n');
   for (final entry in page.frontmatter.entries) {
-    out.write('${entry.key}: ${_renderScalarOrList(entry.value)}\n');
+    final value = entry.value;
+    if (entry.key == startsAfterKey && value is List<String>) {
+      out.write('${entry.key}:\n');
+      for (final id in value) {
+        final title = page.startsAfterTitles[id];
+        out.write('  - ${_renderScalarOrList(id)}'
+            '${title == null ? '' : ' # $title'}\n');
+      }
+      continue;
+    }
+    out.write('${entry.key}: ${_renderScalarOrList(value)}\n');
   }
   out
     ..write('---\n')
@@ -255,17 +275,26 @@ Map<String, Object> _parseFrontmatter(String body) {
     if (colon <= 0) throw PageParseException('bad frontmatter line: $line');
     final key = line.substring(0, colon).trim();
     final raw = line.substring(colon + 1).trim();
-    if (raw.isEmpty) {
+    final isStartsAfter = key == startsAfterKey;
+    // A key that is here with nothing under it says there is nothing, which is
+    // not the same as a key that is missing.
+    if (isStartsAfter &&
+        (raw == 'null' || raw == '~' || raw.startsWith('#'))) {
+      result[key] = <String>[];
+    }
+    if (raw.isEmpty || (isStartsAfter && raw.startsWith('#'))) {
       // An editor may write a list as a YAML block list: `key:` and then one
       // `- item` line per item. An empty value with no items is an empty field.
       final items = <String>[];
       while (index + 1 < lines.length &&
           RegExp(r'^\s*-(\s|$)').hasMatch(lines[index + 1])) {
         index++;
-        final item = lines[index].trim().substring(1).trim();
+        var item = lines[index].trim().substring(1).trim();
+        if (isStartsAfter) item = item.split(RegExp(r'(^|\s)#')).first.trim();
+        if (isStartsAfter && item.isEmpty) continue;
         items.add(_parseScalar(key, item));
       }
-      if (items.isNotEmpty) result[key] = items;
+      if (items.isNotEmpty || isStartsAfter) result[key] = items;
       continue;
     }
     if (raw == 'null' || raw == '~') continue;
