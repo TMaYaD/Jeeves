@@ -2,17 +2,18 @@
 
 #include <cstring>
 
-// What a drop is asked for, in this order: the addresses come first, because
-// an image is not asked for when they name a file.
+// What a drop is asked for. Which of them it keeps is decided in Dart.
 typedef enum { DROP_URIS, DROP_MOZ_URL, DROP_IMAGE, DROP_TEXT } DropKind;
 
-// The drop being read: one format after another, as each one arrives.
+// The drop being read: every format is asked for at once, while the drag
+// selection is still its source's.
 typedef struct {
   GdkDragContext* context;
   GdkAtom targets[4];
   DropKind kinds[4];
   int count;
-  int next;
+  // The answers still to come.
+  int unanswered;
   FlValue* item;
 } Drop;
 
@@ -83,7 +84,7 @@ static void clear_drop(SharedItems* self) {
   g_clear_object(&self->drop.context);
   g_clear_pointer(&self->drop.item, fl_value_unref);
   self->drop.count = 0;
-  self->drop.next = 0;
+  self->drop.unanswered = 0;
 }
 
 static void want(SharedItems* self, GdkAtom target, DropKind kind) {
@@ -122,27 +123,9 @@ static GdkAtom offered_image(GdkDragContext* context) {
   return GDK_NONE;
 }
 
-static gboolean names_a_file(FlValue* item) {
-  FlValue* uris = fl_value_lookup_string(item, "uris");
-  if (uris == nullptr) return FALSE;
-  for (size_t i = 0; i < fl_value_get_length(uris); i++) {
-    const gchar* uri = fl_value_get_string(fl_value_get_list_value(uris, i));
-    if (g_ascii_strncasecmp(uri, "file:", 5) == 0) return TRUE;
-  }
-  return FALSE;
-}
-
-// Asks for the next format, or ends the drop when there is none left.
-static void request_next(SharedItems* self, GtkWidget* widget, guint time) {
+// Ends the drop, every format having been answered.
+static void finish_drop(SharedItems* self, guint time) {
   Drop* drop = &self->drop;
-  if (drop->next < drop->count && drop->kinds[drop->next] == DROP_IMAGE &&
-      names_a_file(drop->item)) {
-    drop->next++;
-  }
-  if (drop->next < drop->count) {
-    gtk_drag_get_data(widget, drop->context, drop->targets[drop->next], time);
-    return;
-  }
   gboolean received = fl_value_get_length(drop->item) > 0;
   // Never asks the source to delete what it gave.
   gtk_drag_finish(drop->context, received, FALSE, time);
@@ -190,12 +173,9 @@ static gboolean drag_drop_cb(GtkWidget* widget, GdkDragContext* context, gint x,
                              gint y, guint time, gpointer user_data) {
   SharedItems* self = static_cast<SharedItems*>(user_data);
   // One drop is read at a time, and another is refused so that its source hears
-  // back. The one being read is asked for nothing more, as the drag selection
-  // is now the new source's. GTK gives up on a silent source, so a drop cannot
-  // stay here for good.
+  // back. GTK gives up on a silent source, so a drop cannot stay here for good.
   if (self->drop.context != nullptr) {
     gtk_drag_finish(context, FALSE, FALSE, time);
-    self->drop.count = self->drop.next + 1;
     return TRUE;
   }
   self->drop.context = GDK_DRAG_CONTEXT(g_object_ref(context));
@@ -216,7 +196,14 @@ static gboolean drag_drop_cb(GtkWidget* widget, GdkDragContext* context, gint x,
   want(self, gtk_drag_dest_find_target(widget, context, text), DROP_TEXT);
   gtk_target_list_unref(text);
 
-  request_next(self, widget, time);
+  Drop* drop = &self->drop;
+  drop->unanswered = drop->count;
+  if (drop->count == 0) finish_drop(self, time);
+  // Counted first, as the last answer ends the drop.
+  const int count = drop->count;
+  for (int i = 0; i < count; i++) {
+    gtk_drag_get_data(widget, context, drop->targets[i], time);
+  }
   return TRUE;
 }
 
@@ -225,11 +212,20 @@ static void drag_data_received_cb(GtkWidget* widget, GdkDragContext* context,
                                   guint info, guint time, gpointer user_data) {
   SharedItems* self = static_cast<SharedItems*>(user_data);
   Drop* drop = &self->drop;
-  if (context != drop->context || drop->next >= drop->count) return;
+  if (context != drop->context) return;
+  GdkAtom target = gtk_selection_data_get_target(data);
+  int answered = 0;
+  while (answered < drop->count && drop->targets[answered] != target) {
+    answered++;
+  }
+  if (answered == drop->count) return;
+  // Each format is answered once.
+  drop->targets[answered] = GDK_NONE;
+  DropKind kind = drop->kinds[answered];
 
   // Negative when the source gave nothing.
   gint length = gtk_selection_data_get_length(data);
-  switch (drop->kinds[drop->next]) {
+  switch (kind) {
     case DROP_URIS: {
       g_auto(GStrv) uris = gtk_selection_data_get_uris(data);
       if (uris != nullptr && uris[0] != nullptr) {
@@ -250,13 +246,12 @@ static void drag_data_received_cb(GtkWidget* widget, GdkDragContext* context,
     case DROP_IMAGE:
       if (length > 0) {
         fl_value_set_string_take(
-            drop->item, drop->kinds[drop->next] == DROP_IMAGE ? "image" : "mozUrl",
+            drop->item, kind == DROP_IMAGE ? "image" : "mozUrl",
             fl_value_new_uint8_list(gtk_selection_data_get_data(data), length));
       }
       break;
   }
-  drop->next++;
-  request_next(self, widget, time);
+  if (--drop->unanswered == 0) finish_drop(self, time);
 }
 
 void shared_items_accept_drops(SharedItems* self, GtkWidget* widget) {

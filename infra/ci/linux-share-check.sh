@@ -186,11 +186,13 @@ expect_drag_ended() {
 }
 
 # Drops a second item while the source of the first has yet to answer, then
-# waits for the Captures to number $1.
+# waits for the Captures to number $1. The further arguments are what the first
+# source offers (see linux-drag-source.py).
 drop_during_a_drop() {
   local count="$1"
-  open_drag_source 'Slow source' 100 --release "$work/release" "$work/slow" \
-    UTF8_STRING "$work/slow-text"
+  shift
+  rm -f "$work/release" "$work/slow".* "$work/second".*
+  open_drag_source 'Slow source' 100 --release "$work/release" "$work/slow" "$@"
   drag_source_pid="$opened_pid"
   drag_from 100
   wait_up_to 10 test -e "$work/slow.asked" || fail "Jeeves did not ask for the first drop."
@@ -220,7 +222,12 @@ printf 'Buy stamps é' >"$note"
 printf 'Water the plants' >"$second_note"
 printf 'not\0text' >"$binary_file"
 printf 'Ring the dentist' >"$work/dragged-text"
-printf 'Feed the cat' >"$work/slow-text"
+slow_link='https://example.org/slow'
+printf '%s\r\n' "$slow_link" >"$work/slow-uri-list"
+printf '%s\nA slow page' "$slow_link" |
+  iconv -f utf-8 -t utf-16le >"$work/slow-moz-url"
+pictured_link='https://example.net/picture'
+printf '%s\r\n' "$pictured_link" >"$work/pictured-uri-list"
 printf 'Refused while busy' >"$work/second-drop-text"
 titled_link='https://example.org/titled'
 printf '%s\nA page with a title' "$titled_link" |
@@ -269,7 +276,11 @@ drag_and_expect 8 text/uri-list "$work/dragged-uri-list"
 drag_and_expect 9 'application/octet-stream;name=picture.png' "$picture"
 
 echo "CHECK: a drop made while another is being read is refused, and the first arrives"
-drop_during_a_drop 10
+# The first drop loses nothing by it: a link keeps its page title, and an image
+# offered beside its link arrives as the image.
+drop_during_a_drop 10 text/uri-list "$work/slow-uri-list" \
+  text/x-moz-url "$work/slow-moz-url"
+drop_during_a_drop 11 text/uri-list "$work/pictured-uri-list" image/png "$picture"
 [ -z "$(find "$work" -name '*.deleted')" ] || fail "Jeeves asked the app it was dragged from to delete its data."
 
 echo "CHECK: opened again, Jeeves holds each item once"
@@ -278,20 +289,20 @@ open_with_jeeves
 wait_up_to 90 window_is_open || fail "No window titled Jeeves appeared."
 sleep 15
 quit_app
-[ "$(capture_count)" -eq 10 ] || fail "Expected 10 Captures, found $(capture_count)."
+[ "$(capture_count)" -eq 11 ] || fail "Expected 11 Captures, found $(capture_count)."
 expect_one "the link" "notes = '$link'"
 expect_one "the text file" "title = 'Buy stamps é'"
 expect_one "the second text file" "title = 'Water the plants'"
 expect_one "the dragged text" "title = 'Ring the dentist'"
-expect_one "the slow drop" "title = 'Feed the cat'"
+expect_one "the slow link" "title = 'A slow page' and notes = '$slow_link'"
 expect_one "the dragged link" "title = 'A page with a title' and notes = '$titled_link'"
-# Opened, dragged as bytes, as a file and as Chrome offers it.
+# Opened, dragged as bytes, as a file, as Chrome offers it and in the slow drop.
 images=0
 while IFS= read -r stored; do
   cmp "$data_directory/$stored" "$picture" || fail "A stored image differs from the one sent."
   images=$((images + 1))
 done < <(query "select relative_path from capture_attachments where mime_type = 'image/png'")
-[ "$images" -eq 4 ] || fail "Expected 4 stored images, found ${images}."
+[ "$images" -eq 5 ] || fail "Expected 5 stored images, found ${images}."
 left="$(find "$data_directory/share_inbox" -type f)"
 [ -z "$left" ] || fail "The share queue still holds ${left}."
 

@@ -113,6 +113,19 @@ void main() {
     expect(attachmentOf(queued().single), _png);
   });
 
+  test('a file wins over the image bytes sent beside it', () async {
+    final file = File('${files.path}/first.txt')
+      ..writeAsStringSync('Buy stamps');
+
+    await queueLinuxItem({
+      'uris': [file.uri.toString()],
+      'image': _png,
+    }, files);
+
+    expect(queued().single.text, 'Buy stamps');
+    expect(queued().single.hasAttachment, isFalse);
+  });
+
   test('bytes that are not an image fall through to the link', () async {
     await queue({
       'uris': ['https://example.com/page'],
