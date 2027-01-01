@@ -61,6 +61,8 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
     final outcomes =
         ref.watch(projectOutcomesProvider(widget.projectId)).value;
     final name = project.value?.name;
+    // The order of one Outcome says nothing.
+    final canOrder = outcomes != null && _openCount(outcomes) >= 2;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -88,6 +90,13 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
                     name: name,
                   )),
                 ),
+              if (canOrder)
+                AppTitleBarAction(
+                  key: const Key('project_order'),
+                  icon: Icons.start,
+                  label: 'What needs what',
+                  onPressed: _openOrder,
+                ),
             ],
           ),
           Expanded(
@@ -99,6 +108,14 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
       ),
     );
   }
+
+  void _openOrder() =>
+      unawaited(context.push('/projects/${widget.projectId}/order'));
+
+  static int _openCount(ProjectOutcomes outcomes) =>
+      outcomes.canStart.length +
+      outcomes.waiting.length +
+      outcomes.later.length;
 
   Widget _body(ProjectOutcomes outcomes) {
     final canStart = outcomes.canStart;
@@ -129,9 +146,25 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: Text(
-            '${canStart.length + waiting.length} open',
-            style: const TextStyle(fontSize: 13, color: _quiet),
+          // The link drops under the count where there is no room beside it.
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '${_openCount(outcomes)} open',
+                  style: const TextStyle(fontSize: 13, color: _quiet),
+                ),
+                if (_openCount(outcomes) >= 2)
+                  TextButton(
+                    key: const Key('project_order_link'),
+                    onPressed: _openOrder,
+                    child: const Text('What needs what'),
+                  ),
+              ],
+            ),
           ),
         ),
         if (canStart.isNotEmpty) ...[

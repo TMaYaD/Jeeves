@@ -61,3 +61,15 @@ Future<void> seedMoveHouse(GtdDatabase db) async {
   await seedOutcome(db, 'van', 'Book the van', minute: 2);
   await seedOutcome(db, 'keys', 'Hand over the keys', minute: 3);
 }
+
+/// [seedMoveHouse] with the design's links: "Book the van" starts after "Get
+/// quotes", and "Hand over the keys" after "Book the van" and "Pack".
+Future<void> seedMoveHouse2(GtdDatabase db) async {
+  await seedOutcome(db, 'quotes', 'Get quotes', minute: 0);
+  await seedOutcome(db, 'pack', 'Pack', minute: 1);
+  await seedOutcome(db, 'van', 'Book the van', minute: 2);
+  await seedOutcome(db, 'keys', 'Hand over the keys', minute: 3);
+  await seedLink(db, 'van', 'quotes', minute: 1);
+  await seedLink(db, 'keys', 'van', minute: 2);
+  await seedLink(db, 'keys', 'pack', minute: 3);
+}
