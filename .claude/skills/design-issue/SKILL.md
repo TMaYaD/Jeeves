@@ -85,7 +85,7 @@ In `<name>/README.md` of that worktree, keep the canvas link and the **Decisions
 - Install the design system under the folder name `jeeves` (`project/ds/jeeves/`), and link `ds/jeeves/colors_and_type.css` in every artboard, plus one shared stylesheet for the canvas (as `projects/source/pj.css`).
 - Draw components with markup and those styles. Mounted components (`x-import`) come out blank. This replaces the canvas instruction to mount them.
 - Use no uploaded pictures (`/_blob/…`). Draw them as inline SVG.
-- Give every artboard a `<helmet>` and a `data-dc-script` block. Import only `Main`, with a `start` value.
+- Give every artboard a `<helmet>` and a `data-dc-script` block. Import only `Main`, with a `start` value of letters, digits and underscores only (`followup`, not `follow-up`).
 
 **What to draw**
 - Every state, not only the usual one: empty, loading, offline, error, permission refused, very long names, very many rows, Undo.
