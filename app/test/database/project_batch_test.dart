@@ -332,4 +332,80 @@ void main() {
       expect(capture.recorded, isEmpty);
     });
   });
+
+  Future<void> person(String outcomeId, String tagId, String name) async {
+    await db.into(db.tags).insert(TagsCompanion(
+        id: Value(tagId),
+        name: Value(name),
+        type: const Value('person'),
+        userId: const Value(_userId)));
+    await db.into(db.todoTags).insert(TodoTagsCompanion(
+        id: Value('link-$tagId'),
+        todoId: Value(outcomeId),
+        tagId: Value(tagId),
+        userId: const Value(_userId)));
+  }
+
+  group('outcomesForPlacement', () {
+    test('gives the open ones in the order asked for', () async {
+      await mixed();
+      await outcome('done', doneAt: encodeInstant(_ts));
+
+      final chosen = await db.projectDao
+          .outcomesForPlacement(['o-3', 'done', 'gone', 'o-1']);
+
+      expect(chosen, [
+        (id: 'o-3', title: 'Outcome o-3', projectId: null),
+        (id: 'o-1', title: 'Outcome o-1', projectId: 'p-1'),
+      ]);
+    });
+  });
+
+  group('watchOutcomesToAdd', () {
+    test('lists every open Outcome outside the Project, oldest first',
+        () async {
+      await project('p-1', 'Move house');
+      await project('p-2', 'Village concert');
+      await outcome('b', createdAt: _ts);
+      await outcome('z', projectId: 'p-2');
+      await outcome('a', intent: 'maybe');
+      await outcome('here', projectId: 'p-1');
+      await outcome('done', doneAt: encodeInstant(_ts));
+      await outcome('trash', intent: 'trash');
+      await outcome('lost', projectId: 'not-yet-synced');
+
+      final list = await db.projectDao.watchOutcomesToAdd('p-1').first;
+
+      expect([for (final o in list) o.outcome.id], ['a', 'lost', 'z', 'b']);
+      expect([for (final o in list) o.projectName],
+          [null, null, 'Village concert', null]);
+    });
+
+    test('names each Person once, on one entry', () async {
+      await project('p-1', 'Move house');
+      await outcome('o-1');
+      await person('o-1', 't-2', 'Mr Glossop');
+      await person('o-1', 't-1', 'Aunt Dahlia');
+
+      final list = await db.projectDao.watchOutcomesToAdd('p-1').first;
+
+      expect(list.single.personNames, ['Aunt Dahlia', 'Mr Glossop']);
+    });
+
+    test('says a Project rename', () async {
+      await project('p-1', 'Move house');
+      await project('p-2', 'Village concert');
+      await outcome('o-1', projectId: 'p-2');
+
+      final names = db.projectDao
+          .watchOutcomesToAdd('p-1')
+          .map((list) => list.single.projectName);
+      final seen = expectLater(
+          names, emitsThrough('Summer concert'));
+      await db.projectDao
+          .renameProject(projectId: 'p-2', name: 'Summer concert');
+
+      await seen;
+    });
+  });
 }

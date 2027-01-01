@@ -112,3 +112,6 @@ class BatchPlacement {
   /// The Project this change made, if it made one.
   final String? madeProjectId;
 }
+
+/// One chosen Outcome, as the Project sheet for several speaks of it.
+typedef ChosenOutcome = ({String id, String title, String? projectId});

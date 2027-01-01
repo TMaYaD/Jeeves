@@ -11,7 +11,7 @@ import 'auth_provider.dart';
 import 'database_provider.dart';
 
 export '../database/daos/project_dao.dart'
-    show ProjectOutcomes, ProjectWithCounts, WaitingOutcome;
+    show OutcomeToAdd, ProjectOutcomes, ProjectWithCounts, WaitingOutcome;
 export '../models/project_placement.dart';
 
 /// Every Project with its open and done counts, by name.
@@ -30,6 +30,12 @@ final projectProvider =
 final projectOutcomesProvider = StreamProvider.autoDispose
     .family<ProjectOutcomes, String>((ref, projectId) {
   return ref.watch(databaseProvider).projectDao.watchProjectOutcomes(projectId);
+});
+
+/// The open Outcomes that the Project can take in.
+final outcomesToAddProvider = StreamProvider.autoDispose
+    .family<List<OutcomeToAdd>, String>((ref, projectId) {
+  return ref.watch(databaseProvider).projectDao.watchOutcomesToAdd(projectId);
 });
 
 /// The writes of [projectActionsProvider].
@@ -60,6 +66,22 @@ class ProjectActions {
 
   Future<bool> rename(String projectId, String name) =>
       _dao.renameProject(projectId: projectId, name: name);
+
+  Future<List<ChosenOutcome>> outcomesForPlacement(List<String> outcomeIds) =>
+      _dao.outcomesForPlacement(outcomeIds);
+
+  Future<BatchPlacement> putAll(List<String> outcomeIds, String projectId) =>
+      _dao.putOutcomesInProject(outcomeIds, projectId);
+
+  Future<BatchPlacement> putAllInNew(List<String> outcomeIds, String name) =>
+      _dao.putOutcomesInNewProject(
+          outcomeIds, name, _ref.read(currentUserIdProvider));
+
+  Future<BatchPlacement> takeAllOut(List<String> outcomeIds) =>
+      _dao.takeOutcomesOut(outcomeIds);
+
+  Future<void> undoAll(BatchPlacement change) =>
+      _dao.undoBatchPlacement(change);
 }
 
 final projectActionsProvider =

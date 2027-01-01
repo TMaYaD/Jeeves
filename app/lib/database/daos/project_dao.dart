@@ -42,6 +42,14 @@ typedef ProjectOutcomes = ({
   List<Todo> trashed,
 });
 
+/// An open Outcome that a Project can take in, with the name of the Project it
+/// is in now and of the Persons it waits for.
+typedef OutcomeToAdd = ({
+  Todo outcome,
+  String? projectName,
+  List<String> personNames,
+});
+
 @DriftAccessor(tables: [Projects, Todos, TodoTags, Tags, Actions])
 class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
   ProjectDao(super.db);
@@ -147,6 +155,57 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
       done: done,
       trashed: trashed,
     );
+  }
+
+  /// The open Outcomes of [outcomeIds] as they are now, in that order.
+  Future<List<ChosenOutcome>> outcomesForPlacement(
+      List<String> outcomeIds) async {
+    return attachedDatabase.uncapturedTransaction(() async => [
+          for (final outcome in await _openOutcomes(outcomeIds))
+            (
+              id: outcome.id,
+              title: outcome.title,
+              projectId: outcome.projectId,
+            ),
+        ]);
+  }
+
+  /// Every open Outcome that is not in the Project [projectId], oldest first.
+  Stream<List<OutcomeToAdd>> watchOutcomesToAdd(String projectId) {
+    return customSelect(
+      'SELECT ${TodoDao.todoProjectionSql('todos')}, '
+      'p.name AS project_name, tg.name AS person_name '
+      'FROM todos '
+      'LEFT JOIN projects p ON p.id = todos.project_id '
+      'LEFT JOIN (todo_tags tt JOIN tags tg '
+      "ON tg.id = tt.tag_id AND tg.type = 'person') "
+      'ON tt.todo_id = todos.id '
+      'WHERE todos.done_at IS NULL '
+      "AND todos.intent IN ('next', 'maybe') "
+      'AND todos.project_id IS NOT ? '
+      'ORDER BY todos.created_at, todos.id',
+      variables: [Variable<String>(projectId)],
+      readsFrom: {todos, projects, todoTags, tags, actions},
+    ).watch().map(_toAdd);
+  }
+
+  List<OutcomeToAdd> _toAdd(List<QueryRow> rows) {
+    final firstRows = <String, QueryRow>{};
+    final personNames = <String, Set<String>>{};
+    for (final row in rows) {
+      final id = row.read<String>('id');
+      firstRows.putIfAbsent(id, () => row);
+      final person = row.readNullable<String>('person_name');
+      if (person != null) personNames.putIfAbsent(id, () => {}).add(person);
+    }
+    return [
+      for (final MapEntry(key: id, value: row) in firstRows.entries)
+        (
+          outcome: todos.map(row.data),
+          projectName: row.readNullable<String>('project_name'),
+          personNames: (personNames[id]?.toList() ?? [])..sort(),
+        ),
+    ];
   }
 
   /// Puts the Outcome in the Project [projectId], moving it if it was in
