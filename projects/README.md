@@ -144,9 +144,9 @@ More screens: [Add next step, in a Project: one question](screens/Step-In.png) Â
 
 - **O1 The Plan section goes.** The Project line stands under the Folder and the title. The line opens C1; the arrow at its end opens the Project.
 - **O2 What it starts after** opens N4. What starts after it is read-only: "Hand over the keys starts after this".
-- **O3 "Add next step"** makes an Outcome that starts after this one, in the same Project. With no Project, C1 comes first and then the step.
+- **O3 "Add next step"** makes an Outcome that starts after this one, in the same Project. With no Project, C1 comes first and then the step. Opened from an Outcome, the sheet does not say "Starts after" that Outcome: it is implied. Opened from the Project page (P5), where nothing is implied, the line is there to choose. When something unfinished already starts after the same Outcome, each has a line with a tick, ticked at first: "Hand over the keys starts after this". Ticked, it starts after the new Outcome too; not ticked, its order stays as it is.
 - **O4 Next action** is one line. Empty: "Where to start, in a line".
-- **O5 History** is read-only: each finished next action, how it ended (Done, Abandoned, Stopped at the limit) and the time logged, if any.
+- **O5 History** is read-only: each finished next action, how it ended (Done or Abandoned) and the time logged, if any. "Stopped at the limit" stays on those already recorded; no next action ends that way from now on ([At the time limit](../time-limit/README.md), R2).
 - **O6** Place, time, due date and Labels are the lines of [Places and time](../places-and-time/README.md), O1 and O2, unchanged. The sheet in Daily Planning has the same parts.
 
 ## M Someday/Maybe
@@ -217,7 +217,7 @@ Jeeves's lines, D4: "Get quotes comes first, sir." Â· "If I may, sir: Get quotes
 - **F3 "Add next step"** stands apart under the answers. Once added, the question is still open.
 - **F4 Defer** to a time is about this Outcome. Defer to Someday/Maybe in a Project asks M2.
 
-"Approach stopped" is not part of this design; this sheet matches its frame.
+"Approach stopped" shares this frame. See A in [At the time limit](../time-limit/README.md).
 
 ## W Wide
 
@@ -256,11 +256,15 @@ More screens: [Dragging into a loop: refused before you let go](screens/Wide-Dra
 - A Folder's page groups Outcomes by Project, as Next does (L1).
 - Search shows a Done Project only when Done is included, and never a trashed one (S).
 - In the update that ends Actions, an Outcome already in a Project adds its steps to that Project. A trashed Outcome with several Actions becomes a trashed Project, and Restore brings back the Outcome and its unfinished steps (O1).
-- A time limit counts only the time on the current next action (O5).
 
 **2026-12-31:**
 
 - A Project in Someday/Maybe goes in the default list or in the Sublist the user chooses. It uses the "Move to Sublist" sheet and the Sublist line that Outcomes have today, with no new drawing (M, L3).
+
+**2027-01-01**, from [At the time limit](../time-limit/README.md):
+
+- A time limit counts all the time logged on the Outcome. This replaces the decision of 2026-12-30 that it counts only the current next action (O5).
+- "Add next step" keeps what comes next waiting, with a tick for each, and leaves out the "Starts after" that is implied (O3).
 
 ## What this changes in the issues
 
