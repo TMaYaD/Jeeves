@@ -59,7 +59,10 @@ final ThemeData jeevesTheme = ThemeData(
           BorderRadiusDirectional.horizontal(start: Radius.circular(6)),
     ),
   ),
-  datePickerTheme: const DatePickerThemeData(shape: _surfaceShape),
+  datePickerTheme: const DatePickerThemeData(
+    shape: _surfaceShape,
+    yearShape: WidgetStatePropertyAll<OutlinedBorder>(_chipShape),
+  ),
   timePickerTheme: const TimePickerThemeData(
     shape: _surfaceShape,
     hourMinuteShape: _chipShape,

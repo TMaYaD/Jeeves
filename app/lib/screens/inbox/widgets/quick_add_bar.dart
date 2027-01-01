@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Pill-shaped input bar for quick inbox capture.
+/// Input bar for quick inbox capture.
 class QuickAddBar extends StatefulWidget {
   const QuickAddBar({
     super.key,

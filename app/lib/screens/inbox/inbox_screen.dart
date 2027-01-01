@@ -41,7 +41,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Quick add bar (pill-shaped input)
+            // Quick add bar
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
               child: QuickAddBar(
