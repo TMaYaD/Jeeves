@@ -31,6 +31,11 @@ class DirectorySegmentFolder implements SegmentFolder {
   /// link on the way, the target's own included — still inside the folder.
   Future<String> _contained(String path) async {
     requireSafeRelativePath(path);
+    // A folder that is gone is not searched for above itself: the sandbox
+    // gives no access there.
+    if (!await root.exists()) {
+      throw FileSystemException('The folder is not there', root.path);
+    }
     final absolute = _absolute(path);
     // The nearest part of the path that exists is the part a link could redirect.
     var probe = absolute;

@@ -77,6 +77,24 @@ void main() {
     await expectLater(folder.read('real/leak', offset: 0, maxBytes: 5), throwsArgumentError);
   });
 
+  test('a folder that is gone fails every call and is not created again', () async {
+    root.deleteSync(recursive: true);
+    addTearDown(() => root.createSync());
+
+    for (final call in <Future<Object?> Function()>[
+      () => folder.listDirectories('ops'),
+      () => folder.listFiles('ops/a'),
+      () => folder.length('folder.json'),
+      () => folder.read('folder.json', offset: 0, maxBytes: 1),
+      () => folder.append('ops/a/000001.log', _bytes([1])),
+      () => folder.createIfAbsent('folder.json', _bytes([1])),
+    ]) {
+      await expectLater(call(), throwsA(isA<FileSystemException>()));
+    }
+    await expectLater(folder.length('../x'), throwsArgumentError);
+    expect(root.existsSync(), isFalse);
+  });
+
   group('member directory names', () {
     test('only canonical lowercase UUIDs are accepted', () {
       const ok = '0b8f2c1e-7a44-4d3e-9f10-5a6b7c8d9e0f';

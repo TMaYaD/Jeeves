@@ -144,8 +144,11 @@ final StreamProvider<FolderSyncRunState> folderSyncRunStateProvider =
   yield* controller.watchRunState();
 });
 
-/// The settings screen's view; invalidate it after any change.
+/// The settings screen's view; invalidate it after any change. It is also read
+/// again when the run state changes, so an open screen follows a folder that
+/// goes away or comes back.
 final folderSyncSummaryProvider = FutureProvider.autoDispose<FolderSyncSummary?>((ref) async {
+  ref.watch(folderSyncRunStateProvider);
   final controller = await ref.watch(folderSyncControllerProvider.future);
   return controller.summary();
 });
