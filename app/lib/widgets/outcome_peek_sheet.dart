@@ -241,7 +241,7 @@ class _OutcomePeekSheetState extends ConsumerState<OutcomePeekSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           // Directly under the title.
-                          ProjectLine(outcome: todo),
+                          ProjectLine(outcome: todo, noticeUnderLine: true),
                           const SizedBox(height: 8),
                           // Meta chips: energy, time estimate, due date are
                           // tappable (the gesture sits on the ancestor, per

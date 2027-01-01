@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
+import 'package:jeeves/widgets/outcome_peek_sheet.dart';
 import 'package:jeeves/widgets/project_line.dart';
 
 import '../helpers/settle.dart';
@@ -271,5 +272,104 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.textContaining('A very long'), findsOneWidget);
     await leave(tester);
+  });
+
+  // The Daily Planning sheet covers the screen's snack bars, so what can be
+  // done about a change has to be inside it.
+  group('in the Outcome sheet', () {
+    setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
+    tearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+
+    Future<void> openSheet(WidgetTester tester, {double textScale = 1}) async {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    final outcome = await db.todoDao.getTodo('o-1');
+                    if (context.mounted) {
+                      await OutcomePeekSheet.show(context, outcome!);
+                    }
+                  },
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tap(tester, find.text('open'));
+    }
+
+    testWidgets('Undo can be tapped while the sheet is open', (tester) async {
+      await seed(projectId: 'concert');
+      await openSheet(tester);
+
+      await choose(tester, 'house');
+      expect(find.text('Moved to Move house.'), findsOneWidget);
+      await tap(tester, find.text('Undo'));
+
+      expect(await stored(tester), ('concert', 'next'));
+      expect(find.byType(OutcomePeekSheet), findsOneWidget);
+      expect(find.text('Undo'), findsNothing);
+      await leave(tester);
+    });
+
+    testWidgets('Try again can be tapped while the sheet is open',
+        (tester) async {
+      await seed();
+      await openSheet(tester);
+
+      fail.armed = true;
+      await choose(tester, 'house');
+      expect(find.text(projectNotSavedMessage), findsOneWidget);
+      await tap(tester, find.text('Try again'));
+
+      expect(await stored(tester), ('house', 'next'));
+      expect(find.text('Put in Move house.'), findsOneWidget);
+      expect(find.text(projectNotSavedMessage), findsNothing);
+      await leave(tester);
+    });
+
+    testWidgets('the longest message fits 320 dp with text at 130%',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final name = 'Move house ' * 9;
+      await (db.update(db.projects)..where((p) => p.id.equals('house')))
+          .write(ProjectsCompanion(name: Value(name.trim())));
+      await seed(intent: 'maybe');
+      await openSheet(tester, textScale: 1.3);
+
+      await choose(tester, 'house');
+
+      expect(find.text('Undo'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await leave(tester);
+    });
+
+    testWidgets('an unused Undo is still offered once the sheet closes',
+        (tester) async {
+      await seed();
+      await openSheet(tester);
+      await choose(tester, 'house');
+
+      await tap(tester, find.byIcon(Icons.close));
+      expect(find.byType(OutcomePeekSheet), findsNothing);
+      expect(find.text('Put in Move house.'), findsOneWidget);
+      await tap(tester, find.text('Undo'));
+
+      expect(await stored(tester), (null, 'next'));
+      await leave(tester);
+    });
   });
 }

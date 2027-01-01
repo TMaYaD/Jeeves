@@ -2,7 +2,8 @@
 /// way to change that, and the way to the Project's page.
 ///
 /// Drawn by the Outcome screen and the Daily Planning sheet. A change is made
-/// at once and said once, with Undo.
+/// at once and said once, with Undo. The screen says it in a snack bar; the
+/// sheet covers those, so there the line says it itself.
 library;
 
 import 'dart:async';
@@ -22,10 +23,27 @@ const projectNotSavedSnackBarKey = Key('project_not_saved');
 const projectNotSavedMessage =
     'That change was not saved. Nothing was altered.';
 
+/// What there is to say about a change, and what can be done about it.
+typedef _Notice = ({
+  Key key,
+  String message,
+  String actionLabel,
+  VoidCallback onAction,
+});
+
 class ProjectLine extends ConsumerStatefulWidget {
-  const ProjectLine({super.key, required this.outcome});
+  const ProjectLine({
+    super.key,
+    required this.outcome,
+    this.noticeUnderLine = false,
+  });
 
   final Todo outcome;
+
+  /// For a line on a sheet, which would hide a snack bar: the message and its
+  /// action are drawn under the line instead. One not acted on when the line
+  /// goes is handed to the snack bar of the screen behind.
+  final bool noticeUnderLine;
 
   @override
   ConsumerState<ProjectLine> createState() => _ProjectLineState();
@@ -35,12 +53,32 @@ class _ProjectLineState extends ConsumerState<ProjectLine> {
   /// Where the focus returns when the picker closes.
   final _focus = FocusNode();
 
+  /// The notice drawn under the line, and the messenger that gets it if the
+  /// line goes before it is acted on.
+  _Notice? _notice;
+  ScaffoldMessengerState? _messenger;
+
   Todo get outcome => widget.outcome;
 
   @override
   void dispose() {
+    final notice = _notice;
+    final messenger = _messenger;
+    if (notice != null && messenger != null) {
+      // Not during the build that is removing this line.
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _showSnackBar(messenger, notice));
+    }
     _focus.dispose();
     super.dispose();
+  }
+
+  /// Draws [notice] under the line. False if the line has gone.
+  bool _showUnderLine(_Notice notice) {
+    if (!mounted) return false;
+    _messenger?.hideCurrentSnackBar();
+    setState(() => _notice = notice);
+    return true;
   }
 
   @override
@@ -57,7 +95,7 @@ class _ProjectLineState extends ConsumerState<ProjectLine> {
     final color =
         project == null ? const Color(0xFF9CA3AF) : const Color(0xFF1F2937);
 
-    return Row(
+    final row = Row(
       children: [
         Expanded(
           child: InkWell(
@@ -93,15 +131,33 @@ class _ProjectLineState extends ConsumerState<ProjectLine> {
           ),
       ],
     );
+    final notice = _notice;
+    if (notice == null) return row;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        _NoticeUnderLine(
+          notice: notice,
+          onAction: () {
+            setState(() => _notice = null);
+            notice.onAction();
+          },
+        ),
+      ],
+    );
   }
 
   /// Everything a change needs, read before the first `await`: the line may be
   /// gone by the time Undo or "Try again" is tapped.
   _ProjectChange _change() {
     final line = context.findRenderObject()! as RenderBox;
+    _messenger = ScaffoldMessenger.maybeOf(context);
     return _ProjectChange(
       actions: ref.read(projectActionsProvider),
-      messenger: ScaffoldMessenger.maybeOf(context),
+      messenger: _messenger,
+      showUnderLine: widget.noticeUnderLine ? _showUnderLine : null,
       navigator: Navigator.of(context, rootNavigator: true),
       outcomeId: outcome.id,
       lineRect: line.localToGlobal(Offset.zero) & line.size,
@@ -114,6 +170,7 @@ class _ProjectChange {
   const _ProjectChange({
     required this.actions,
     required this.messenger,
+    required this.showUnderLine,
     required this.navigator,
     required this.outcomeId,
     required this.lineRect,
@@ -126,6 +183,10 @@ class _ProjectChange {
 
   final ProjectActions actions;
   final ScaffoldMessengerState? messenger;
+
+  /// Set for a line that draws its own notices.
+  final bool Function(_Notice)? showUnderLine;
+
   final NavigatorState navigator;
   final String outcomeId;
 
@@ -221,14 +282,52 @@ class _ProjectChange {
     required String actionLabel,
     required VoidCallback onAction,
   }) {
+    final _Notice notice = (
+      key: key,
+      message: message,
+      actionLabel: actionLabel,
+      onAction: onAction,
+    );
+    if (showUnderLine?.call(notice) ?? false) return;
     final messenger = this.messenger;
-    if (messenger == null || !messenger.mounted) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        key: key,
-        content: Text(message),
-        action: SnackBarAction(label: actionLabel, onPressed: onAction),
-      ));
+    if (messenger != null) _showSnackBar(messenger, notice);
+  }
+}
+
+void _showSnackBar(ScaffoldMessengerState messenger, _Notice notice) {
+  if (!messenger.mounted) return;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      key: notice.key,
+      content: Text(notice.message),
+      action: SnackBarAction(
+          label: notice.actionLabel, onPressed: notice.onAction),
+    ));
+}
+
+class _NoticeUnderLine extends StatelessWidget {
+  const _NoticeUnderLine({required this.notice, required this.onAction});
+
+  final _Notice notice;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        key: notice.key,
+        children: [
+          Expanded(
+            child: Text(
+              notice.message,
+              style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+            ),
+          ),
+          TextButton(onPressed: onAction, child: Text(notice.actionLabel)),
+        ],
+      ),
+    );
   }
 }
