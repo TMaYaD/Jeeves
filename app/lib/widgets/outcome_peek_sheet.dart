@@ -28,6 +28,7 @@ import '../providers/task_detail_provider.dart';
 import 'outcome_attribute_strip.dart';
 import 'outcome_plan_section.dart';
 import 'project_line.dart';
+import 'starts_after_lines.dart';
 import 'outcome_labels_and_people.dart';
 
 /// One-shot read of the ceiling-rounded minutes logged against [taskId],
@@ -242,6 +243,7 @@ class _OutcomePeekSheetState extends ConsumerState<OutcomePeekSheet> {
                         children: [
                           // Directly under the title.
                           ProjectLine(outcome: todo, noticeUnderLine: true),
+                          StartsAfterLines(outcome: todo),
                           const SizedBox(height: 8),
                           // Meta chips: energy, time estimate, due date are
                           // tappable (the gesture sits on the ancestor, per
