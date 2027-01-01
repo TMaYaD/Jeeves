@@ -191,7 +191,7 @@ _Avoid_: health score, score, System Health
 #### Flagged ambiguities
 
 - **A Project is always on Next.** Its place in Someday/Maybe arrives with #1776 and its Sublist with #1777, and its Done and Trash with #1341. Until #1776 an Outcome in a Project can still be moved to Someday/Maybe by itself.
-- **The app has no "Starts after" yet** (#1334), so no Outcome is kept off Next by an earlier one (#1335).
+- **An Outcome that starts after an unfinished one still shows on Next** (#1335).
 - **The app still stores Actions.** An Outcome has rows in `actions`: at most one `current`, which is its next action, any number `planned`, and those `done` or `superseded`. Energy, time estimate, Place, time, and Timeboxed hang on the row, not on the Outcome, and a TimeLog points at both, until #1784; planned ones become Outcomes in a Project with #1337; the table goes with #1785.
 - **Daily Planning still asks about an Outcome only because it has no next action.** The code and [CEREMONIES.md](docs/CEREMONIES.md) call it Actionless, or Planless when nothing is planned either. Both words go with #1784.
 - **Draft attributes have no home on a Capture.** A Capture carries title, notes and, for a push, where it came from. Priority, due date, energy and time estimate live as in-memory draft and land at clarification, surviving Skip and Back but not process death. Tag *hints* are the exception: they alone persist on the Capture and seed the new Outcome's tags.
