@@ -469,6 +469,43 @@ void main() {
     });
   });
 
+  group('the alarm about bytes this device did not write', () {
+    test('stays while they are there and clears once the file is repaired', () async {
+      final (:directory, :a, :b) = await _pair();
+      Future<void> addOnA(String id) async {
+        a.device.wall.advance();
+        await a.device.domain.todoDao.insertOutcome(id: id, title: id, userId: _userId);
+        await a.host.deliverAll();
+      }
+
+      await addOnA(_outcomeA);
+      final segment = File('${directory.path}/ops/${a.memberId}/000001.log');
+      final good = segment.readAsBytesSync();
+      final foreign = Uint8List.fromList([...good, 1, 2, 3]);
+      segment.writeAsBytesSync(foreign);
+      Future<List<String>> openKinds() async =>
+          [for (final row in await _alarms(a)) if (row.resolvedAt == null) row.kind];
+
+      await addOnA(_outcomeB);
+      expect(await openKinds(), ['author_chain_rewrite']);
+      expect(segment.readAsBytesSync(), foreign);
+
+      await a.plugin!.scan();
+      expect(await openKinds(), ['author_chain_rewrite']);
+      expect(segment.readAsBytesSync(), foreign);
+
+      segment.writeAsBytesSync(good);
+      await a.plugin!.scan();
+
+      expect(await openKinds(), isEmpty);
+      final health = folderHealthOf(await readFolderSyncRows(a.device.sync, a.folderId));
+      expect(health.unresolvedAlarmCount, 0);
+      expect(health.pendingOpCount, 0);
+      await _exchange(a, b);
+      expect(await _todoRows(b.device), await _todoRows(a.device));
+    });
+  });
+
   group('criterion 5: delivering the same changes twice writes one copy', () {
     test('a redelivered batch and a restarted plugin add no records', () async {
       final (:directory, :a, :b) = await _pair();

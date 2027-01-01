@@ -255,7 +255,7 @@ void main() {
         ...clarifyHostOverrides(db, 'o1'),
         taskTagsProvider('o1').overrideWith((_) => Stream.value(const <Tag>[])),
         contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
-        projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+        folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
       ],
     );
   }

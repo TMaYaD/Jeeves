@@ -25,7 +25,7 @@ import 'package:jeeves/providers/tag_filter_provider.dart';
 import 'package:jeeves/services/bulk_add_service.dart';
 import 'package:jeeves/screens/app_shell.dart';
 import 'package:jeeves/screens/bulk_add/bulk_add_screen.dart';
-import 'package:jeeves/screens/project/project_screen.dart';
+import 'package:jeeves/screens/folder/folder_screen.dart';
 import 'package:jeeves/screens/tag_management/tag_management_screen.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
@@ -121,15 +121,15 @@ void main() {
     );
     addTearDown(container.dispose);
     router = GoRouter(
-      initialLocation: '/projects/proj',
+      initialLocation: '/folders/proj',
       routes: [
         ShellRoute(
           builder: (_, _, child) => AppShell(child: child),
           routes: [
             GoRoute(
-              path: '/projects/:id',
+              path: '/folders/:id',
               builder: (_, state) =>
-                  ProjectScreen(projectTagId: state.pathParameters['id']!),
+                  FolderScreen(folderTagId: state.pathParameters['id']!),
             ),
           ],
         ),
@@ -330,7 +330,7 @@ void main() {
 
     // The page left and the Folder page is showing again.
     expect(find.byKey(const Key('bulk_add_search')), findsNothing);
-    expect(find.byKey(const Key('project_bulk_add')), findsOneWidget);
+    expect(find.byKey(const Key('folder_bulk_add')), findsOneWidget);
 
     expect(await tagIdsOf('o1'), isEmpty);
     expect(capture.forCollection(todoTagsCollection), isEmpty);
@@ -649,15 +649,15 @@ void main() {
     );
     addTearDown(slowContainer.dispose);
     final slowRouter = GoRouter(
-      initialLocation: '/projects/proj',
+      initialLocation: '/folders/proj',
       routes: [
         ShellRoute(
           builder: (_, _, child) => AppShell(child: child),
           routes: [
             GoRoute(
-              path: '/projects/:id',
+              path: '/folders/:id',
               builder: (_, state) =>
-                  ProjectScreen(projectTagId: state.pathParameters['id']!),
+                  FolderScreen(folderTagId: state.pathParameters['id']!),
             ),
           ],
         ),
@@ -710,16 +710,16 @@ void main() {
     // The page left once. The caller's page is still there: a second pop
     // would have closed it.
     expect(find.byKey(const Key('bulk_add_search')), findsNothing);
-    expect(find.byKey(const Key('project_bulk_add')), findsOneWidget);
+    expect(find.byKey(const Key('folder_bulk_add')), findsOneWidget);
   });
 
   testWidgets('the Folder page offers Bulk add, and it fills the Folder',
       (tester) async {
     await openApp(tester);
-    await _untilFound(tester, find.byKey(const Key('project_bulk_add')));
+    await _untilFound(tester, find.byKey(const Key('folder_bulk_add')));
     final before = await row('o1');
 
-    await tester.tap(find.byKey(const Key('project_bulk_add')));
+    await tester.tap(find.byKey(const Key('folder_bulk_add')));
     await _untilFound(tester, find.byKey(const Key('bulk_add_search')));
     await _settle(tester);
 
@@ -886,7 +886,7 @@ void main() {
   testWidgets('the Folders and People sheets offer no Bulk add',
       (tester) async {
     await openApp(tester);
-    router.go('/manage/projects');
+    router.go('/manage/folders');
     await _untilFound(tester, find.byKey(const Key('tag_management_row_proj')));
     await _settle(tester);
     await tester.tap(find.byKey(const Key('tag_management_row_proj')));

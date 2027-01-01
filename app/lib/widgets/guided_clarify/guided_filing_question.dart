@@ -9,7 +9,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../database/gtd_database.dart' show Tag;
+import '../../database/gtd_database.dart' show Tag, folderTagType;
 import '../../models/outcome_priority.dart';
 import '../../models/sublist_choice.dart';
 import '../../providers/clock_provider.dart';
@@ -18,7 +18,7 @@ import '../../providers/tags_provider.dart';
 import '../clarify_shared_widgets.dart';
 import '../context_tag_picker.dart';
 import '../outcome_attribute_editors.dart';
-import '../project_picker.dart';
+import '../folder_picker.dart';
 import '../sublist_chooser_sheet.dart';
 import 'guided_clarify_flow.dart';
 
@@ -147,7 +147,8 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
             setSheetState(() {});
           }
 
-          final projects = _tags.where((t) => t.type == 'project').toList();
+          final folders =
+              _tags.where((t) => t.type == folderTagType).toList();
           final contexts = _tags.where((t) => t.type == 'context').toList();
           return Padding(
             padding: EdgeInsets.fromLTRB(
@@ -162,12 +163,12 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
                 children: [
                   const ClarifyFieldLabel('FOLDER'),
                   const SizedBox(height: 8),
-                  ProjectPickerWidget(
-                    currentTag: projects.isEmpty ? null : projects.first,
-                    onAssign: (t) =>
-                        update([..._tags.where((x) => x.type != 'project'), t]),
+                  FolderPickerWidget(
+                    currentTag: folders.isEmpty ? null : folders.first,
+                    onAssign: (t) => update(
+                        [..._tags.where((x) => x.type != folderTagType), t]),
                     onClear: () =>
-                        update([..._tags.where((x) => x.type != 'project')]),
+                        update([..._tags.where((x) => x.type != folderTagType)]),
                   ),
                   const SizedBox(height: 20),
                   const ClarifyFieldLabel('LABELS'),

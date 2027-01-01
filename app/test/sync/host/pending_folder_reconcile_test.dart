@@ -31,16 +31,16 @@ void main() {
     await device.domain.todoDao.insertOutcome(id: outcome, title: 'Outcome', userId: user);
     final a = await device.domain.tagDao.findOrCreateTag('Project A', 'project', user);
     final b = await device.domain.tagDao.findOrCreateTag('Project B', 'project', user);
-    await device.domain.tagDao.enforceSingleProject(outcome, user, b);
+    await device.domain.tagDao.enforceSingleFolder(outcome, user, b);
     device.wall.advance();
-    await device.domain.tagDao.enforceSingleProject(outcome, user, a);
+    await device.domain.tagDao.enforceSingleFolder(outcome, user, a);
 
     // Hold the ordinary durable outbox, as when startup has not attached its
     // drainer yet, or another drain is queued behind work already in flight.
     device.capture.detach();
     device.wall.advance();
-    await device.domain.tagDao.enforceSingleProject(outcome, user, b);
-    expect(await device.domain.tagDao.outcomesWithMultipleProjects(), isEmpty);
+    await device.domain.tagDao.enforceSingleFolder(outcome, user, b);
+    expect(await device.domain.tagDao.outcomesWithMultipleFolders(), isEmpty);
     expect(await device.domain.customSelect('SELECT * FROM pending_changes').get(), isNotEmpty);
 
     // A peer reassigns A after our switch to B. Its link wins over our pending
@@ -60,7 +60,7 @@ void main() {
     device.capture.attach(host);
     await host.drain();
     expect(await device.domain.customSelect('SELECT * FROM pending_changes').get(), isEmpty);
-    expect(await device.domain.tagDao.outcomesWithMultipleProjects(), isEmpty,
+    expect(await device.domain.tagDao.outcomesWithMultipleFolders(), isEmpty,
         reason: 'the one-Project pass must have run on the remote assignment');
     final links = await device.domain.customSelect(
       'SELECT tag_id FROM todo_tags WHERE todo_id = ?',
@@ -83,15 +83,15 @@ void main() {
     final b = await device.domain.tagDao.findOrCreateTag('Project B', 'project', user);
 
     // The device files the Outcome under B, then under A.
-    await device.domain.tagDao.enforceSingleProject(outcome, user, b);
+    await device.domain.tagDao.enforceSingleFolder(outcome, user, b);
     device.wall.advance();
-    await device.domain.tagDao.enforceSingleProject(outcome, user, a);
+    await device.domain.tagDao.enforceSingleFolder(outcome, user, a);
 
     // The user files it under B again, and the outbox holds that change: it
     // waits for the drain.
     device.capture.detach();
     device.wall.advance();
-    await device.domain.tagDao.enforceSingleProject(outcome, user, b);
+    await device.domain.tagDao.enforceSingleFolder(outcome, user, b);
 
     // A peer files it under A, at a clock older than the user's last filing.
     final remoteClock = Hlc(device.wall.nowMs - 1, 0, 'f' * 32);
@@ -108,7 +108,7 @@ void main() {
     device.capture.attach(host);
     await host.drain();
     expect(await device.domain.customSelect('SELECT * FROM pending_changes').get(), isEmpty);
-    expect(await device.domain.tagDao.outcomesWithMultipleProjects(), isEmpty,
+    expect(await device.domain.tagDao.outcomesWithMultipleFolders(), isEmpty,
         reason: 'the one-Project pass must have run on the remote assignment');
 
     // The user's newest filing stands. The repair ranked it above the peer's
@@ -145,10 +145,10 @@ void main() {
 
     // The device files the Outcome under A, then under B. The second filing
     // waits in the outbox, so the reduced state still holds A alone.
-    await device.domain.tagDao.enforceSingleProject(outcome, user, a);
+    await device.domain.tagDao.enforceSingleFolder(outcome, user, a);
     device.capture.detach();
     device.wall.advance();
-    await device.domain.tagDao.enforceSingleProject(outcome, user, b);
+    await device.domain.tagDao.enforceSingleFolder(outcome, user, b);
 
     // A peer files it under C, at a clock older than the user's last filing.
     final remoteClock = Hlc(device.wall.nowMs - 1, 0, 'f' * 32);
@@ -165,7 +165,7 @@ void main() {
     device.capture.attach(host);
     await host.drain();
     expect(await device.domain.customSelect('SELECT * FROM pending_changes').get(), isEmpty);
-    expect(await device.domain.tagDao.outcomesWithMultipleProjects(), isEmpty,
+    expect(await device.domain.tagDao.outcomesWithMultipleFolders(), isEmpty,
         reason: 'the one-Project pass must have run on the remote assignment');
 
     // The user's filing of B is the newest assignment, and the repair ranked

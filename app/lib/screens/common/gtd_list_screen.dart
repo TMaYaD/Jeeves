@@ -8,11 +8,11 @@ import '../../providers/place_gate_provider.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
 
-/// Shared list screen for all GTD views (Next, Someday/Maybe, Project, etc.).
+/// Shared list screen for all GTD views (Next, Someday/Maybe, Folder, etc.).
 ///
 /// Displays todos in a scrollable list. Tapping a todo navigates to
 /// `/task/:id` for editing and state transitions. Where [selectable], a
-/// long-press enters multi-select for bulk Project, Tag and status changes.
+/// long-press enters multi-select for bulk Folder, Tag and status changes.
 class GtdListScreen extends ConsumerStatefulWidget {
   const GtdListScreen({
     super.key,

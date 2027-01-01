@@ -56,7 +56,7 @@ Future<void> _file(
   String type,
 ) async {
   if (type == 'project') {
-    await device.domain.tagDao.enforceSingleProject(outcome, _userId, tagId);
+    await device.domain.tagDao.enforceSingleFolder(outcome, _userId, tagId);
   } else {
     await device.domain.tagDao.setSublistOfOutcome(outcome, _userId, tagId);
   }

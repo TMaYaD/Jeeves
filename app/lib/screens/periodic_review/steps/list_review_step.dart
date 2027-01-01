@@ -57,7 +57,7 @@ class ListReviewEmpty {
 ///
 /// `T` is generic in the type signature but in practice every callsite is
 /// `Todo`; keeping it parametric leaves a clean seam for a future non-Todo
-/// list-driven step (e.g. project review) without re-litigating the shape.
+/// list-driven step (e.g. folder review) without re-litigating the shape.
 class ListReviewStep<T extends Todo> extends ConsumerWidget {
   const ListReviewStep({
     super.key,

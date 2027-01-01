@@ -78,7 +78,7 @@ import 'outcome_suggestion_row.dart';
 import 'place_chip.dart';
 import 'place_picker_sheet.dart';
 import 'process_to_handlers.dart';
-import 'project_picker.dart';
+import 'folder_picker.dart';
 import 'time_context_sheet.dart';
 
 /// Shown when the pre-verdict save of an Outcome's own text fails. The verdict
@@ -117,7 +117,7 @@ const _kPickerFailedMessage =
 /// and "watch or read once?" would make "no pickers, live watch" writable,
 /// and it is wrong in both directions.
 enum ClarifyTagSection {
-  /// Editable project and context pickers, whose edits persist immediately as
+  /// Editable folder and context pickers, whose edits persist immediately as
   /// tag hints. Requires a live subscription so the chips re-render on change.
   editablePickers,
 
@@ -396,7 +396,7 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   ///
   /// It is seeded with the Folder the hints carry, and moved by every pick,
   /// so the draft holds one Folder whichever pick is the latest.
-  String? _draftProjectId;
+  String? _draftFolderId;
 
   /// True once this Capture has reached a verdict. Suppresses the retention
   /// stash in [dispose], which would otherwise reinstate the draft the verdict
@@ -769,29 +769,29 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   }
 
   // Tag edits on an Outcome route through [TaskDetailNotifier], which owns the
-  // single-project invariant and user-scoped writes. None of these methods
+  // single-Folder invariant and user-scoped writes. None of these methods
   // touches `todos.intent` or person-tag join rows, so the intent ⊥ delegate
   // orthogonality invariant (ARCHITECTURE.md) is preserved structurally.
-  // Unlike the person-tag methods, context/project edits deliberately do NOT
+  // Unlike the person-tag methods, context/folder edits deliberately do NOT
   // stamp `last_clarified_at` — the categorisation axes are not the clarified
   // moment (matches task_detail_screen behaviour).
   //
   // On a Capture the same edits persist as tag *hints* (`capture_tags`), which
-  // seed the Outcome's tags at clarification. CaptureDao.assignProjectHint
-  // enforces the same single-project invariant so a hint can't seed an Outcome
+  // seed the Outcome's tags at clarification. CaptureDao.assignFolderHint
+  // enforces the same single-Folder invariant so a hint can't seed an Outcome
   // that violates it.
   TaskDetailNotifier get _tagNotifier => _notifier!;
 
   /// Files the subject under the Folder [t].
   ///
   /// An Outcome writes the link itself, through the notifier that owns the
-  /// single-project invariant. A Capture writes a *hint*, which seeds the
+  /// single-Folder invariant. A Capture writes a *hint*, which seeds the
   /// Outcome it is clarified into.
   ///
   /// [messenger], [db] and [userId] are read by the caller, before the
   /// picker opens: the card can unmount while the picker is up, and a report
   /// or a ref read then has nowhere to go.
-  Future<void> _saveAssignProject(
+  Future<void> _saveAssignFolder(
     Tag t,
     ScaffoldMessengerState? messenger,
     GtdDatabase db,
@@ -801,33 +801,33 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       await fileAndReport(
         messenger: messenger,
         destinationNoun: 'Folder',
-        write: () => _tagNotifier.assignProject(t.id),
+        write: () => _tagNotifier.assignFolder(t.id),
       );
       return;
     }
     // The draft follows the *tap*, not the write. The hint stream comes back
     // a frame later, so a Capture routed in between would mint its Outcome
     // in the Folder the Capture had rather than the one just picked.
-    final previousProjectId = _draftProjectId;
-    _draftReplaceProject(t);
+    final previousFolderId = _draftFolderId;
+    _draftReplaceFolder(t);
     final outcome = await fileAndReport(
       messenger: messenger,
       destinationNoun: 'Folder',
-      write: () => db.captureDao.assignProjectHint(_subjectId, t.id, userId),
+      write: () => db.captureDao.assignFolderHint(_subjectId, t.id, userId),
     );
     // A Folder that has gone writes nothing, and the Capture keeps the
     // Folder it had — in the draft as well as in the store. A pick the draft
     // has moved on from stands on its own: a refused pick speaks for its own
     // pick only.
     if (outcome != OrganisingOutcome.destinationGone || !mounted) return;
-    _draftRestoreProject(previousProjectId, t);
+    _draftRestoreFolder(previousFolderId, t);
   }
 
   /// Takes the subject out of its Folder.
   ///
   /// [messenger] and [db] are read by the caller, before the picker opens —
-  /// see [_saveAssignProject].
-  Future<void> _saveClearProject(
+  /// see [_saveAssignFolder].
+  Future<void> _saveClearFolder(
     ScaffoldMessengerState? messenger,
     GtdDatabase db,
   ) async {
@@ -835,13 +835,13 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
       await fileAndReport(
         messenger: messenger,
         destinationNoun: 'Folder',
-        write: _tagNotifier.clearProject,
+        write: _tagNotifier.clearFolder,
       );
       return;
     }
     await db.captureDao.writeIfCapturePresent(
       _subjectId,
-      () => db.captureDao.clearProjectHint(_subjectId),
+      () => db.captureDao.clearFolderHint(_subjectId),
     );
   }
 
@@ -895,26 +895,26 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   /// The draft holds one Folder, whichever pick is the latest: the pick
   /// replaces the Folder the draft named, not the Folders the stored hints
   /// listed.
-  void _draftReplaceProject(Tag t) {
+  void _draftReplaceFolder(Tag t) {
     if (!_isCapture) return;
     setState(() {
       _draftTagIds = {...?_draftTagIds}
-        ..remove(_draftProjectId)
+        ..remove(_draftFolderId)
         ..add(t.id);
-      _draftProjectId = t.id;
+      _draftFolderId = t.id;
     });
   }
 
   /// Takes the Folder out of the draft.
-  void _draftClearProject() {
+  void _draftClearFolder() {
     if (!_isCapture) return;
     setState(() {
-      _draftTagIds = {...?_draftTagIds}..remove(_draftProjectId);
-      _draftProjectId = null;
+      _draftTagIds = {...?_draftTagIds}..remove(_draftFolderId);
+      _draftFolderId = null;
     });
   }
 
-  /// Puts the draft's Folder back to [previousProjectId].
+  /// Puts the draft's Folder back to [previousFolderId].
   ///
   /// A Folder that has gone is not filed, and the Capture keeps the Folder it
   /// had — in the draft as well as in the store. The refused Folder leaves
@@ -924,15 +924,15 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
   ///
   /// A refused pick speaks for its own pick only: when the draft has moved on
   /// to another Folder since, that Folder stands.
-  void _draftRestoreProject(String? previousProjectId, Tag t) {
-    if (_draftProjectId != t.id) return;
+  void _draftRestoreFolder(String? previousFolderId, Tag t) {
+    if (_draftFolderId != t.id) return;
     setState(() {
       _draftTagIds = {...?_draftTagIds}
         ..remove(t.id)
         ..addAll(
-          previousProjectId == null ? const <String>{} : {previousProjectId},
+          previousFolderId == null ? const <String>{} : {previousFolderId},
         );
-      _draftProjectId = previousProjectId;
+      _draftFolderId = previousFolderId;
     });
   }
 
@@ -988,8 +988,8 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
             // The Folder the hints carry, named here: the draft holds tag
             // ids, not types, and a pick that has not landed yet is not in
             // the hint list.
-            _draftProjectId =
-                hints.where((t) => t.type == 'project').firstOrNull?.id;
+            _draftFolderId =
+                hints.where((t) => t.type == folderTagType).firstOrNull?.id;
           }
         } else {
           // draftInputOnly: the one-shot read from [initState]. Deliberately
@@ -1094,8 +1094,9 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
     // intentionally excluded here — they are edited via the Waiting For
     // routing button (which opens PersonTagPickerSheet), never on this card.
     final allTags = tags;
-    final projectTags = allTags.where((t) => t.type == 'project').toList();
-    final projectTag = projectTags.isEmpty ? null : projectTags.first;
+    final folderTags =
+        allTags.where((t) => t.type == folderTagType).toList();
+    final folderTag = folderTags.isEmpty ? null : folderTags.first;
     final contextTags = allTags.where((t) => t.type == 'context').toList();
 
     // Read now: the pickers await before they call back — a Folder or a
@@ -1218,23 +1219,23 @@ class _ClarifyCardState extends ConsumerState<ClarifyCard> {
         if (widget.tagSection == ClarifyTagSection.editablePickers) ...[
           const ClarifyFieldLabel('FOLDER'),
           const SizedBox(height: 8),
-          // Project row — single-select; reuse ProjectPickerWidget so styling
-          // matches task_detail_screen.dart. Its "No project" state doubles as
+          // Folder row — single-select; reuse FolderPickerWidget so styling
+          // matches task_detail_screen.dart. Its "No folder" state doubles as
           // the optional-tag hint.
-          ProjectPickerWidget(
-            currentTag: projectTag,
-            // Creating a Project is a change to the Outcome's project, so a
+          FolderPickerWidget(
+            currentTag: folderTag,
+            // Creating a Folder is a change to the Outcome's folder, so a
             // creation that fails is reported here as one. A Capture's tags
             // are hints, and the picker's other hosts keep today's behaviour.
             onCreateFailed: _isCapture
                 ? null
                 : () => _report(failedSaveMessage('folder')),
             onAssign: (t) {
-              unawaited(_saveAssignProject(t, messenger, db, userId));
+              unawaited(_saveAssignFolder(t, messenger, db, userId));
             },
             onClear: () {
-              _draftClearProject();
-              unawaited(_saveClearProject(messenger, db));
+              _draftClearFolder();
+              unawaited(_saveClearFolder(messenger, db));
             },
           ),
           const SizedBox(height: 20),
