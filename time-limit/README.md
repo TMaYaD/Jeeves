@@ -13,11 +13,11 @@ Canvas (private): https://claude.ai/code/artifact/36fb8aa8-a293-4b72-a6cc-fd949a
 - **Another approach needs a Project.** When the Outcome is in none, the app asks "What would you call the whole thing?" first, as "Add next step" does.
 - **A Timeboxed Outcome differs in two things only:** how going over the limit is shown at the end, and the first set of options when it is resolved. Everything else is the same as for any Outcome, in design and in code, including how an Outcome becomes part of a Project.
 - "Add next step" stays on "Approach stopped", as on "What is next?".
+- **Later suggested times move for every Outcome that runs over**, not only a Timeboxed one. When a Sprint starts that would run past the Outcome's planned time, later suggested times make room, and Now says so with the built notice. The notice is about the day, not the estimate: an estimate that is not Timeboxed is still exceeded without comment. This goes beyond the brief (#1117 covers only Timeboxed), so the product owner adds it to the stories.
 
 Replaced the same day by the decisions above:
 
 - "For today" keeps the user on the Outcome. There is no "For today" or "For later" here: the new Outcome goes to Next, like any next step.
-
 - "Estimates count one limit for each approach." Each approach now has its own row, so Estimates need no new rule.
 - "More to do…" with a new next action. It is now "Another approach…".
 - "No next action written" in History.
@@ -38,3 +38,7 @@ Replaced the same day by the decisions above:
 
 - `CONTEXT.md`, Timeboxed: the limit counts the time logged on the Outcome, not on its current next action.
 - `CONTEXT.md`, Next action, and Projects O5: a next action no longer ends as "Stopped at the limit".
+
+## Estimates, worked example (draft)
+
+The rule as built does not change. Three approaches at one goal, each an Outcome: 1h stopped at 1h 22m, 1h stopped at 1h 10m, 1h finished in 40m. Each has its own row: "37% longer", "17% longer", "33% less time". Together: 3h 12m against 3h, "7% longer". The Estimate note counts them the same way.
