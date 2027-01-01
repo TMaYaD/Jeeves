@@ -47,6 +47,32 @@ import 'ids.dart' show preferenceEntityId;
 import 'sync_client.dart';
 import 'sync_rejection.dart';
 
+/// How many places a chooser can take within one counter of a carried clock:
+/// the values of the first seven hex digits of a member id.
+const int _chooserPlaces = 1 << 28;
+
+/// The largest counter that is spread over [_chooserPlaces]; the product stays
+/// an exact integer on every platform.
+const int _spreadCounterLimit = 1 << 24;
+
+/// The clock an assertion made at [choice] is carried over at by [authorHex].
+///
+/// An op's clock names its author, so the member who made the choice cannot
+/// stay in that place. It is ranked in the counter instead: two choices tied on
+/// wall time and counter, moved to one entity, then compare as the choices did,
+/// whoever authors each move and in whatever order. The higher choice therefore
+/// also beats a removal made at the lower one's clock.
+///
+/// A counter already past [_spreadCounterLimit] is kept as it is.
+Hlc _carriedClock(Hlc choice, String authorHex) => Hlc(
+      choice.wallMs,
+      choice.counter < _spreadCounterLimit
+          ? choice.counter * _chooserPlaces +
+              int.parse(choice.memberIdHex.substring(0, 7), radix: 16)
+          : choice.counter,
+      authorHex,
+    );
+
 /// One coalesced domain effect, ready to be authored as an op.
 class CapturedOp {
   CapturedOp._(this.collection, this.entityId);
@@ -79,11 +105,10 @@ class CapturedOp {
   /// assertion over to this entity. Null for every other effect.
   Hlc? assertedAt;
 
-  /// [assertedAt]'s place in time under the author [memberIdHex]: an op's clock
-  /// names its author.
+  /// The clock [assertedAt] is carried over at by the author [memberIdHex].
   Hlc? assertedAtBy(String memberIdHex) {
     final at = assertedAt;
-    return at == null ? null : Hlc(at.wallMs, at.counter, memberIdHex);
+    return at == null ? null : _carriedClock(at, memberIdHex);
   }
 
   @override
@@ -461,9 +486,22 @@ class SyncOpCapture extends BufferedDomainOpCapture {
       entityId: op.entityId,
       fields: op.fields,
       tombstone: op.tombstone,
-      clock: op.assertedAtBy(client.identity.memberIdHex),
+      clock: _carriedBy(client, op),
     );
   }
+}
+
+/// [CapturedOp.assertedAtBy] for [client], moving its clock past the result so
+/// that what this device writes next sorts after the write it carried over.
+Hlc? _carriedBy(SyncClient client, CapturedOp op) {
+  final carried = op.assertedAtBy(client.identity.memberIdHex);
+  if (carried != null) {
+    client.clock.advancePastWithinBound(
+      carried,
+      skewBoundMs: defaultFutureSkewBoundMs,
+    );
+  }
+  return carried;
 }
 
 /// Which disposition the routing seam has reached for the ops it is handed.
@@ -740,7 +778,7 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
           entityId: op.entityId,
           fields: op.fields,
           tombstone: op.tombstone,
-          clock: hostClock ?? op.assertedAtBy(client.identity.memberIdHex),
+          clock: hostClock ?? _carriedBy(client, op),
         );
       }
     } on SyncRejection {

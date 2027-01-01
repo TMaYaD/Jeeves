@@ -51,7 +51,7 @@ class TagWithCount {
 
 /// The clocks of one `todo_tags` link: [stored] is the clock merge state holds,
 /// which a removal names; [chosen] orders the link against other choices. They
-/// differ only for a link a repair moved (`tagLinkChosenByField`).
+/// differ only for a link a repair moved (`tagLinkChoiceField`).
 typedef LinkClock = ({Hlc stored, Hlc chosen});
 
 @DriftAccessor(tables: [Tags, TodoTags, Todos, CaptureTags, Captures, HabitTags])
@@ -366,7 +366,8 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
         'todo_id': todoId,
         'tag_id': tagId,
         'user_id': userId,
-        if (assertedAt != null) tagLinkChosenByField: assertedAt.memberIdHex,
+        if (assertedAt != null)
+          tagLinkChoiceField: [assertedAt.counter, assertedAt.memberIdHex],
       },
       assertedAt: assertedAt,
     );

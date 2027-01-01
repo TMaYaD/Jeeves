@@ -246,21 +246,24 @@ class DomainReconciler {
     if (recorded == null) return pending;
     final clock = Hlc(recorded.wallMs, recorded.counter, recorded.memberIdHex);
     if (pending != null && pending.stored > clock) return pending;
-    final chosenBy = await linksView.readFieldAtClock(
+    final choice = await linksView.readFieldAtClock(
       entityId,
-      tagLinkChosenByField,
+      tagLinkChoiceField,
       wallMs: clock.wallMs,
       counter: clock.counter,
       memberIdHex: clock.memberIdHex,
     );
-    return _clocksOfLink(clock, chosenBy);
+    return _clocksOfLink(clock, choice);
   }
 
-  static LinkClock _clocksOfLink(Hlc stored, Object? chosenBy) => (
+  static LinkClock _clocksOfLink(Hlc stored, Object? choice) => (
         stored: stored,
-        chosen: chosenBy is String
-            ? Hlc(stored.wallMs, stored.counter, chosenBy)
-            : stored,
+        chosen: switch (choice) {
+          [final int counter, final String memberIdHex]
+              when memberIdHexPattern.hasMatch(memberIdHex) =>
+            Hlc(stored.wallMs, counter, memberIdHex),
+          _ => stored,
+        },
       );
 
   /// The clock of the newest assignment of each link that is still in the
@@ -299,10 +302,10 @@ class DomainReconciler {
       if (newest == null) continue;
       final known = clocks[change.entityId];
       if (known != null && !(newest > known.stored)) continue;
-      final chosenBy = change.fields[tagLinkChosenByField];
+      final choice = change.fields[tagLinkChoiceField];
       clocks[change.entityId] = _clocksOfLink(
         newest,
-        chosenBy?.hlc == newest ? chosenBy?.value : null,
+        choice?.hlc == newest ? choice?.value : null,
       );
     }
     return clocks;

@@ -922,6 +922,11 @@ void main() {
     });
   });
 
+  /// [devices] in the order a tie between their clocks is broken.
+  List<SimDevice> byMemberId(List<SimDevice> devices) => [...devices]
+    ..sort((x, y) => x.client.identity.memberIdHex
+        .compareTo(y.client.identity.memberIdHex));
+
   // A repair moves a link before every Device has delivered its own choice, so
   // the moved link must keep the place in time it was chosen at.
   group('a choice delivered after a merged link moved', () {
@@ -935,8 +940,9 @@ void main() {
             String merged,
             String survivor,
             String other,
-          })> threeDevices() async {
-        final workspace = await SimWorkspace.create(deviceCount: 3);
+          })> threeDevices({int deviceCount = 3}) async {
+        final workspace =
+            await SimWorkspace.create(deviceCount: deviceCount);
         addTearDown(workspace.close);
         final devices = workspace.devices;
         final outcome = await outcomeOn(devices.first, 'late-outcome');
@@ -1075,6 +1081,91 @@ void main() {
           await expectOnly(devices, outcome, other);
         });
       }
+
+      // One Device repairs both of two tied choices of the merged tag: the
+      // second move lands on the link the exclusive pass removed after the
+      // first, and has to bring it back.
+      test(
+          'a higher tied $type choice delivered after the lower one lost '
+          'brings the moved link back', () async {
+        final (:workspace, :devices, :outcome, :merged, :survivor, :other) =
+            await threeDevices(deviceCount: 4);
+        final [lower, middle, higher, repairer] = byMemberId(devices);
+        lower.goOffline();
+        middle.goOffline();
+        higher.goOffline();
+        workspace.clock.advance(60000);
+        await lower.domain.tagDao.assignTag(outcome, merged, _userId);
+        await middle.domain.tagDao.assignTag(outcome, other, _userId);
+        await higher.domain.tagDao.assignTag(outcome, merged, _userId);
+        workspace.clock.advance(60000);
+        await repairer.domain.tagDao.merge(merged, survivor);
+
+        // Sent but nothing pulled, so neither chooser repairs its own link.
+        for (final device in [lower, middle]) {
+          device.goOnline();
+          await device.client.flushOutbox();
+          device.goOffline();
+        }
+        await settle([repairer]);
+        await expectFiledOnce(repairer, outcome, other);
+
+        higher.goOnline();
+        await higher.client.flushOutbox();
+        higher.goOffline();
+        await settle([repairer]);
+        await expectFiledOnce(repairer, outcome, survivor);
+
+        for (final device in [lower, middle, higher]) {
+          device.goOnline();
+        }
+        await settle(devices);
+
+        await expectOnly(devices, outcome, survivor);
+      });
+
+      // Two Devices repair two tied choices without seeing each other's move.
+      // Whichever authors the move, the higher choice has to stay on record.
+      test(
+          'a tied $type choice keeps its place when two devices moved the '
+          'merged one at once', () async {
+        final (:workspace, :devices, :outcome, :merged, :survivor, :other) =
+            await threeDevices(deviceCount: 5);
+        // The repairer that sorts higher moves the lower choice, so the order
+        // of the authors runs against the order of the choices.
+        final [lower, middle, higher, second, first] = byMemberId(devices);
+        lower.goOffline();
+        middle.goOffline();
+        higher.goOffline();
+        workspace.clock.advance(60000);
+        await lower.domain.tagDao.assignTag(outcome, merged, _userId);
+        await middle.domain.tagDao.assignTag(outcome, other, _userId);
+        await higher.domain.tagDao.assignTag(outcome, merged, _userId);
+        workspace.clock.advance(60000);
+        await first.domain.tagDao.merge(merged, survivor);
+        await settle([first, second]);
+
+        lower.goOnline();
+        await lower.client.flushOutbox();
+        lower.goOffline();
+        // Pulls and repairs, and holds its move in the outbox.
+        await first.sync();
+        await expectFiledOnce(first, outcome, survivor);
+        first.goOffline();
+
+        higher.goOnline();
+        await higher.client.flushOutbox();
+        higher.goOffline();
+        await second.sync();
+        await expectFiledOnce(second, outcome, survivor);
+
+        for (final device in [lower, middle, higher, first]) {
+          device.goOnline();
+        }
+        await settle(devices);
+
+        await expectOnly(devices, outcome, survivor);
+      });
     }
   });
 
