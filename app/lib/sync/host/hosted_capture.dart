@@ -26,6 +26,11 @@ abstract interface class OutboxDrainer {
   Future<void> drain();
 }
 
+/// A drainer that can also say which write each field of an entity holds.
+abstract interface class HeldClockReader {
+  Future<Map<String, Hlc>> heldClocks(String collection, String entityId);
+}
+
 class HostedDomainOpCapture extends BufferedDomainOpCapture {
   HostedDomainOpCapture({
     required HlcClock clock,
@@ -53,6 +58,14 @@ class HostedDomainOpCapture extends BufferedDomainOpCapture {
   void attach(OutboxDrainer drainer) => _drainer = drainer;
 
   void detach() => _drainer = null;
+
+  @override
+  Future<Map<String, Hlc>?> heldClocks(
+      String collection, String entityId) async {
+    final drainer = _drainer;
+    if (drainer is! HeldClockReader) return null;
+    return (drainer as HeldClockReader).heldClocks(collection, entityId);
+  }
 
   @override
   Future<void> stageInTransaction(CaptureScope scope, GeneratedDatabase db) async {
@@ -83,6 +96,7 @@ class HostedDomainOpCapture extends BufferedDomainOpCapture {
         );
       }
       final hlc = _clock.send(nodeIdHex: stampWith);
+      effect.clock = hlc;
       // A deletion's identity fields carry the deletion's own clock, which
       // the merge hides.
       final tombstone = effect.tombstone ? reassertAt ?? hlc : null;

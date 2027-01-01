@@ -15,6 +15,7 @@ import 'package:drift/drift.dart';
 import '../../models/intent.dart';
 import '../../models/project_placement.dart';
 import '../../sync/collection_codecs.dart';
+import '../../sync/domain_op_capture.dart';
 import '../../utils/uuid.dart';
 import '../gtd_database.dart';
 import 'todo_dao.dart';
@@ -138,7 +139,7 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
     DateTime? now,
   }) {
     final ts = (now ?? DateTime.now()).toUtc();
-    return _writing(() async {
+    return _writing(outcomeId, () async {
       final outcome = await _outcome(outcomeId);
       if (outcome == null) return const OutcomeGone();
       if (outcome.projectId == projectId) return const PlacementUnchanged();
@@ -167,7 +168,7 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
     final trimmed = name.trim();
     if (!_isAcceptableName(trimmed)) return Future.value(const NameRefused());
     final ts = (now ?? DateTime.now()).toUtc();
-    return _writing(() async {
+    return _writing(outcomeId, () async {
       final outcome = await _outcome(outcomeId);
       if (outcome == null) return const OutcomeGone();
 
@@ -199,7 +200,7 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
 
   /// Takes the Outcome out of its Project. The Project stays.
   Future<PlacementResult> takeOutcomeOut({required String outcomeId}) {
-    return _writing(() async {
+    return _writing(outcomeId, () async {
       final outcome = await _outcome(outcomeId);
       if (outcome == null) return const OutcomeGone();
       final previous = outcome.projectId;
@@ -213,16 +214,28 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
     });
   }
 
-  /// Puts back what [change] wrote, each part only if it still holds what the
-  /// change wrote, so a later change is left alone. A Project the change made
-  /// is removed if no Outcome is in it.
+  /// Puts back what [change] wrote. Each part is put back only if the Outcome
+  /// still holds the write being undone, so a later change is left alone, even
+  /// one that returns to the same value. A Project the change made is removed
+  /// if no Outcome is in it.
   Future<void> undoPlacement(ProjectPlacement change) async {
+    // Read before the scope: the host writes the domain store to answer.
+    final written = change.writtenAt;
+    final held = written == null
+        ? null
+        : await attachedDatabase.opCapture
+            .heldClocks(todosCollection, change.outcomeId);
+    bool isStillThatWrite(String field) =>
+        held == null || held[field] == written;
+
     await attachedDatabase.capturing(() async {
       final outcome = await _outcome(change.outcomeId);
       if (outcome != null) {
-        final restoreProject = outcome.projectId == change.projectId;
-        final restoreMaybe =
-            change.movedFromMaybe && outcome.intent == Intent.next.value;
+        final restoreProject = outcome.projectId == change.projectId &&
+            isStillThatWrite('project_id');
+        final restoreMaybe = change.movedFromMaybe &&
+            outcome.intent == Intent.next.value &&
+            isStillThatWrite('intent');
         if (restoreProject || restoreMaybe) {
           await _writeOutcome(
             change.outcomeId,
@@ -279,11 +292,21 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
     return renamed;
   }
 
+  /// Runs a write of the Outcome's Project, and stamps its result with the
+  /// clock the write was given.
   Future<PlacementResult> _writing(
-      Future<PlacementResult> Function() body) async {
-    final result = await attachedDatabase.capturing(body);
-    if (result is Placed) _notify();
-    return result;
+    String outcomeId,
+    Future<PlacementResult> Function() body,
+  ) async {
+    CaptureScope? scope;
+    final result = await attachedDatabase.capturing(() {
+      scope = attachedDatabase.opCapture.currentScope;
+      return body();
+    });
+    if (result is! Placed) return result;
+    _notify();
+    return Placed(
+        result.change.stamped(scope?.stampOf(todosCollection, outcomeId)));
   }
 
   void _notify() {

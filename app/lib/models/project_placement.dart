@@ -1,6 +1,8 @@
 /// What a change of an Outcome's Project did (issue #1761).
 library;
 
+import '../sync/hlc.dart';
+
 /// The result of putting an Outcome in a Project or taking it out.
 sealed class PlacementResult {
   const PlacementResult();
@@ -41,6 +43,7 @@ class ProjectPlacement {
     required this.previousProjectId,
     this.movedFromMaybe = false,
     this.madeProjectId,
+    this.writtenAt,
   });
 
   final String outcomeId;
@@ -55,4 +58,17 @@ class ProjectPlacement {
 
   /// The Project this change made, if it made one.
   final String? madeProjectId;
+
+  /// The clock of the write on the Outcome, by which Undo knows it from a later
+  /// one of the same value. Null where nothing stamps writes.
+  final Hlc? writtenAt;
+
+  ProjectPlacement stamped(Hlc? clock) => ProjectPlacement(
+        outcomeId: outcomeId,
+        projectId: projectId,
+        previousProjectId: previousProjectId,
+        movedFromMaybe: movedFromMaybe,
+        madeProjectId: madeProjectId,
+        writtenAt: clock,
+      );
 }
