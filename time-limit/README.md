@@ -15,11 +15,10 @@ The product owner fills in the issues.
 
 | Sections | Slice | Issue |
 |---|---|---|
-| R1, R2 | Count a limit over the whole Outcome | |
-| A1–A7 | Stop an approach at its limit and say what it showed | |
-| A4, and O3 in Projects | Keep what comes next waiting when a step is added | |
-| E1–E4 | Raise the estimate with room for a Sprint | |
-| D1–D6 | Move later suggested times for any Outcome that runs over | |
+| E1–E4 | Raise an estimate with room for a whole Sprint | [#1808](https://github.com/TMaYaD/Jeeves/issues/1808) |
+| D1–D6 | Move later suggested times when any Outcome runs over | [#1809](https://github.com/TMaYaD/Jeeves/issues/1809) |
+| A4, and O3 in Projects | Keep what comes next waiting when I add a step | [#1810](https://github.com/TMaYaD/Jeeves/issues/1810) |
+| R1, R2, A1–A7 | Stop an approach at its limit and try another | [#1811](https://github.com/TMaYaD/Jeeves/issues/1811) |
 
 C and S describe what is built and does not change.
 

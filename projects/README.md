@@ -25,6 +25,7 @@ In build order; what each one waits for is in the issue.
 | N1–N7, O2, P1 (Later), P5 (What needs what), P2 (what a screen reader hears) | Say what starts after what in a Project | [#1334](https://github.com/TMaYaD/Jeeves/issues/1334) |
 | G, P1 (Later), L1 (a blocked row) | Keep an Outcome off Next until what it starts after is done | [#1335](https://github.com/TMaYaD/Jeeves/issues/1335) |
 | O3, P5 (Add next step), T3 | Add a next step to an Outcome | [#1339](https://github.com/TMaYaD/Jeeves/issues/1339) |
+| O3 (the ticks, and the choice from the Project page) | Keep what comes next waiting when I add a step | [#1810](https://github.com/TMaYaD/Jeeves/issues/1810) |
 | E1, E2, T2 (Is it done?) | Be asked whether a Project is done when its last Outcome is | [#1778](https://github.com/TMaYaD/Jeeves/issues/1778) |
 | P2, P3, P4 | See what starts after what as lines on the Project page | [#1779](https://github.com/TMaYaD/Jeeves/issues/1779) |
 | L1, L2 | Keep the Outcomes of a Project together in lists | [#1342](https://github.com/TMaYaD/Jeeves/issues/1342) |
