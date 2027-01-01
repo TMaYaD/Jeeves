@@ -99,7 +99,7 @@ void main() {
       'op carrying that clock', () async {
     final outcome = await outcomeOn(a, 'reassert-outcome');
     final folder = await folderOn(a, 'reassert-folder');
-    await a.domain.tagDao.enforceSingleProject(outcome, _userId, folder);
+    await a.domain.tagDao.enforceSingleFolder(outcome, _userId, folder);
     await workspace.syncAll();
 
     final clock = await linkClock(a, outcome, folder);
@@ -131,7 +131,7 @@ void main() {
   test('a removal\'s fields each carry the removal\'s clock', () async {
     final outcome = await outcomeOn(a, 'reassert-fields');
     final folder = await folderOn(a, 'reassert-fields-folder');
-    await a.domain.tagDao.enforceSingleProject(outcome, _userId, folder);
+    await a.domain.tagDao.enforceSingleFolder(outcome, _userId, folder);
     await workspace.syncAll();
     final clock = (await linkClock(a, outcome, folder))!;
 
@@ -153,7 +153,7 @@ void main() {
       'stamped after it', () async {
     final outcome = await outcomeOn(a, 'reassert-outcome');
     final folder = await folderOn(a, 'reassert-folder');
-    await a.domain.tagDao.enforceSingleProject(outcome, _userId, folder);
+    await a.domain.tagDao.enforceSingleFolder(outcome, _userId, folder);
     await workspace.syncAll();
 
     // The link's clock is ahead of this device's own clock: a peer made it, or
@@ -187,7 +187,7 @@ void main() {
       'device\'s own clock where it is', () async {
     final outcome = await outcomeOn(a, 'reassert-outcome');
     final folder = await folderOn(a, 'reassert-folder');
-    await a.domain.tagDao.enforceSingleProject(outcome, _userId, folder);
+    await a.domain.tagDao.enforceSingleFolder(outcome, _userId, folder);
     await workspace.syncAll();
 
     // The link's clock is beyond the reducer's skew bound: this device's wall
@@ -225,7 +225,7 @@ void main() {
       'both devices', () async {
     final outcome = await outcomeOn(a, 'reassert-outcome');
     final folder = await folderOn(a, 'reassert-folder');
-    await a.domain.tagDao.enforceSingleProject(outcome, _userId, folder);
+    await a.domain.tagDao.enforceSingleFolder(outcome, _userId, folder);
     await workspace.syncAll();
 
     final clock = await linkClock(a, outcome, folder);
@@ -247,7 +247,7 @@ void main() {
       () async {
     final outcome = await outcomeOn(a, 'reassert-outcome');
     final folder = await folderOn(a, 'reassert-folder');
-    await a.domain.tagDao.enforceSingleProject(outcome, _userId, folder);
+    await a.domain.tagDao.enforceSingleFolder(outcome, _userId, folder);
     await workspace.syncAll();
 
     final clock = await linkClock(a, outcome, folder);
@@ -255,7 +255,7 @@ void main() {
 
     // The assignment is made again, later, while the repair is in flight.
     workspace.clock.advance(60000);
-    await a.domain.tagDao.enforceSingleProject(outcome, _userId, folder);
+    await a.domain.tagDao.enforceSingleFolder(outcome, _userId, folder);
     await workspace.syncAll();
 
     final laterClock = await linkClock(a, outcome, folder);
@@ -281,7 +281,7 @@ void main() {
       'is refused, and authors nothing', () async {
     final outcome = await outcomeOn(a, 'reassert-outcome');
     final folder = await folderOn(a, 'reassert-folder');
-    await a.domain.tagDao.enforceSingleProject(outcome, _userId, folder);
+    await a.domain.tagDao.enforceSingleFolder(outcome, _userId, folder);
     await workspace.syncAll();
 
     final clock = await linkClock(a, outcome, folder);

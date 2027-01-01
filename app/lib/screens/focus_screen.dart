@@ -219,7 +219,7 @@ class FocusScreen extends ConsumerWidget {
                                 foregroundColor: const Color(0xFF2563EB),
                                 minimumSize: const Size.fromHeight(52),
                                 shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12)),
+                                    borderRadius: BorderRadius.circular(2)),
                               ),
                               child: const Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -453,7 +453,7 @@ class _StartButton extends ConsumerWidget {
         minimumSize: const Size(72, 36),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
         textStyle:
             const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       ),
@@ -539,7 +539,7 @@ class _PrimaryCallout extends StatelessWidget {
           foregroundColor: Colors.white,
           minimumSize: const Size.fromHeight(52),
           shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12)),
+              borderRadius: BorderRadius.circular(2)),
         ),
         child: const Text(
           'End Session',
@@ -568,7 +568,7 @@ class _PrimaryCallout extends StatelessWidget {
           foregroundColor: Colors.white,
           minimumSize: const Size.fromHeight(52),
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
         ),
         child: label,
       );
@@ -581,7 +581,7 @@ class _PrimaryCallout extends StatelessWidget {
         side: const BorderSide(color: Color(0xFF1E3A5F), width: 1.5),
         minimumSize: const Size.fromHeight(52),
         shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
       ),
       child: label,
     );

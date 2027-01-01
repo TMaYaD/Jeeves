@@ -74,7 +74,7 @@ Widget _buildShell({
       nextProvider.overrideWith((_) => Stream.value([])),
       waitingForProvider.overrideWith((_) => Stream.value([])),
       somedayMaybeProvider.overrideWith((_) => Stream.value([])),
-      projectTagsProvider.overrideWith((_) => Stream.value([])),
+      folderTagsProvider.overrideWith((_) => Stream.value([])),
       // The Sublists the drawer lists under Someday/Maybe — none here.
       orderedSublistsProvider.overrideWithValue(const []),
       contextTagsProvider
@@ -468,7 +468,7 @@ void main() {
           nextProvider.overrideWith((_) => Stream.value([])),
           waitingForProvider.overrideWith((_) => Stream.value([])),
               somedayMaybeProvider.overrideWith((_) => Stream.value([])),
-          projectTagsProvider.overrideWith((_) => Stream.value([])),
+          folderTagsProvider.overrideWith((_) => Stream.value([])),
           // The Sublists the drawer lists under Someday/Maybe — none here.
           orderedSublistsProvider.overrideWithValue(const []),
           contextTagsProvider.overrideWith((_) => Stream.value([tag])),

@@ -34,6 +34,7 @@ import '../../providers/vault_sync_provider.dart';
 import '../../services/export_service.dart';
 import '../../services/linux_keyring.dart';
 import '../../sync/device_names.dart';
+import '../../sync/folder_sync_controller.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../enrolment/enrolment_ceremony_screen.dart';
 import '../folder_sync/folder_sync_screen.dart';
@@ -164,7 +165,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               gate,
               vaultSetting,
             ),
-          if (folderOffer != FolderSyncOffer.none) _folderSyncTile(context, folderOffer),
+          if (folderOffer != FolderSyncOffer.none) _folderSyncTile(context, ref, folderOffer),
           if (!isAuthenticated &&
               competingOffersAllowed &&
               _isKeyringShut(ref, authTokenProvider))
@@ -253,7 +254,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               leading: Icon(
                 switch (kind) {
                   TagManagementKind.tags => Icons.label_outline,
-                  TagManagementKind.projects => Icons.folder_outlined,
+                  TagManagementKind.folders => Icons.folder_outlined,
                   TagManagementKind.people => Icons.people_outline,
                   TagManagementKind.sublists => Icons.bookmark_outline,
                 },
@@ -586,23 +587,38 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   /// The row for sync through a folder of files: the offer, or the way back into
   /// the screen where it is turned off.
-  Widget _folderSyncTile(BuildContext context, FolderSyncOffer offer) {
+  Widget _folderSyncTile(
+    BuildContext context,
+    WidgetRef ref,
+    FolderSyncOffer offer,
+  ) {
     final on = offer == FolderSyncOffer.manage;
+    // Watched only while folder sync is on: it builds the folder controller.
+    final failing = on &&
+        ref.watch(folderSyncRunStateProvider).value ==
+            FolderSyncRunState.failing;
+    final color = failing ? const Color(0xFFDC2626) : const Color(0xFF2563EB);
     return ListTile(
       key: const Key('folder_sync_tile'),
-      leading: const Icon(Icons.folder_shared_outlined, color: Color(0xFF2563EB)),
+      leading: Icon(
+        failing ? Icons.warning_amber_outlined : Icons.folder_shared_outlined,
+        color: color,
+      ),
       title: Text(
-        on ? 'Folder sync is on' : 'Sync through a folder',
-        style: const TextStyle(
-          fontWeight: FontWeight.w500,
-          color: Color(0xFF2563EB),
-        ),
+        failing
+            ? 'Folder sync needs attention'
+            : on
+                ? 'Folder sync is on'
+                : 'Sync through a folder',
+        style: TextStyle(fontWeight: FontWeight.w500, color: color),
       ),
       subtitle: Text(
-        on
-            ? 'Pair other devices, or turn it off.'
-            : 'Use a folder your file sync app carries. No account or server '
-                'needed.',
+        failing
+            ? 'Jeeves cannot use the folder. Open this to choose it again.'
+            : on
+                ? 'Pair other devices, or turn it off.'
+                : 'Use a folder your file sync app carries. No account or server '
+                    'needed.',
         style: const TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
       ),
       onTap: () => context.push(FolderSyncScreen.routePath),

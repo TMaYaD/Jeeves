@@ -41,9 +41,9 @@ const Map<String, String> shellRouteTitles = {
   '/trash': 'Trash',
 };
 
-/// The Project tag id in a `/projects/:id` location, else null.
-String? projectIdFromLocation(String location) {
-  const prefix = '/projects/';
+/// The Folder tag id in a `/folders/:id` location, else null.
+String? folderIdFromLocation(String location) {
+  const prefix = '/folders/';
   return location.startsWith(prefix) ? location.substring(prefix.length) : null;
 }
 
@@ -93,14 +93,14 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final location = GoRouterState.of(context).uri.path;
-    final projectId = projectIdFromLocation(location);
-    final projectName = projectId == null
+    final folderId = folderIdFromLocation(location);
+    final folderName = folderId == null
         ? null
         : ref
-            .watch(projectTagsProvider)
+            .watch(folderTagsProvider)
             .asData
             ?.value
-            .where((t) => t.id == projectId)
+            .where((t) => t.id == folderId)
             .map((t) => t.name)
             .firstOrNull;
     final sublistId = sublistIdFromLocation(location);
@@ -112,7 +112,7 @@ class AppShell extends ConsumerWidget {
             .map((t) => t.name)
             .firstOrNull;
     final title =
-        projectName ?? sublistName ?? shellRouteTitles[location] ?? '';
+        folderName ?? sublistName ?? shellRouteTitles[location] ?? '';
 
     // The sidebar filters narrow these routes' lists, so these are the routes
     // that carry the funnel, the filter sidebar and the active-filter strip.
@@ -153,15 +153,15 @@ class AppShell extends ConsumerWidget {
         (head is LiveFocusHead ||
             head is InboxTooFullHead ||
             (head is RitualHead && head.ritual == RitualId.weeklyReview));
-    final projectPageActions = projectId != null
+    final folderPageActions = folderId != null
         ? [
             // Bulk add fills the Folder from one searchable list of open
             // Outcomes (#1070). The page is pushed, so back returns here.
             AppTitleBarAction(
-              key: const Key('project_bulk_add'),
+              key: const Key('folder_bulk_add'),
               icon: Icons.playlist_add,
               label: 'Bulk add',
-              onPressed: () => context.push('/bulk-add/$projectId'),
+              onPressed: () => context.push('/bulk-add/$folderId'),
             ),
           ]
         : const <AppTitleBarAction>[];
@@ -207,7 +207,7 @@ class AppShell extends ConsumerWidget {
                   ]
                 : const <AppTitleBarAction>[];
     // The Folder's own action joins the shell's, never replaces it.
-    final pageActions = [...projectPageActions, ...otherPageActions];
+    final pageActions = [...folderPageActions, ...otherPageActions];
 
     return ListCommandsHost(
       // `/search` sits outside the shell, so it covers the list screen and
@@ -266,7 +266,7 @@ class CustomDrawer extends ConsumerWidget {
         ? (status: SyncStatus.error, hasSomethingToReport: false)
         : syncAsync.asData?.value;
 
-    final projectTags = ref.watch(projectTagsProvider).asData?.value ?? [];
+    final folderTags = ref.watch(folderTagsProvider).asData?.value ?? [];
     // The Sublists the user made, in the order they put them in.
     final sublists = ref.watch(orderedSublistsProvider);
 
@@ -316,7 +316,7 @@ class CustomDrawer extends ConsumerWidget {
               },
             ),
             const Divider(height: 1, color: Color(0xFFF3F4F6)),
-            // Nav items — scrollable to accommodate all list types + projects
+            // Nav items — scrollable to accommodate all list types + folders
             Expanded(
               child: SingleChildScrollView(
                 child: Column(
@@ -387,7 +387,7 @@ class CustomDrawer extends ConsumerWidget {
                   const Divider(height: 1, color: Color(0xFFF3F4F6)),
                   const SizedBox(height: 16),
                   _buildSectionHeader('FOLDERS'),
-                  ...projectTags.map((t) => ListTile(
+                  ...folderTags.map((t) => ListTile(
                         contentPadding:
                             const EdgeInsets.symmetric(horizontal: 24),
                         leading: const Icon(Icons.folder_outlined,
@@ -395,10 +395,10 @@ class CustomDrawer extends ConsumerWidget {
                         title: Text(t.name,
                             style: const TextStyle(
                                 fontSize: 14, color: Color(0xFF374151))),
-                        selected: location == '/projects/${t.id}',
+                        selected: location == '/folders/${t.id}',
                         selectedTileColor: const Color(0xFFEFF6FF),
                         onTap: () {
-                          context.go('/projects/${t.id}');
+                          context.go('/folders/${t.id}');
                           Navigator.pop(context);
                         },
                       )),
@@ -479,7 +479,7 @@ class CustomDrawer extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
                   color: const Color(0xFFF3F4F6),
-                  borderRadius: BorderRadius.circular(10)),
+                  borderRadius: BorderRadius.circular(4)),
               child: Text('$count',
                   style: const TextStyle(
                       fontSize: 12,
@@ -516,7 +516,7 @@ class CustomDrawer extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
               decoration: BoxDecoration(
                 color: const Color(0xFF2563EB),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
                 '$badge',
@@ -534,7 +534,7 @@ class CustomDrawer extends ConsumerWidget {
   }
 
   /// Builds one drawer nav tile. [muted] renders the de-emphasised record
-  /// idiom (grey icon, smaller label — matching the PROJECTS tiles) used by
+  /// idiom (grey icon, smaller label — matching the FOLDERS tiles) used by
   /// the Done / Trash group; the selected-state highlight still applies.
   Widget _buildNavItem(
     BuildContext context, {
@@ -569,7 +569,7 @@ class CustomDrawer extends ConsumerWidget {
                   const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
                   color: const Color(0xFFF3F4F6),
-                  borderRadius: BorderRadius.circular(10)),
+                  borderRadius: BorderRadius.circular(4)),
               child: Text('$count',
                   style: const TextStyle(
                       fontSize: 12,

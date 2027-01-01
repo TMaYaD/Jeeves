@@ -60,3 +60,31 @@ Future<String> openMacFolder(String reference) async {
   });
   return folder.path;
 }
+
+/// Access to the folder [reference] names, started on first use, as whatever
+/// [_openAt] makes of its path.
+///
+/// A call that fails forgets the opened folder, so the next one opens it again:
+/// that is how a reconnected disk recovers without help.
+class MacFolderOpener<F> {
+  MacFolderOpener(this.reference, this._openAt);
+
+  /// The path and bookmark, as [pickMacFolder] made them.
+  final String reference;
+
+  final F Function(String path) _openAt;
+
+  Future<F>? _opened;
+
+  Future<F> _open() async => _openAt(await openMacFolder(reference));
+
+  Future<T> use<T>(Future<T> Function(F folder) call) async {
+    final opened = _opened ??= _open();
+    try {
+      return await call(await opened);
+    } on Object {
+      if (identical(_opened, opened)) _opened = null;
+      rethrow;
+    }
+  }
+}

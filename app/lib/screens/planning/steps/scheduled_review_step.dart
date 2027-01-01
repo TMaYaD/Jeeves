@@ -130,7 +130,7 @@ class _ScheduledReviewStepState extends ConsumerState<ScheduledReviewStep> {
             backgroundColor: const Color(0xFF2563EB),
             minimumSize: const Size.fromHeight(52),
             shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12)),
+                borderRadius: BorderRadius.circular(2)),
           ),
           child: const Text(
             'Start Day',

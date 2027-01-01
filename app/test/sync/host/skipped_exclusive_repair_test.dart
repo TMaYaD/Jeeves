@@ -24,7 +24,7 @@ const String _user = 'repair-user';
 
 Future<void> _assign(HostDevice device, String type, String tagId) =>
     type == 'project'
-        ? device.domain.tagDao.enforceSingleProject(_outcome, _user, tagId)
+        ? device.domain.tagDao.enforceSingleFolder(_outcome, _user, tagId)
         : device.domain.tagDao.setSublistOfOutcome(_outcome, _user, tagId);
 
 Future<void> _applyPeerLink(

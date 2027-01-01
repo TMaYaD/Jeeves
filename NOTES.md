@@ -14,7 +14,7 @@ Format: `- <date>: Instinct: X. Here: Y — <why>.`
 - 2026-07-16: Instinct: pass `gh` issue/PR bodies inline via `--body "..."`. Here: zsh command-substitutes unescaped backticks inside double quotes, so code spans silently vanish — use `--body-file` for any body containing them.
 
 ## 2026-07-16 (design pass restyle)
-- Instinct: treat DESIGN.md's visual-language prose as binding input for design work. Here: its "maximum, pill-shaped (3)" roundedness claim had drifted from every other source — feeding it to design agents produced pages the owner hated. The authority chain (owner ruling): the reference design-system tokens (`jeeves.css` in the Daily Execution Layer claude.ai/design project — 2/4/6px, "Pill is out") define the canon; the shipped app's 12/8/10px is mid-migration legacy; DESIGN.md prose ranks last until reconciled. Check the reference tokens first, then shipped widgets, and treat disagreement as a question for the owner, not a free choice.
+- Instinct: round the corners (pill buttons, soft cards), as Material and most phone apps do, or follow whichever design source says so. Here: corners are sharp, on the scale in DESIGN.md § Roundedness — the owner hated the rounded pages. Treat a design source that disagrees as a question for the owner, not a free choice.
 
 ## 2026-07-17 (issue #418 — off-Plan dispositions)
 - Instinct: persist an off-Plan Outcome's Review disposition by inserting a `focus_session_tasks` row for it. Here: that auto-grows the Plan (ADR-0002) — off-Plan dispositions have their own table `focus_session_dispositions`; route by Plan membership in `reviewAndCloseSession`, and UNION the two homes in `getLastClosedSessionRolloverTaskIds`/the stamp.

@@ -107,7 +107,7 @@ class _EnergyLevelPicker extends StatelessWidget {
                       : const Color(0xFFE5E7EB),
                   width: isSelected ? 2 : 1,
                 ),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(6),
               ),
               child: Row(
                 children: [

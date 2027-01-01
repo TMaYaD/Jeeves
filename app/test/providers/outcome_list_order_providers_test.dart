@@ -252,7 +252,7 @@ void main() {
     await db.tagDao.assignTag('medium', 'folder', _userId);
 
     final container = _container(db);
-    final provider = projectOutcomesProvider('folder');
+    final provider = folderOutcomesProvider('folder');
     final subscription = container.listen(provider, (_, _) {});
     addTearDown(subscription.close);
 

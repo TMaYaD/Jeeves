@@ -234,7 +234,7 @@ List<Override> _hostOverrides(
     contextTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
     contextTagsWithCountProvider
         .overrideWith((_) => Stream.value(const <TagWithCount>[])),
-    projectTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
+    folderTagsProvider.overrideWith((_) => Stream.value(const <Tag>[])),
     namedPlacesWithUseCountProvider
         .overrideWith((_) => Stream.value(const <NamedPlaceWithUse>[])),
   ];

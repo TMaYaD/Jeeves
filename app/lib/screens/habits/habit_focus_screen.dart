@@ -257,7 +257,7 @@ class _HabitFocusScreenState extends ConsumerState<HabitFocusScreen>
                           side: BorderSide(color: colors.error),
                           minimumSize: const Size.fromHeight(48),
                           shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12)),
+                              borderRadius: BorderRadius.circular(2)),
                         ),
                       ),
                     ),
@@ -280,7 +280,7 @@ class _HabitFocusScreenState extends ConsumerState<HabitFocusScreen>
                         style: FilledButton.styleFrom(
                           minimumSize: const Size.fromHeight(48),
                           shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12)),
+                              borderRadius: BorderRadius.circular(2)),
                         ),
                       ),
                     ),

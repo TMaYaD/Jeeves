@@ -722,7 +722,7 @@ class _SearchField extends StatelessWidget {
                   onPressed: enabled ? onClear : null,
                 ),
           isDense: true,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
         ),
       ),
     );

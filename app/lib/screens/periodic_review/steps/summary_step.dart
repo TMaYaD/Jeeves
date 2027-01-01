@@ -205,7 +205,7 @@ class _SummaryStepState extends ConsumerState<SummaryStep> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: const Color(0xFFF9FAFB),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(6),
             border: Border.all(color: const Color(0xFFE5E7EB)),
           ),
           child: Column(
@@ -266,7 +266,7 @@ class _SummaryStepState extends ConsumerState<SummaryStep> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: const Color(0xFFFEF2F2),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(6),
               border: Border.all(color: const Color(0xFFFCA5A5)),
             ),
             child: Row(

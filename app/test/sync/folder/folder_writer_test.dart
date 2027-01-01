@@ -145,6 +145,29 @@ Future<void> _queue(_Rig rig, FolderWriter writer, List<String> titles, {int aft
         _change(rig, after + index + 1, entity: after + index, value: title),
     ]);
 
+/// A device with two records on disk, then put back where a crash between
+/// "bytes written" and "length recorded" leaves it.
+Future<({_Rig rig, FolderWriter writer, Uint8List whole, int tailStart})> _crashed() async {
+  final rig = await _rig();
+  final writer = rig.writer();
+  await writer.enqueueDelivered([_change(rig, 1), _change(rig, 2, entity: 1)]);
+  await writer.appendPending();
+  final whole = rig.segment().readAsBytesSync();
+  final records = readRecords(whole);
+  final tailStart = records.first.endOffset;
+  await rig.database.into(rig.database.folderPendingAppends).insert(
+        FolderPendingAppendsCompanion.insert(
+          folderId: _folderId,
+          opId: OpHeader.parse(records.last.envelope).opId,
+          authorSeq: 2,
+          record: Uint8List.sublistView(whole, tailStart),
+        ),
+      );
+  await (rig.database.update(rig.database.folderSyncBindings))
+      .write(FolderSyncBindingsCompanion(segmentLengthBytes: Value(tailStart)));
+  return (rig: rig, writer: writer, whole: whole, tailStart: tailStart);
+}
+
 void main() {
   group('enqueue and append', () {
     test('records land in order in the member\'s own directory only', () async {
@@ -226,31 +249,8 @@ void main() {
   });
 
   group('this device\'s own tail after a crash', () {
-    /// A device with two records on disk, then put back where a crash between
-    /// "bytes written" and "length recorded" leaves it.
-    Future<({_Rig rig, FolderWriter writer, Uint8List whole, int tailStart})> crashed() async {
-      final rig = await _rig();
-      final writer = rig.writer();
-      await writer.enqueueDelivered([_change(rig, 1), _change(rig, 2, entity: 1)]);
-      await writer.appendPending();
-      final whole = rig.segment().readAsBytesSync();
-      final records = readRecords(whole);
-      final tailStart = records.first.endOffset;
-      await rig.database.into(rig.database.folderPendingAppends).insert(
-            FolderPendingAppendsCompanion.insert(
-              folderId: _folderId,
-              opId: OpHeader.parse(records.last.envelope).opId,
-              authorSeq: 2,
-              record: Uint8List.sublistView(whole, tailStart),
-            ),
-          );
-      await (rig.database.update(rig.database.folderSyncBindings))
-          .write(FolderSyncBindingsCompanion(segmentLengthBytes: Value(tailStart)));
-      return (rig: rig, writer: writer, whole: whole, tailStart: tailStart);
-    }
-
     test('a torn write is completed, not duplicated', () async {
-      final c = await crashed();
+      final c = await _crashed();
       c.rig.segment().writeAsBytesSync(Uint8List.sublistView(c.whole, 0, c.tailStart + 5));
       await c.writer.appendPending();
       expect(c.rig.segment().readAsBytesSync(), c.whole);
@@ -260,7 +260,7 @@ void main() {
     });
 
     test('a write that fully landed is recorded without a second copy', () async {
-      final c = await crashed();
+      final c = await _crashed();
       await c.writer.appendPending();
       expect(c.rig.segment().readAsBytesSync(), c.whole);
       expect((await c.rig.binding()).segmentLengthBytes, c.whole.length);
@@ -268,7 +268,7 @@ void main() {
     });
 
     test('a record that reached disk is not written again after the segment aged', () async {
-      final c = await crashed();
+      final c = await _crashed();
       final writer = c.rig.writer(rollAge: const Duration(hours: 1));
       c.rig.wall += const Duration(hours: 2).inMilliseconds;
       await writer.appendPending();
@@ -279,7 +279,7 @@ void main() {
 
     test('bytes this device did not write raise author_chain_rewrite and nothing is written',
         () async {
-      final c = await crashed();
+      final c = await _crashed();
       final tampered = Uint8List.fromList(c.whole)..[c.tailStart + 10] ^= 0xff;
       c.rig.segment().writeAsBytesSync(tampered);
       await c.writer.appendPending();
@@ -290,13 +290,172 @@ void main() {
     });
 
     test('bytes after the pending record raise author_chain_rewrite', () async {
-      final c = await crashed();
+      final c = await _crashed();
       final extra = Uint8List.fromList([...c.whole, 1, 2, 3]);
       c.rig.segment().writeAsBytesSync(extra);
       await c.writer.appendPending();
       expect(c.rig.segment().readAsBytesSync(), extra);
       expect((await c.rig.openAlarms()).map((a) => a.kind),
           [IntegrityAlarmKind.authorChainRewrite.code]);
+    });
+  });
+
+  group('the alarm about bytes this device did not write', () {
+    final rewrite = IntegrityAlarmKind.authorChainRewrite.code;
+    final rolledBack = IntegrityAlarmKind.segmentRolledBack.code;
+
+    Future<List<String>> openKinds(_Rig rig) async =>
+        [for (final alarm in await rig.openAlarms()) alarm.kind];
+
+    /// Two records written and recorded.
+    Future<({_Rig rig, FolderWriter writer, Uint8List good})> written() async {
+      final rig = await _rig();
+      final writer = rig.writer();
+      await writer.enqueueDelivered([_change(rig, 1), _change(rig, 2, entity: 1)]);
+      await writer.appendPending();
+      return (rig: rig, writer: writer, good: rig.segment().readAsBytesSync());
+    }
+
+    /// [good] at the same length, with a valid checksum on every record, but
+    /// with a first record this device never wrote.
+    Uint8List altered(Uint8List good) {
+      final envelopes = [for (final record in readRecords(good)) record.envelope];
+      final first = Uint8List.fromList(envelopes.first)..[envelopes.first.length - 1] ^= 1;
+      return Uint8List.fromList([
+        ...encodeRecord(first),
+        for (final envelope in envelopes.skip(1)) ...encodeRecord(envelope),
+      ]);
+    }
+
+    /// Leave a third change queued while [foreign] stands in the file.
+    Future<void> writeInto(_Rig rig, FolderWriter writer, Uint8List foreign) async {
+      rig.segment().writeAsBytesSync(foreign);
+      await writer.enqueueDelivered([_change(rig, 3, entity: 2)]);
+      await writer.appendPending();
+      expect(await openKinds(rig), [rewrite]);
+    }
+
+    test('stays across passes while the bytes are there, and clears with the good file',
+        () async {
+      final (:rig, :writer, :good) = await written();
+      final foreign = Uint8List.fromList([...good, 1, 2, 3]);
+      await writeInto(rig, writer, foreign);
+      await writer.appendPending();
+      expect(await openKinds(rig), [rewrite]);
+      expect(rig.segment().readAsBytesSync(), foreign);
+      expect(await rig.pendingCount(), 1);
+
+      rig.segment().writeAsBytesSync(good);
+      await writer.appendPending();
+      expect(await openKinds(rig), isEmpty);
+      expect(_headers(rig.segment()).map((h) => h.authorSeq), [1, 2, 3]);
+      expect(await rig.pendingCount(), 0);
+    });
+
+    test('the right length is not enough: an altered record keeps it standing', () async {
+      final (:rig, :writer, :good) = await written();
+      await writeInto(rig, writer, Uint8List.fromList([...good, 1, 2, 3]));
+
+      final foreign = altered(good);
+      expect(foreign.length, good.length);
+      rig.segment().writeAsBytesSync(foreign);
+      await writer.appendPending();
+      expect(await openKinds(rig), [rewrite]);
+      expect(rig.segment().readAsBytesSync(), foreign);
+      expect(await rig.pendingCount(), 1);
+
+      rig.segment().writeAsBytesSync(good);
+      await writer.appendPending();
+      expect(await openKinds(rig), isEmpty);
+      expect(_headers(rig.segment()).map((h) => h.authorSeq), [1, 2, 3]);
+    });
+
+    test('no new segment is started while the foreign bytes are in the old one', () async {
+      final (:rig, :writer, :good) = await written();
+      await writeInto(rig, writer, Uint8List.fromList([...good, 1, 2, 3]));
+      final rolling = rig.writer(rollBytes: 1);
+
+      rig.segment().writeAsBytesSync(altered(good));
+      await rolling.appendPending();
+      expect(rig.segment(2).existsSync(), isFalse);
+      expect((await rig.binding()).segmentNumber, 1);
+      expect(await openKinds(rig), [rewrite]);
+
+      rig.segment().writeAsBytesSync(good);
+      await rolling.appendPending();
+      expect(await openKinds(rig), isEmpty);
+      expect(_headers(rig.segment(2)).map((h) => h.authorSeq), [3]);
+    });
+
+    test('with nothing queued it is judged by the content too', () async {
+      final (:rig, :writer, :good) = await written();
+      await FolderAlarms(database: rig.database, folderId: _folderId, nowMs: () => rig.wall).raise(
+        IntegrityAlarmKind.authorChainRewrite,
+        authorMemberId: _member,
+        detail: 'raised by the test',
+      );
+
+      for (final foreign in [
+        Uint8List.fromList([...good, 1, 2, 3]),
+        altered(good),
+      ]) {
+        rig.segment().writeAsBytesSync(foreign);
+        await writer.appendPending();
+        expect(await openKinds(rig), [rewrite]);
+        expect(rig.segment().readAsBytesSync(), foreign);
+      }
+
+      rig.segment().writeAsBytesSync(good);
+      await writer.appendPending();
+      expect(await openKinds(rig), isEmpty);
+    });
+
+    test('on a segment nothing was written to, it clears only once the file is empty', () async {
+      final rig = await _rig();
+      final writer = rig.writer();
+      await FolderAlarms(database: rig.database, folderId: _folderId, nowMs: () => rig.wall).raise(
+        IntegrityAlarmKind.authorChainRewrite,
+        authorMemberId: _member,
+        detail: 'raised by the test',
+      );
+      rig.segment()
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([1, 2, 3]);
+
+      await writer.appendPending();
+      expect(await openKinds(rig), [rewrite]);
+      expect(rig.segment().readAsBytesSync(), [1, 2, 3]);
+
+      rig.segment().writeAsBytesSync(const []);
+      await writer.appendPending();
+      expect(await openKinds(rig), isEmpty);
+    });
+
+    test('a torn copy of the queued record is completed once and clears it', () async {
+      final c = await _crashed();
+      c.rig.segment().writeAsBytesSync(Uint8List.fromList([...c.whole, 1, 2, 3]));
+      await c.writer.appendPending();
+      expect(await openKinds(c.rig), [rewrite]);
+
+      c.rig.segment().writeAsBytesSync(Uint8List.sublistView(c.whole, 0, c.tailStart + 5));
+      await c.writer.appendPending();
+      expect(c.rig.segment().readAsBytesSync(), c.whole);
+      expect(await c.rig.pendingCount(), 0);
+      expect(await openKinds(c.rig), isEmpty);
+    });
+
+    test('a file then cut short raises the rollback alarm and leaves this one standing',
+        () async {
+      final (:rig, :writer, :good) = await written();
+      await writeInto(rig, writer, Uint8List.fromList([...good, 1, 2, 3]));
+
+      rig.segment().writeAsBytesSync(Uint8List.sublistView(good, 0, 5));
+      await writer.appendPending();
+      expect(await openKinds(rig), unorderedEquals([rewrite, rolledBack]));
+
+      rig.segment().writeAsBytesSync(good);
+      await writer.appendPending();
+      expect(await openKinds(rig), isEmpty);
     });
   });
 

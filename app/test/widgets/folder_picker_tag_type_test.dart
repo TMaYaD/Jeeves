@@ -1,7 +1,7 @@
 /// The single-choice tag picker, driven by a tag type (#402).
 ///
-/// The picker is the Outcome Project row today. It now serves any tag type,
-/// so a habit's Area offers the same rows an Outcome's Project does — and
+/// The picker is the Outcome Folder row today. It now serves any tag type,
+/// so a habit's Area offers the same rows an Outcome's Folder does — and
 /// only the rows of its own type.
 library;
 
@@ -12,10 +12,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/tags_provider.dart';
-import 'package:jeeves/widgets/project_picker.dart';
+import 'package:jeeves/widgets/folder_picker.dart';
 
 final _areaTag = Tag(id: 'area-1', name: 'Health', type: 'area', userId: 'local');
-final _projectTag =
+final _folderTag =
     Tag(id: 'proj-1', name: 'Garage', type: 'project', userId: 'local');
 
 /// A tag writer that mints a row without touching a database, so the
@@ -37,12 +37,12 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         tagsByTypeProvider.overrideWith((ref, type) => Stream.value(
-              type == 'area' ? [_areaTag] : [_projectTag],
+              type == 'area' ? [_areaTag] : [_folderTag],
             )),
       ],
       child: MaterialApp(
         home: Scaffold(
-          body: ProjectPickerWidget(
+          body: FolderPickerWidget(
             tagType: 'area',
             currentTag: null,
             onAssign: (tag) => assigned = tag,
@@ -53,7 +53,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // The empty state reads as an Area, not as a project.
+    // The empty state reads as an Area, not as a folder.
     expect(find.text('No Area'), findsOneWidget);
     expect(find.text('No folder'), findsNothing);
 
@@ -62,7 +62,7 @@ void main() {
 
     expect(find.text('Select Area'), findsOneWidget);
     expect(find.text('Health'), findsOneWidget);
-    // A project is not an Area, so it is not offered.
+    // A folder is not an Area, so it is not offered.
     expect(find.text('Garage'), findsNothing);
 
     await tester.tap(find.text('Health'));
@@ -78,12 +78,12 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         tagsByTypeProvider.overrideWith((ref, type) => Stream.value(
-              type == 'area' ? [_areaTag] : [_projectTag],
+              type == 'area' ? [_areaTag] : [_folderTag],
             )),
       ],
       child: MaterialApp(
         home: Scaffold(
-          body: ProjectPickerWidget(
+          body: FolderPickerWidget(
             tagType: 'area',
             currentTag: _areaTag,
             onAssign: (_) {},
@@ -116,7 +116,7 @@ void main() {
         ],
         child: MaterialApp(
           home: Scaffold(
-            body: ProjectPickerWidget(
+            body: FolderPickerWidget(
               tagType: 'sublist',
               currentTag: null,
               onAssign: (_) {},

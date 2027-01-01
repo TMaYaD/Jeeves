@@ -38,6 +38,7 @@ import 'services/notification_service.dart';
 import 'services/nudge_notification_scheduler.dart';
 import 'services/platform_features.dart';
 import 'services/ritual_notification_response_handler.dart';
+import 'theme.dart';
 import 'widgets/list_commands.dart';
 import 'widgets/mac_menu_bar.dart';
 
@@ -184,7 +185,7 @@ class JeevesApp extends ConsumerWidget {
       return MacMenuBar(
         child: MaterialApp(
           title: 'Jeeves',
-          theme: _jeevesTheme,
+          theme: jeevesTheme,
           home: StoreBlockedScreen(copy: _blockingCopyFor(refusal)),
         ),
       );
@@ -272,7 +273,7 @@ class JeevesApp extends ConsumerWidget {
       ),
       child: MaterialApp.router(
         title: 'Jeeves',
-        theme: _jeevesTheme,
+        theme: jeevesTheme,
         routerConfig: appRouter,
         builder: (context, child) =>
             shareInboxHostFor(child: child ?? const SizedBox.shrink()),
@@ -280,12 +281,3 @@ class JeevesApp extends ConsumerWidget {
     );
   }
 }
-
-/// The app's theme, shared by the router's app and by the blocking screen the
-/// startup gate shows in its place.
-final ThemeData _jeevesTheme = ThemeData(
-  colorSchemeSeed: const Color(0xFF2667B7),
-  useMaterial3: true,
-  fontFamily: 'Manrope',
-  scaffoldBackgroundColor: Colors.white,
-);

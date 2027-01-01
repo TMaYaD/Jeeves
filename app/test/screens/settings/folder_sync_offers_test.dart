@@ -22,6 +22,7 @@ import 'package:jeeves/screens/settings/settings_screen.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/sync/folder/folder_platform.dart';
 import 'package:jeeves/sync/folder/segment_folder.dart';
+import 'package:jeeves/sync/folder_sync_controller.dart';
 import 'package:jeeves/sync/sync_database.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -57,6 +58,7 @@ Future<void> _pump(
   WidgetTester tester,
   Future<bool> Function() readBinding, {
   bool hasEnrolled = false,
+  FolderSyncRunState runState = FolderSyncRunState.running,
 }) async {
   tester.view.physicalSize = const Size(1200, 6000);
   tester.view.devicePixelRatio = 1;
@@ -88,6 +90,8 @@ Future<void> _pump(
       folderPlatformProvider.overrideWithValue(_Platform()),
       syncDatabaseProvider.overrideWith((ref) async => syncDb),
       folderBindingActiveProvider.overrideWith((ref) => readBinding()),
+      // Without this the tile of a folder that is on builds the real controller.
+      folderSyncRunStateProvider.overrideWith((ref) => Stream.value(runState)),
     ],
   );
   addTearDown(container.dispose);
@@ -142,6 +146,25 @@ void main() {
     expect(find.byKey(_folderTile), findsNothing);
     expect(find.byKey(_vaultTile), findsOneWidget);
     expect(find.byKey(_signInTile), findsOneWidget);
+  });
+
+  testWidgets('a folder that is on and failing needs attention', (tester) async {
+    await _pump(tester, () async => true, runState: FolderSyncRunState.failing);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(_folderTile), findsOneWidget);
+    expect(find.text('Folder sync needs attention'), findsOneWidget);
+    expect(find.text('Jeeves cannot use the folder. Open this to choose it again.'),
+        findsOneWidget);
+    expect(find.text('Folder sync is on'), findsNothing);
+  });
+
+  testWidgets('a folder that is on and running says so', (tester) async {
+    await _pump(tester, () async => true);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Folder sync is on'), findsOneWidget);
+    expect(find.text('Folder sync needs attention'), findsNothing);
   });
 
   testWidgets('a binding that cannot be read is not taken to be off', (tester) async {

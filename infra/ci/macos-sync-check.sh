@@ -3,8 +3,9 @@
 # account, keeps working while the server is gone, catches up when it returns,
 # joins again from nothing and signs out, with a second device without a screen
 # looking on. It is then notified, imports a Nirvana export through the real
-# open dialog, and keeps a vault folder picked through it (#1460): across a
-# quit, and after the folder is moved.
+# open dialog, then syncs through a shared folder (#1662) and keeps a vault
+# folder (#1460), both picked through that dialog: across a quit, and after the
+# folder is moved.
 #
 # The app is a release build, signed with the entitlements and Hardened Runtime
 # of the app we ship (#1444), so what passes here passes in that one.
@@ -52,11 +53,14 @@ email="sync-check-$(date +%s)@example.com"
 password="throwaway-password"
 passphrase=""
 launch_count=0
+# The folder a folder sync run is told it is using.
+shared_folder=""
 
 files_dir="$(mktemp -d "${HOME}/jeeves-import.XXXXXX")"
 vault_root="$(mktemp -d "${HOME}/jeeves-vault.XXXXXX")"
+folder_root="$(mktemp -d "${HOME}/jeeves-folder.XXXXXX")"
 cleanup_import() {
-  rm -rf "$files_dir" "$vault_root"
+  rm -rf "$files_dir" "$vault_root" "$folder_root"
   cleanup
 }
 trap cleanup_import EXIT
@@ -77,6 +81,7 @@ open_run() {
     --env "JEEVES_SYNC_EMAIL=${email}" \
     --env "JEEVES_SYNC_PASSWORD=${password}" \
     --env "JEEVES_SYNC_PASSPHRASE=${passphrase}" \
+    --env "JEEVES_SYNC_FOLDER=${shared_folder}" \
     "$app_path"
   wait_up_to 60 main_window_is_open ||
     fail "Run $1: no window titled Jeeves appeared within 60 seconds."
@@ -122,6 +127,17 @@ second_device() {
       test/live_server/second_device_test.dart \
       --plain-name 'sees what the app made'
   ) || fail "The second device did not see what the app made ($1)."
+}
+
+# The other device of the folder run $1, a new one, sharing only the folder.
+second_folder_device() {
+  (
+    cd "$app_dir"
+    JEEVES_SYNC_FOLDER="$shared_folder" \
+      JEEVES_SYNC_RUN="$1" \
+      flutter test --tags live-server --run-skipped \
+      test/live_server/second_folder_device_test.dart
+  ) || fail "The second device did not get the app's Capture through the folder ($1)."
 }
 
 sheet_is_closed() { [ "$(exists_in_app 'sheet 1 of window "Jeeves"')" = "false" ]; }
@@ -235,6 +251,46 @@ choose "${files_dir}/nirvana_small.json"
 await_line "SYNC-RUN-PASSED import" 600
 quit_app
 echo "OK: the Inbox items and the Next tasks each appear once"
+
+# The path as the app will show it, with no link in it.
+shared_dir="$(cd "$folder_root" && pwd -P)/shared"
+shared_moved_dir="$(cd "$folder_root" && pwd -P)/shared-moved"
+mkdir "$shared_dir"
+shared_folder="$shared_dir"
+
+echo "CHECK: the release build syncs with another device through a picked folder"
+delete_keychain_items
+open_run folder
+await_line "SYNC-RUN-CHOOSE" 600
+choose_folder "$shared_dir"
+await_line "SYNC-RUN-READY" 300
+second_folder_device folder
+await_line "SYNC-RUN-PASSED folder" 600
+quit_app
+echo "OK: paired, and a Capture travelled each way"
+
+echo "CHECK: after a relaunch folder sync carries on, with nothing picked"
+open_run folder-reopened
+await_line "SYNC-RUN-READY" 600
+second_folder_device folder-reopened
+await_line "SYNC-RUN-PASSED folder-reopened" 600
+quit_app
+echo "OK: a new device was paired and a Capture travelled each way"
+
+echo "CHECK: a moved shared folder turns the indicator red, and can be picked again"
+mv "$shared_dir" "$shared_moved_dir"
+shared_folder="$shared_moved_dir"
+open_run folder-moved
+await_line "SYNC-RUN-CHOOSE" 600
+[ ! -e "$shared_dir" ] || fail "The app wrote where the folder was: $(ls -R "$shared_dir")"
+choose_folder "$shared_moved_dir"
+await_line "SYNC-RUN-READY" 300
+second_folder_device folder-moved
+await_line "SYNC-RUN-PASSED folder-moved" 600
+quit_app
+[ ! -e "$shared_dir" ] || fail "The app wrote where the folder was: $(ls -R "$shared_dir")"
+echo "OK: red, chosen again, and carried on in the moved folder"
+shared_folder=""
 
 # The titles are those of app/integration_test/macos_sync_journey.dart.
 vault_dir="${vault_root}/notes"

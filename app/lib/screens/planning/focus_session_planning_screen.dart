@@ -525,7 +525,7 @@ class _SessionOpenInterstitial extends ConsumerWidget {
                     foregroundColor: Colors.white,
                     minimumSize: const Size.fromHeight(52),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                        borderRadius: BorderRadius.circular(2)),
                   ),
                   child: const Text(
                     'Begin Evening Shutdown',
