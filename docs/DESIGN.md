@@ -440,7 +440,7 @@ A right-side end drawer headed Filter, with Clear all beside it. Energy: bolt he
 ### Long-press multi-select
 Batchable lists enter multi-select on **long-press**. A **contextual bar** shows above the list (not in the app bar, which the shared title bar owns): the selected count, a per-batch preview where relevant (total planned time), Select all, Clear (×) and a primary commit button. Cards swap trailing actions for a leading checkbox; a tap toggles. Deselecting the last item exits the mode. Each toggle fires a light haptic.
 
-Used on Build Today's Plan (commit "Add to Today") and the Next, Someday/Maybe, Sublist, Waiting For and Folder lists, whose bar offers Folder, Tags and Status, plus Sublist on the Someday/Maybe and Sublist lists. Done, Trash and NOW never enter the mode.
+Used on Build Today's Plan (commit "Add to Today") and the Next, Someday/Maybe, Sublist, Waiting For and Folder lists, whose bar offers Folder, Project, Labels and Status, a word under each glyph, plus Sublist on the Someday/Maybe and Sublist lists. Done, Trash and NOW never enter the mode.
 
 **Select all checkbox.** Tri-state: unchecked, dash or checked as no, some or all visible selectable rows are ticked. Labelled "Select all", or "Deselect all" when all are; acts on visible rows only. Heads Add to Today's Plan, Bulk add, the lists' bar, Build Today's Plan; the last two exit the mode.
 
@@ -619,6 +619,7 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | Focus — `screens/focus_screen.dart` | Title, due, estimate, sprint hint, added-during-the-day tag; carried-over: muted title, estimate | Flat `OutcomeRow`, trailing Start/status | Open detail; Start/Resume |
 | Search — `screens/search/widgets/search_result_tile.dart` | Title, snippet, match hint, status | Flat `OutcomeRow` | Capture → clarify; Outcome → detail |
 | GTD lists / Folder / Waiting For (grouped by person) — `screens/common/gtd_list_screen.dart` | Title, energy, estimate, due when set; Next adds the Place name | Flat `OutcomeRow` | Open detail; long-press multi-selects |
+| Add Outcomes (from a Project) — `screens/project/add_outcomes_screen.dart` | Title, and where it stands: Waiting for a Person, Someday/Maybe, On Next, or its other Project; grouped "With no Project" then "In another Project" | `selectableOutcomeRow`, always selecting; search over title and notes | Add N puts them in the Project, with Undo; Close adds nothing |
 | Time page — `screens/time_page/time_page_screen.dart` | Title, marker (On Next, Elsewhere, or when the time opens) | Grouped `OutcomeRow`, one group per named window then one-time | Open detail; long-press multi-selects |
 | Places — `screens/place_page/place_page_screen.dart` | Place name, Outcome or Habit, and a marker: "On Next", "Elsewhere" or "Habit"; a "Near each other" line over a group of two or more | Grouped by the Places that are near each other; inside a group, the Places in name order, then the pins, each under its own name | Open detail; long-press multi-selects |
 | Location-unknown line — [`location_unknown_line.dart`](../app/lib/widgets/location_unknown_line.dart) | One calm line from a pool, drawn once, and "Allow location" only where the permission is refused | Above the Next list, only when an Outcome on Next has a Place | Ask again, or open the app's settings where the OS will not ask |
