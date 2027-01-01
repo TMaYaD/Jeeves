@@ -254,6 +254,8 @@ class SelectionBarAction extends StatelessWidget {
   }
 }
 
+/// One action of the bar: its glyph, with its word under it. The bar's [Wrap]
+/// moves a whole action to a second line, so a word is never cut.
 class _BarButton extends StatelessWidget {
   const _BarButton({required this.icon, required this.label});
   final IconData icon;
@@ -261,19 +263,24 @@ class _BarButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 18, color: const Color(0xFF2563EB)),
-          const SizedBox(width: 4),
-          Text(label,
-              style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF2563EB))),
-        ],
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 52),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 18, color: const Color(0xFF2563EB)),
+            const SizedBox(height: 2),
+            Text(label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF2563EB))),
+          ],
+        ),
       ),
     );
   }
