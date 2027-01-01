@@ -158,7 +158,7 @@ class _TimeCheckStepState extends ConsumerState<TimeCheckStep> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.grey[50],
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(color: Colors.grey[200]!),
       ),
       child: Column(
@@ -257,7 +257,7 @@ class _TimeInputRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final inputDeco = InputDecoration(
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
       contentPadding:
           const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       isDense: true,

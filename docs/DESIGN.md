@@ -144,10 +144,10 @@ Our brand font is **Manrope**, used consistently across every surface of the app
 The canonical radii scale is the reference design system's tokens (`jeeves.css` in the Daily Execution Layer project — see Reference design prototypes above):
 
 *   **2px** (`--radius-xxs`) — buttons: primary, soft, outline, text, icon
-*   **4px** (`--radius-xs`) — chips, tags, small meta, inputs (the default small radius)
+*   **4px** (`--radius-xs`) — chips, tags, badges, small meta, inputs, segmented controls (the default small radius)
 *   **6px** (`--radius-sm`) — cards, rows, sheets, and most surfaces (the default surface radius)
 
-**Pill radii are out** — including on chips. Only genuine circles (status dots, the sprint ring) stay circular. The 8/12/16/20px values in the shipped widgets are **migration-era legacy, deprecated for new work**; new surfaces use the 2/4/6 scale, and touched screens migrate toward it. Ruled 2026-07-16 during the epic #34/#35 design pass.
+**Pill radii are out** — including on chips. Only genuine circles (status dots, the sprint ring and its button) stay circular. [`theme.dart`](../app/lib/theme.dart) gives Material's components these corners, and [`theme_test.dart`](../app/test/theme_test.dart) fails on any other radius.
 
 ### Spacing
 We maintain a **normal (2)** level of spacing, balancing information density with visual comfort.
@@ -456,7 +456,7 @@ A Plan entry's suggested time, drawn at the day's scale: 1.2 px a minute in the 
 | Overlaps | A tile that covers another is drawn beside it, in lanes; any number may overlap and none hides another. A tile kept at its window's start is drawn to the right of the tile it covers. |
 | Words on a tile | A chunked piece reads "part N"; a user-set time carries a "Set by you" chip; a Timeboxed Action carries a "Timeboxed" chip; a tile that covers an event carries an "Overlaps <event>" chip, since the event stands in a column of its own; one kept at its window's start says why on a line of its own. A chip is white in every state, so its words are `#18202E`. |
 | Events | Hatched, read-only, in the column beside the tiles; the line with the time only when the event is tall enough for it. |
-| Now line | A line across the day with a pill that reads "Now" and the time. The pill is as tall as its words at the text size in force, so it never covers the line. |
+| Now line | A line across the day with a label that reads "Now" and the time. The label is as tall as its words at the text size in force, so it never covers the line. |
 | Timeboxed | A heavier bottom edge on the tile. |
 | Sprint lane | Each recorded Sprint is a bar in the lane at the real time it ran — a record, never a correction of the tile. The day's window grows to hold a Sprint that ran outside it; the planned tiles do not move. A Sprint still running is striped. |
 | Sprint count | The meta line ends with the Outcome's Sprints and their time: "2 sprints · 46m". A running Sprint counts the time since it started. A tile too short for a meta line shows the count beside its title, and drops it when the tile is too narrow for the count and the title both; the title keeps its room at the text size in force, so the count gives way first. |

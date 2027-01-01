@@ -882,7 +882,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
         padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
         decoration: BoxDecoration(
           color: const Color(0xFFEFF6FF),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(6),
           border: Border.all(color: const Color(0xFFBFDBFE)),
         ),
         child: Column(
@@ -1493,7 +1493,7 @@ class _DayTimelineState extends ConsumerState<DayTimeline>
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: const Color(0xFFFFFBEB),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(color: const Color(0xFFFDE68A)),
       ),
       child: Column(

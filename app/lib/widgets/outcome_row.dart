@@ -168,7 +168,7 @@ class OutcomeRow extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       color: backgroundColor ?? Colors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(6),
         side: BorderSide(color: borderColor ?? const Color(0xFFE5E7EB)),
       ),
       clipBehavior: Clip.antiAlias,

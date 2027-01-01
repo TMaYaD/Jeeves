@@ -292,7 +292,7 @@ class _GuidedFilingQuestionState extends ConsumerState<GuidedFilingQuestion> {
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(6),
         child: ListTile(
           key: Key(key),
           leading: Icon(_rowIcon(label)),

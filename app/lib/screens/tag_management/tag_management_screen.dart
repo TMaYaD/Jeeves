@@ -107,7 +107,7 @@ class TagManagementScreen extends ConsumerWidget {
                   isScrollControlled: true,
                   shape: const RoundedRectangleBorder(
                     borderRadius:
-                        BorderRadius.vertical(top: Radius.circular(16)),
+                        BorderRadius.vertical(top: Radius.circular(6)),
                   ),
                   builder: (_) => TagManagementSheet(tag: row.tag),
                 ),
@@ -189,7 +189,7 @@ class _SublistManagementScreen extends ConsumerWidget {
                   isScrollControlled: true,
                   shape: const RoundedRectangleBorder(
                     borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(16),
+                      top: Radius.circular(6),
                     ),
                   ),
                   builder: (_) => TagManagementSheet(tag: sublist),

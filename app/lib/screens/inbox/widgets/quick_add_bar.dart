@@ -47,7 +47,7 @@ class _QuickAddBarState extends State<QuickAddBar> {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(
           color: Theme.of(context).colorScheme.primary,
           width: 1.5,
