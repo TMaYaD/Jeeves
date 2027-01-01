@@ -16,9 +16,12 @@ The product owner fills in the issues.
 | Sections | Slice | Issue |
 |---|---|---|
 | E1–E4 | Raise an estimate with room for a whole Sprint | [#1808](https://github.com/TMaYaD/Jeeves/issues/1808) |
+| E4, D2–D4 | Make room on the day for all of a raised estimate | [#1813](https://github.com/TMaYaD/Jeeves/issues/1813) |
+| Not decided (10h) | Raise an estimate above 10 hours | [#1812](https://github.com/TMaYaD/Jeeves/issues/1812) |
 | D1–D6 | Move later suggested times when any Outcome runs over | [#1809](https://github.com/TMaYaD/Jeeves/issues/1809) |
 | A4, and O3 in Projects | Keep what comes next waiting when I add a step | [#1810](https://github.com/TMaYaD/Jeeves/issues/1810) |
-| R1, R2, A1–A7 | Stop an approach at its limit and try another | [#1811](https://github.com/TMaYaD/Jeeves/issues/1811) |
+| R1, A1–A7 | Stop an approach at its limit and try another | [#1811](https://github.com/TMaYaD/Jeeves/issues/1811) |
+| R2 | Count a Timeboxed limit over the whole Outcome | [#1815](https://github.com/TMaYaD/Jeeves/issues/1815) |
 
 C and S describe what is built and does not change.
 
