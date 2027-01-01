@@ -152,9 +152,6 @@ void main() {
               onClear: () {},
               onSelectAll: () {},
               extraActions: [
-                // Stands in for the Project action.
-                SelectionBarAction(
-                    icon: Icons.hiking, label: 'Project', onTap: () {}),
                 if (extra == 'Sublist')
                   const SublistBulkAction(selectedIds: {'a'})
                 else

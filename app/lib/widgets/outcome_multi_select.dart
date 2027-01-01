@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../database/daos/tag_dao.dart' show sublistTagType;
 import '../database/daos/todo_dao.dart'
@@ -18,12 +19,15 @@ import '../models/sublist_choice.dart';
 import '../models/time_context.dart';
 import '../providers/auth_provider.dart';
 import '../providers/database_provider.dart';
+import '../providers/projects_provider.dart';
 import '../providers/task_detail_provider.dart';
 import 'filing_report.dart';
 import 'outcome_attribute_editors.dart';
 import 'outcome_row.dart';
 import 'person_tag_picker.dart' show PersonPickerResult;
 import 'folder_picker.dart';
+import 'project_batch_change.dart';
+import 'project_picker_sheet.dart';
 import 'routing_destination_style.dart';
 import 'select_all_checkbox.dart';
 import 'sublist_chooser_sheet.dart';
@@ -71,7 +75,8 @@ Widget selectableOutcomeRow({
 }
 
 /// Bar above a list while Outcomes are selected: count, the Select all /
-/// Deselect all checkbox, and the three bulk actions (Folder, Tags, Status).
+/// Deselect all checkbox, and the bulk actions (Folder, Project, Labels,
+/// Status).
 /// Each action is one DAO call that writes in a single transaction and skips
 /// any Outcome deleted meanwhile.
 class OutcomeSelectionBar extends ConsumerWidget {
@@ -92,7 +97,7 @@ class OutcomeSelectionBar extends ConsumerWidget {
   final VoidCallback onClear;
   final VoidCallback onSelectAll;
 
-  /// Actions of the screen's own, after the three bulk ones. Most screens
+  /// Actions of the screen's own, after the bulk ones. Most screens
   /// have none.
   final List<Widget> extraActions;
 
@@ -144,7 +149,7 @@ class OutcomeSelectionBar extends ConsumerWidget {
                   ),
                 ],
               ),
-              // Wrap, not Row: the three actions flow onto a second line rather
+              // Wrap, not Row: the actions flow onto a second line rather
               // than overflow on a narrow phone.
               Wrap(
                 alignment: WrapAlignment.spaceEvenly,
@@ -163,6 +168,8 @@ class OutcomeSelectionBar extends ConsumerWidget {
                     customChild: const _BarButton(
                         icon: Icons.folder_outlined, label: 'Folder'),
                   ),
+                  ProjectBulkAction(
+                      selectedIds: selectedIds, onChanged: onClear),
                   InkWell(
                     borderRadius: BorderRadius.circular(2),
                     onTap: () => _showLabelsSheet(context, selectedIds),
@@ -184,6 +191,68 @@ class OutcomeSelectionBar extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// The bulk action that puts the selected Outcomes in one Project, or takes
+/// them out of theirs.
+class ProjectBulkAction extends ConsumerWidget {
+  const ProjectBulkAction({
+    super.key,
+    required this.selectedIds,
+    required this.onChanged,
+  });
+
+  final Set<String> selectedIds;
+
+  /// Called once a change is written: the selection has done its work.
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return SelectionBarAction(
+      icon: Icons.account_tree_outlined,
+      label: 'Project',
+      onTap: () => unawaited(_pick(context, ref)),
+    );
+  }
+
+  /// Opens the sheet for the selection and makes the change chosen in it.
+  ///
+  /// Everything is read before the first `await`: sync can drop the last
+  /// selected Outcome, and the bar with it, while the sheet is open.
+  Future<void> _pick(BuildContext context, WidgetRef ref) {
+    final actions = ref.read(projectActionsProvider);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final router = GoRouter.maybeOf(context);
+    final box = context.findRenderObject()! as RenderBox;
+    final buttonRect = box.localToGlobal(Offset.zero) & box.size;
+    final ids = selectedIds.toList();
+
+    Future<void> pick() async {
+      final chosen = await actions.outcomesForPlacement(ids);
+      // Every one of them has closed or gone: there is nothing to place.
+      if (chosen.isEmpty || !navigator.mounted) return;
+      final choice = await showProjectPickerSheet(
+        navigator.context,
+        chosen: chosen,
+        lineRect: buttonRect,
+      );
+      if (choice == null) return;
+      await ProjectBatchChange(
+        actions: actions,
+        messenger: messenger,
+        outcomeIds: ids,
+        onChanged: onChanged,
+        onChooseAgain: () => unawaited(pick()),
+        onOpen: router == null
+            ? null
+            : (projectId) => unawaited(router.push('/projects/$projectId')),
+      ).apply(choice);
+    }
+
+    return pick();
   }
 }
 

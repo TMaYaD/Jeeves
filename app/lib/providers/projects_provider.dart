@@ -80,6 +80,10 @@ class ProjectActions {
   Future<BatchPlacement> takeAllOut(List<String> outcomeIds) =>
       _dao.takeOutcomesOut(outcomeIds);
 
+  /// The name of the Project, or null when there is none with that id.
+  Future<String?> nameOf(String projectId) async =>
+      (await _dao.watchProject(projectId).first)?.name;
+
   Future<void> undoAll(BatchPlacement change) =>
       _dao.undoBatchPlacement(change);
 }
