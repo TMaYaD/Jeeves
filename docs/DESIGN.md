@@ -308,7 +308,8 @@ deleting a test to do it. See § Sync health.
 
 One shared bar carries every screen's chrome (`AppTitleBar`,
 `app/lib/widgets/app_title_bar/`).
-It is a `PreferredSizeWidget` mounted in `Scaffold.appBar`, configured
+It is a `PreferredSizeWidget` mounted in `Scaffold.appBar` (with `wrapTitle`,
+first in the page body instead, its height not being fixed), configured
 **entirely by constructor parameters passed top-down** — never by a provider or
 `content_for`-style slot written into from below, which during a route
 transition would race between outgoing and incoming screens. Every screen
