@@ -188,10 +188,20 @@ class SprintDao extends DatabaseAccessor<GtdDatabase> with _$SprintDaoMixin {
         .capturing(() => closeRunningSprintOn(attachedDatabase, ts, userId: userId));
   }
 
-  /// Id of the user's running Sprint — the latest, when it has no stored end —
-  /// or null.
-  Future<String?> runningSprintId({required String userId}) =>
-      _runningSprintIdOn(attachedDatabase, userId);
+  /// Id of the Sprint the user had running at [at] — the latest begun by then,
+  /// when it has no stored end or a later one — or null.
+  ///
+  /// For an end asked for at [at] and looked up afterwards: a peer may since
+  /// have ended that Sprint, or started another, which [at] would end before it
+  /// began.
+  Future<String?> runningSprintIdAt(DateTime at,
+      {required String userId}) async {
+    final latest =
+        await _latestSprintOn(attachedDatabase, userId, startedBy: at);
+    if (latest == null) return null;
+    final storedEnd = DateTime.tryParse(latest.endedAt ?? '');
+    return storedEnd == null || at.isBefore(storedEnd) ? latest.id : null;
+  }
 
   /// Ends the Sprint [sprintId] at [now], when it is open or its stored end is
   /// later: the earlier of two ends stands (`docs/SYNC.md`). Otherwise writes
@@ -225,21 +235,27 @@ class SprintDao extends DatabaseAccessor<GtdDatabase> with _$SprintDaoMixin {
     DateTime ts, {
     required String userId,
   }) async {
-    final sprintId = await _runningSprintIdOn(db, userId);
-    if (sprintId != null) await _endSprintById(db, ts, sprintId);
+    final latest = await _latestSprintOn(db, userId);
+    if (latest != null && latest.endedAt == null) {
+      await _endSprintById(db, ts, latest.id);
+    }
   }
 
-  static Future<String?> _runningSprintIdOn(
-      GtdDatabase db, String userId) async {
-    final latest = await (db.select(db.sprints)
-          ..where((s) => s.userId.equals(userId))
+  static Future<Sprint?> _latestSprintOn(GtdDatabase db, String userId,
+      {DateTime? startedBy}) {
+    final query = db.select(db.sprints)
+      ..where((s) => s.userId.equals(userId));
+    if (startedBy != null) {
+      query.where((s) =>
+          s.startedAt.isSmallerOrEqualValue(encodeInstant(startedBy.toUtc())!));
+    }
+    return (query
           ..orderBy([
             (s) => OrderingTerm.desc(s.startedAt),
             (s) => OrderingTerm.desc(s.id),
           ])
           ..limit(1))
         .getSingleOrNull();
-    return latest == null || latest.endedAt != null ? null : latest.id;
   }
 
   /// The caller has read, in the same transaction, that [ts] is this Sprint's

@@ -314,6 +314,59 @@ void main() {
     expect(sprint.storedEndedAtUtc, isNotNull);
   });
 
+  /// Stops on a timer that has read nothing yet, and holds the record back
+  /// until a peer's Sprint, begun after the Stop, has landed. With
+  /// [peerEndsMine] the peer's later end of the user's Sprint lands with it.
+  Future<void> expectStopToEndTheSprintRunningWhenAsked({
+    required bool peerEndsMine,
+  }) async {
+    await record(startedMinutesAgo: 5);
+    final mine = (await db.sprintDao.getAllRecords()).single;
+    capture.recorded.clear();
+    final gate = Completer<void>();
+    // Rows as sync projects them, in a transaction the lookup has to wait for.
+    final projected = db.uncapturedTransaction(() async {
+      await gate.future;
+      final now = DateTime.now().toUtc().toIso8601String();
+      if (peerEndsMine) {
+        await (db.update(db.sprints)..where((s) => s.id.equals(mine.id)))
+            .write(SprintsCompanion(endedAt: Value(now)));
+      }
+      await db.into(db.sprints).insert(SprintsCompanion.insert(
+            id: 'peer',
+            userId: _userId,
+            actionId: Value(mine.actionId),
+            startedAt: now,
+            plannedDurationMinutes: 20,
+          ));
+    });
+
+    final stopped = timer().stopSprint();
+    final askedBy = DateTime.now().toUtc();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    gate.complete();
+    await Future.wait([projected, stopped]);
+
+    final sprints = await db.sprintDao.getAllRecords();
+    final closed = sprints.singleWhere((sprint) => sprint.id == mine.id);
+    final peer = sprints.singleWhere((sprint) => sprint.id == 'peer');
+    expect(peer.startedAtUtc.isAfter(askedBy), isTrue);
+    expect(peer.storedEndedAtUtc, isNull);
+    expect(closed.storedEndedAtUtc, isNotNull);
+    expect(closed.storedEndedAtUtc!.isAfter(askedBy), isFalse);
+    expect(capture.forCollection(sprintsCollection).single.entityId, mine.id);
+  }
+
+  test('a Stop before the record is read leaves a newer peer Sprint running',
+      () async {
+    await expectStopToEndTheSprintRunningWhenAsked(peerEndsMine: false);
+  });
+
+  test('a Stop before the record is read still ends a Sprint a peer ended later',
+      () async {
+    await expectStopToEndTheSprintRunningWhenAsked(peerEndsMine: true);
+  });
+
   Future<Todo> outcome(String id) async => (await db.todoDao.getTodo(id))!;
 
   test('the alert is set at the recorded end when the clock moved back',
