@@ -1,0 +1,176 @@
+[
+ {
+  "name": "Gate-First",
+  "title": "The first Sprint past the limit: the sheet that opens this design, unchanged",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Main",
+  "title": "Right ho: the approach stops, and Jeeves asks about the Outcome",
+  "x": 440,
+  "y": 0
+ },
+ {
+  "name": "Stop-Project",
+  "title": "In no Project: the same question first, as after any Outcome",
+  "x": 880,
+  "y": 0
+ },
+ {
+  "name": "Stop-Step",
+  "title": "Another approach: this one is done, and the same “Add next step” sheet opens. The tick keeps what comes next waiting",
+  "x": 1320,
+  "y": 0
+ },
+ {
+  "name": "Now-Today",
+  "title": "Back on Now, as after any Outcome that is done. The new one is on Next",
+  "x": 1760,
+  "y": 0
+ },
+ {
+  "name": "Stop-Next",
+  "title": "Waiting or deferred: back on Now, with what comes next",
+  "x": 2200,
+  "y": 0
+ },
+ {
+  "name": "Raise-Opens",
+  "title": "Raise the estimate: it opens where a whole Sprint fits",
+  "x": 0,
+  "y": 1280
+ },
+ {
+  "name": "Now-Carried",
+  "title": "After “Another sprint, regardless”: the later suggested times made room",
+  "x": 440,
+  "y": 1280
+ },
+ {
+  "name": "Est-Two",
+  "title": "Estimates, unchanged: each approach is an Outcome with its own row",
+  "x": 880,
+  "y": 1280
+ },
+ {
+  "name": "Gate-Later",
+  "title": "A later Sprint past the limit: the remark is firmer",
+  "x": 0,
+  "y": 2600
+ },
+ {
+  "name": "Gate-Sure",
+  "title": "“Another sprint, regardless” asks once more, as built",
+  "x": 440,
+  "y": 2600
+ },
+ {
+  "name": "Gate-Split",
+  "title": "In two parts: the first Sprint of part 2 is already past the limit",
+  "x": 880,
+  "y": 2600
+ },
+ {
+  "name": "Gate-Hand",
+  "title": "The limit was passed by time logged by hand: the next Sprint asks",
+  "x": 1320,
+  "y": 2600
+ },
+ {
+  "name": "Stop-StepMany",
+  "title": "Several were to start after the stopped one: a tick for each",
+  "x": 0,
+  "y": 3860
+ },
+ {
+  "name": "Stop-Later",
+  "title": "Right ho after the firmer remark: the same sheet, another of his lines",
+  "x": 440,
+  "y": 3860
+ },
+ {
+  "name": "Stop-Plain",
+  "title": "In no Project, with no next action: only the words under Defer differ",
+  "x": 880,
+  "y": 3860
+ },
+ {
+  "name": "Stop-Closed",
+  "title": "Closed without an answer: nothing changed, and Start sprint asks again",
+  "x": 1320,
+  "y": 3860
+ },
+ {
+  "name": "Stop-Error",
+  "title": "An answer that could not be saved: nothing changed",
+  "x": 1760,
+  "y": 3860
+ },
+ {
+  "name": "Now-AllDone",
+  "title": "Outcome achieved or another approach, with nothing else planned",
+  "x": 2200,
+  "y": 3860
+ },
+ {
+  "name": "Now-Nothing",
+  "title": "Waiting or deferred, with nothing else planned",
+  "x": 2640,
+  "y": 3860
+ },
+ {
+  "name": "Raise-Small",
+  "title": "Too small: it cannot be saved, and it says why",
+  "x": 0,
+  "y": 5120
+ },
+ {
+  "name": "Now-Same",
+  "title": "After carrying on, when nothing later had to move: no notice",
+  "x": 440,
+  "y": 5120
+ },
+ {
+  "name": "Now-NoFit",
+  "title": "One no longer fits: it stays on Today’s Plan, flagged as built",
+  "x": 880,
+  "y": 5120
+ },
+ {
+  "name": "Now-Any",
+  "title": "Any Outcome that runs over, Timeboxed or not: later suggested times move the same way",
+  "x": 1320,
+  "y": 5120
+ },
+ {
+  "name": "Small-Gate",
+  "title": "320 dp, text at 130%: Next sprint",
+  "x": 0,
+  "y": 6610
+ },
+ {
+  "name": "Small-Stop",
+  "title": "320 dp, text at 130%: Approach stopped. On a short screen the sheet scrolls",
+  "x": 400,
+  "y": 6610
+ },
+ {
+  "name": "Small-Step",
+  "title": "320 dp, text at 130%: Add next step",
+  "x": 800,
+  "y": 6610
+ },
+ {
+  "name": "Small-Raise",
+  "title": "320 dp, text at 130%: Raise the estimate",
+  "x": 1200,
+  "y": 6610
+ },
+ {
+  "name": "Small-Now",
+  "title": "320 dp, text at 130%: back on Now",
+  "x": 1600,
+  "y": 6610
+ }
+]

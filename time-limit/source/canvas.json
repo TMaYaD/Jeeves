@@ -1,0 +1,307 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2027-01-01T04:00:00Z"
+ },
+ "title": "Jeeves: At the time limit",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Gate-First.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "The first Sprint past the limit: the sheet that opens this design, unchanged"
+  },
+  "Main.dc.html": {
+   "x": 440,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Right ho: the approach stops, and Jeeves asks about the Outcome"
+  },
+  "Stop-Project.dc.html": {
+   "x": 880,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "In no Project: the same question first, as after any Outcome"
+  },
+  "Stop-Step.dc.html": {
+   "x": 1320,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Another approach: this one is done, and the same \u201cAdd next step\u201d sheet opens. The tick keeps what comes next waiting"
+  },
+  "Now-Today.dc.html": {
+   "x": 1760,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "Back on Now, as after any Outcome that is done. The new one is on Next"
+  },
+  "Stop-Next.dc.html": {
+   "x": 2200,
+   "y": 0,
+   "w": 360,
+   "h": 780,
+   "title": "Waiting or deferred: back on Now, with what comes next"
+  },
+  "Raise-Opens.dc.html": {
+   "x": 0,
+   "y": 1280,
+   "w": 360,
+   "h": 780,
+   "title": "Raise the estimate: it opens where a whole Sprint fits"
+  },
+  "Now-Carried.dc.html": {
+   "x": 440,
+   "y": 1280,
+   "w": 360,
+   "h": 780,
+   "title": "After \u201cAnother sprint, regardless\u201d: the later suggested times made room"
+  },
+  "Est-Two.dc.html": {
+   "x": 880,
+   "y": 1280,
+   "w": 360,
+   "h": 840,
+   "title": "Estimates, unchanged: each approach is an Outcome with its own row"
+  },
+  "Gate-Later.dc.html": {
+   "x": 0,
+   "y": 2600,
+   "w": 360,
+   "h": 780,
+   "title": "A later Sprint past the limit: the remark is firmer"
+  },
+  "Gate-Sure.dc.html": {
+   "x": 440,
+   "y": 2600,
+   "w": 360,
+   "h": 780,
+   "title": "\u201cAnother sprint, regardless\u201d asks once more, as built"
+  },
+  "Gate-Split.dc.html": {
+   "x": 880,
+   "y": 2600,
+   "w": 360,
+   "h": 780,
+   "title": "In two parts: the first Sprint of part 2 is already past the limit"
+  },
+  "Gate-Hand.dc.html": {
+   "x": 1320,
+   "y": 2600,
+   "w": 360,
+   "h": 780,
+   "title": "The limit was passed by time logged by hand: the next Sprint asks"
+  },
+  "Stop-StepMany.dc.html": {
+   "x": 0,
+   "y": 3860,
+   "w": 360,
+   "h": 780,
+   "title": "Several were to start after the stopped one: a tick for each"
+  },
+  "Stop-Later.dc.html": {
+   "x": 440,
+   "y": 3860,
+   "w": 360,
+   "h": 780,
+   "title": "Right ho after the firmer remark: the same sheet, another of his lines"
+  },
+  "Stop-Plain.dc.html": {
+   "x": 880,
+   "y": 3860,
+   "w": 360,
+   "h": 780,
+   "title": "In no Project, with no next action: only the words under Defer differ"
+  },
+  "Stop-Closed.dc.html": {
+   "x": 1320,
+   "y": 3860,
+   "w": 360,
+   "h": 780,
+   "title": "Closed without an answer: nothing changed, and Start sprint asks again"
+  },
+  "Stop-Error.dc.html": {
+   "x": 1760,
+   "y": 3860,
+   "w": 360,
+   "h": 780,
+   "title": "An answer that could not be saved: nothing changed"
+  },
+  "Now-AllDone.dc.html": {
+   "x": 2200,
+   "y": 3860,
+   "w": 360,
+   "h": 780,
+   "title": "Outcome achieved or another approach, with nothing else planned"
+  },
+  "Now-Nothing.dc.html": {
+   "x": 2640,
+   "y": 3860,
+   "w": 360,
+   "h": 780,
+   "title": "Waiting or deferred, with nothing else planned"
+  },
+  "Raise-Small.dc.html": {
+   "x": 0,
+   "y": 5120,
+   "w": 360,
+   "h": 780,
+   "title": "Too small: it cannot be saved, and it says why"
+  },
+  "Now-Same.dc.html": {
+   "x": 440,
+   "y": 5120,
+   "w": 360,
+   "h": 780,
+   "title": "After carrying on, when nothing later had to move: no notice"
+  },
+  "Now-NoFit.dc.html": {
+   "x": 880,
+   "y": 5120,
+   "w": 360,
+   "h": 1010,
+   "title": "One no longer fits: it stays on Today\u2019s Plan, flagged as built"
+  },
+  "Now-Any.dc.html": {
+   "x": 1320,
+   "y": 5120,
+   "w": 360,
+   "h": 800,
+   "title": "Any Outcome that runs over, Timeboxed or not: later suggested times move the same way"
+  },
+  "Small-Gate.dc.html": {
+   "x": 0,
+   "y": 6610,
+   "w": 320,
+   "h": 860,
+   "title": "320 dp, text at 130%: Next sprint"
+  },
+  "Small-Stop.dc.html": {
+   "x": 400,
+   "y": 6610,
+   "w": 320,
+   "h": 1080,
+   "title": "320 dp, text at 130%: Approach stopped. On a short screen the sheet scrolls"
+  },
+  "Small-Step.dc.html": {
+   "x": 800,
+   "y": 6610,
+   "w": 320,
+   "h": 800,
+   "title": "320 dp, text at 130%: Add next step"
+  },
+  "Small-Raise.dc.html": {
+   "x": 1200,
+   "y": 6610,
+   "w": 320,
+   "h": 860,
+   "title": "320 dp, text at 130%: Raise the estimate"
+  },
+  "Small-Now.dc.html": {
+   "x": 1600,
+   "y": 6610,
+   "w": 320,
+   "h": 980,
+   "title": "320 dp, text at 130%: back on Now"
+  }
+ },
+ "order": [
+  "Gate-First.dc.html",
+  "Main.dc.html",
+  "Stop-Project.dc.html",
+  "Stop-Step.dc.html",
+  "Now-Today.dc.html",
+  "Stop-Next.dc.html",
+  "Raise-Opens.dc.html",
+  "Now-Carried.dc.html",
+  "Est-Two.dc.html",
+  "Gate-Later.dc.html",
+  "Gate-Sure.dc.html",
+  "Gate-Split.dc.html",
+  "Gate-Hand.dc.html",
+  "Stop-StepMany.dc.html",
+  "Stop-Later.dc.html",
+  "Stop-Plain.dc.html",
+  "Stop-Closed.dc.html",
+  "Stop-Error.dc.html",
+  "Now-AllDone.dc.html",
+  "Now-Nothing.dc.html",
+  "Raise-Small.dc.html",
+  "Now-Same.dc.html",
+  "Now-NoFit.dc.html",
+  "Now-Any.dc.html",
+  "Small-Gate.dc.html",
+  "Small-Stop.dc.html",
+  "Small-Step.dc.html",
+  "Small-Raise.dc.html",
+  "Small-Now.dc.html"
+ ],
+ "notes": {
+  "t1": {
+   "x": 0,
+   "y": -280,
+   "text": "1. Right ho: the approach stops",
+   "kind": "title1",
+   "maxW": 2560,
+   "w": 240
+  },
+  "t2": {
+   "x": 0,
+   "y": 1000,
+   "text": "2. Carrying on, and looking back",
+   "kind": "title1",
+   "maxW": 1240,
+   "w": 240
+  },
+  "t3": {
+   "x": 0,
+   "y": 2320,
+   "text": "3. Every way \u201cNext sprint\u201d opens",
+   "kind": "title1",
+   "maxW": 1680,
+   "w": 240
+  },
+  "t4": {
+   "x": 0,
+   "y": 3580,
+   "text": "4. Approach stopped: the other states",
+   "kind": "title1",
+   "maxW": 3000,
+   "w": 240
+  },
+  "t5": {
+   "x": 0,
+   "y": 4840,
+   "text": "5. The estimate and the day: the other states",
+   "kind": "title1",
+   "maxW": 1680,
+   "w": 240
+  },
+  "t6": {
+   "x": 0,
+   "y": 6330,
+   "text": "6. Small phone, large text",
+   "kind": "title1",
+   "maxW": 1920,
+   "w": 240
+  }
+ },
+ "designSystems": [
+  {
+   "title": "Jeeves Design System",
+   "namespace": "jeeves",
+   "artifact": "https://claude.ai/code/artifact/f729e987-5974-4568-8d9d-5418b9f4c505",
+   "version": "1798772053-ed83",
+   "copiedAt": "2027-01-01T04:00:00Z"
+  }
+ ]
+}
