@@ -101,7 +101,10 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
   }
 
   Widget _body(ProjectOutcomes outcomes) {
-    final (:canStart, :waiting, :done, :trashed) = outcomes;
+    final canStart = outcomes.canStart;
+    final waiting = outcomes.waiting;
+    final done = outcomes.done;
+    final trashed = outcomes.trashed;
     final placeNames = ref.watch(currentPlaceNamesProvider);
 
     Widget openRow(Todo todo, {required IconData icon, Widget? secondary}) =>

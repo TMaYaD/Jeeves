@@ -13,6 +13,7 @@ library;
 import 'package:drift/drift.dart';
 
 import '../../models/intent.dart';
+import '../../models/outcome_order.dart';
 import '../../models/project_placement.dart';
 import '../../sync/collection_codecs.dart';
 import '../../sync/domain_op_capture.dart';
@@ -33,15 +34,151 @@ typedef ProjectWithCounts = ({
 /// An open Outcome of a Project that waits for one or more Persons.
 typedef WaitingOutcome = ({Todo outcome, List<String> personNames});
 
+/// An open Outcome held up by open ones it starts after.
+typedef LaterOutcome = ({
+  Todo outcome,
+  List<String> startsAfterTitles,
+  List<String> personNames,
+});
+
+/// A link every device ignores because it closes a loop with older ones.
+typedef IgnoredLink = ({
+  StartsAfterLink link,
+  String outcomeTitle,
+  String startsAfterTitle,
+});
+
 /// The Outcomes of one Project, in the groups its page shows.
 typedef ProjectOutcomes = ({
   List<Todo> canStart,
   List<WaitingOutcome> waiting,
   List<Todo> done,
   List<Todo> trashed,
+  List<LaterOutcome> later,
+  List<IgnoredLink> ignored,
 });
 
-@DriftAccessor(tables: [Projects, Todos, TodoTags, Tags, Actions])
+/// A Project's Outcomes with the order their Starts after links give them.
+class ProjectOrder {
+  ProjectOrder({
+    required this.members,
+    required this.personNames,
+    required Iterable<StartsAfterLink> links,
+  }) : order = OutcomeOrder(
+          memberIds: [for (final outcome in members) outcome.id],
+          links: links,
+        );
+
+  /// Every Outcome of the Project, done and trashed ones included, by creation.
+  final List<Todo> members;
+
+  /// The Persons each waiting Outcome waits for, by name.
+  final Map<String, List<String>> personNames;
+
+  final OutcomeOrder order;
+
+  late final Map<String, Todo> _byId = {
+    for (final outcome in members) outcome.id: outcome,
+  };
+
+  /// Open: neither done nor trashed.
+  static bool isOpen(Todo outcome) =>
+      outcome.intent != Intent.trash.value && outcome.doneAt == null;
+
+  /// The Outcome [outcomeId] of this Project, or null.
+  Todo? member(String outcomeId) => _byId[outcomeId];
+
+  /// The open Outcomes, each after those it starts after.
+  late final List<Todo> open = [
+    for (final id in order.inOrder([
+      for (final outcome in members)
+        if (isOpen(outcome)) outcome.id,
+    ]))
+      _byId[id]!,
+  ];
+
+  /// The open Outcomes [outcomeId] directly starts after, in link order.
+  List<Todo> openEarlier(String outcomeId) => [
+        for (final id in order.startsAfter(outcomeId))
+          if (isOpen(_byId[id]!)) _byId[id]!,
+      ];
+
+  /// The open Outcomes that directly start after [outcomeId], in link order.
+  List<Todo> openLater(String outcomeId) => [
+        for (final id in order.startedAfter(outcomeId))
+          if (isOpen(_byId[id]!)) _byId[id]!,
+      ];
+
+  /// The open Outcomes [outcomeId] may be said to start after.
+  List<Todo> offeredFor(String outcomeId) => [
+        for (final id in order.offeredFor(outcomeId, [
+          for (final outcome in open) outcome.id,
+        ]))
+          _byId[id]!,
+      ];
+
+  /// Whether a stored link, ignored ones included, joins [outcomeId] to another
+  /// Outcome of the Project.
+  bool hasTie(String outcomeId) => [...order.kept, ...order.ignored].any((l) =>
+      l.outcomeId == outcomeId || l.startsAfterOutcomeId == outcomeId);
+
+  /// The groups the Project's page shows. An open Outcome held up by another is
+  /// Later; of the rest, one with any Person waits and every other can start
+  /// now. A trashed Outcome that was also done counts as trashed.
+  ProjectOutcomes get groups {
+    final canStart = <Todo>[];
+    final waiting = <WaitingOutcome>[];
+    final done = <Todo>[];
+    final trashed = <Todo>[];
+    for (final outcome in members) {
+      final names = personNames[outcome.id];
+      if (outcome.intent == Intent.trash.value) {
+        trashed.add(outcome);
+      } else if (outcome.doneAt != null) {
+        done.add(outcome);
+      } else if (openEarlier(outcome.id).isNotEmpty) {
+        continue;
+      } else if (names != null) {
+        waiting.add((outcome: outcome, personNames: names));
+      } else {
+        canStart.add(outcome);
+      }
+    }
+    done.sort((a, b) => b.doneAt!.compareTo(a.doneAt!));
+    // The order of the Trash list (`TodoDao.watchTrash`).
+    DateTime trashedAt(Todo t) =>
+        t.lastClarifiedAt ?? t.updatedAt ?? t.createdAt;
+    trashed.sort((a, b) => trashedAt(b).compareTo(trashedAt(a)));
+    return (
+      canStart: canStart,
+      waiting: waiting,
+      done: done,
+      trashed: trashed,
+      later: [
+        for (final outcome in open)
+          if (openEarlier(outcome.id).isNotEmpty)
+            (
+              outcome: outcome,
+              startsAfterTitles: [
+                for (final earlier in openEarlier(outcome.id)) earlier.title,
+              ],
+              personNames: personNames[outcome.id] ?? const [],
+            ),
+      ],
+      ignored: [
+        for (final link in order.ignored)
+          (
+            link: link,
+            outcomeTitle: _byId[link.outcomeId]!.title,
+            startsAfterTitle: _byId[link.startsAfterOutcomeId]!.title,
+          ),
+      ],
+    );
+  }
+}
+
+@DriftAccessor(
+    tables: [Projects, Todos, TodoTags, Tags, Actions, OutcomeStartsAfter])
 class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
   ProjectDao(super.db);
 
@@ -90,26 +227,33 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
       (select(projects)..where((p) => p.id.equals(projectId)))
           .watchSingleOrNull();
 
-  /// The Outcomes of [projectId] in their groups. An open Outcome with any
-  /// Person waits; every other open one can start now. A trashed Outcome that
-  /// was also done counts as trashed.
-  Stream<ProjectOutcomes> watchProjectOutcomes(String projectId) {
+  /// The Outcomes of [projectId] in the groups its page shows.
+  Stream<ProjectOutcomes> watchProjectOutcomes(String projectId) =>
+      watchProjectOrder(projectId).map((order) => order.groups);
+
+  /// The Outcomes of [projectId] and the order its links give them. A link is
+  /// read with its later Outcome.
+  Stream<ProjectOrder> watchProjectOrder(String projectId) {
     return customSelect(
-      'SELECT ${TodoDao.todoProjectionSql('todos')}, tg.name AS person_name '
+      'SELECT ${TodoDao.todoProjectionSql('todos')}, tg.name AS person_name, '
+      'l.starts_after_outcome_id AS link_earlier, '
+      'l.linked_at AS link_linked_at '
       'FROM todos '
       'LEFT JOIN (todo_tags tt JOIN tags tg '
       "ON tg.id = tt.tag_id AND tg.type = 'person') "
       'ON tt.todo_id = todos.id '
+      'LEFT JOIN outcome_starts_after l ON l.outcome_id = todos.id '
       'WHERE todos.project_id = ? '
       'ORDER BY todos.created_at, todos.id',
       variables: [Variable<String>(projectId)],
-      readsFrom: {todos, todoTags, tags, actions},
-    ).watch().map(_groupOutcomes);
+      readsFrom: {todos, todoTags, tags, actions, outcomeStartsAfter},
+    ).watch().map(_readOrder);
   }
 
-  ProjectOutcomes _groupOutcomes(List<QueryRow> rows) {
+  ProjectOrder _readOrder(List<QueryRow> rows) {
     final outcomes = <String, Todo>{};
     final personNames = <String, Set<String>>{};
+    final links = <StartsAfterLink>{};
     for (final row in rows) {
       final outcome = todos.map(row.data);
       outcomes[outcome.id] = outcome;
@@ -117,34 +261,22 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
       if (person != null) {
         personNames.putIfAbsent(outcome.id, () => {}).add(person);
       }
-    }
-
-    final canStart = <Todo>[];
-    final waiting = <WaitingOutcome>[];
-    final done = <Todo>[];
-    final trashed = <Todo>[];
-    for (final outcome in outcomes.values) {
-      final names = personNames[outcome.id];
-      if (outcome.intent == Intent.trash.value) {
-        trashed.add(outcome);
-      } else if (outcome.doneAt != null) {
-        done.add(outcome);
-      } else if (names != null) {
-        waiting.add((outcome: outcome, personNames: names.toList()..sort()));
-      } else {
-        canStart.add(outcome);
+      final earlier = row.readNullable<String>('link_earlier');
+      if (earlier != null) {
+        links.add(StartsAfterLink(
+          outcomeId: outcome.id,
+          startsAfterOutcomeId: earlier,
+          linkedAt: row.read<String>('link_linked_at'),
+        ));
       }
     }
-    done.sort((a, b) => b.doneAt!.compareTo(a.doneAt!));
-    // The order of the Trash list (`TodoDao.watchTrash`).
-    DateTime trashedAt(Todo t) =>
-        t.lastClarifiedAt ?? t.updatedAt ?? t.createdAt;
-    trashed.sort((a, b) => trashedAt(b).compareTo(trashedAt(a)));
-    return (
-      canStart: canStart,
-      waiting: waiting,
-      done: done,
-      trashed: trashed,
+    return ProjectOrder(
+      members: outcomes.values.toList(),
+      personNames: {
+        for (final MapEntry(:key, :value) in personNames.entries)
+          key: value.toList()..sort(),
+      },
+      links: links,
     );
   }
 
@@ -222,11 +354,14 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
       if (outcome == null) return const OutcomeGone();
       final previous = outcome.projectId;
       if (previous == null) return const PlacementUnchanged();
-      await _writeOutcome(outcomeId, projectId: const Value(null));
+      final cut =
+          await _writeOutcome(outcomeId, projectId: const Value(null));
       return Placed(ProjectPlacement(
         outcomeId: outcomeId,
         projectId: null,
         previousProjectId: previous,
+        cutLinks: cut,
+        cutTies: await _tied(outcomeId, cut, previous),
       ));
     });
   }
@@ -263,6 +398,9 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
                 ? Value(Intent.maybe.value)
                 : const Value.absent(),
           );
+          if (restoreProject) {
+            await attachedDatabase.startsAfterDao.restoreLinks(change.cutLinks);
+          }
         }
       }
       final made = change.madeProjectId;
@@ -328,7 +466,8 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
 
   void _notify() {
     attachedDatabase.notifyTodosViewWrite();
-    attachedDatabase.notifyProjectsViewWrite();
+    // Notifies `projects` too.
+    attachedDatabase.notifyOutcomeStartsAfterViewWrite();
   }
 
   /// Writes [projectId] on the Outcome, and Next if it was on Someday/Maybe.
@@ -338,7 +477,7 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
     String? madeProjectId,
   }) async {
     final fromMaybe = outcome.intent == Intent.maybe.value;
-    await _writeOutcome(
+    final cut = await _writeOutcome(
       outcome.id,
       projectId: Value(projectId),
       intent: fromMaybe ? Value(Intent.next.value) : const Value.absent(),
@@ -349,14 +488,38 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
       previousProjectId: outcome.projectId,
       movedFromMaybe: fromMaybe,
       madeProjectId: madeProjectId,
+      cutLinks: cut,
+      cutTies: await _tied(outcome.id, cut, outcome.projectId),
     );
   }
 
-  Future<void> _writeOutcome(
+  /// Whether one of [links] joins [outcomeId] to an Outcome of [projectId].
+  Future<bool> _tied(
+      String outcomeId, List<StartsAfterLink> links, String? projectId) async {
+    if (projectId == null) return false;
+    for (final link in links) {
+      final other = link.outcomeId == outcomeId
+          ? link.startsAfterOutcomeId
+          : link.outcomeId;
+      if ((await _outcome(other))?.projectId == projectId) return true;
+    }
+    return false;
+  }
+
+  /// Writes the Outcome's Project, its intent, or both. A change of Project by
+  /// any route cuts every Starts after link that touches the Outcome (issue
+  /// #1334), one that arrived while it was in no Project included. Returns what
+  /// was cut.
+  Future<List<StartsAfterLink>> _writeOutcome(
     String outcomeId, {
     Value<String?> projectId = const Value.absent(),
     Value<String> intent = const Value.absent(),
   }) async {
+    var cut = const <StartsAfterLink>[];
+    if (projectId.present &&
+        (await _outcome(outcomeId))?.projectId != projectId.value) {
+      cut = await attachedDatabase.startsAfterDao.cutLinks(outcomeId);
+    }
     await (update(todos)..where((t) => t.id.equals(outcomeId))).write(
       TodosCompanion(projectId: projectId, intent: intent),
     );
@@ -368,6 +531,7 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
         if (intent.present) 'intent': intent.value,
       },
     );
+    return cut;
   }
 
   Future<Todo?> _outcome(String id) =>
