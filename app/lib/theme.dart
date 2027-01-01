@@ -35,6 +35,9 @@ final ThemeData jeevesTheme = ThemeData(
   iconButtonTheme: IconButtonThemeData(
     style: IconButton.styleFrom(shape: _buttonShape),
   ),
+  floatingActionButtonTheme: const FloatingActionButtonThemeData(
+    shape: _buttonShape,
+  ),
   segmentedButtonTheme: SegmentedButtonThemeData(
     style: SegmentedButton.styleFrom(shape: _chipShape),
   ),

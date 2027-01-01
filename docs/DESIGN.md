@@ -147,7 +147,7 @@ The canonical radii scale is the reference design system's tokens (`jeeves.css` 
 *   **4px** (`--radius-xs`) — chips, tags, badges, small meta, inputs, segmented controls (the default small radius)
 *   **6px** (`--radius-sm`) — cards, rows, sheets, and most surfaces (the default surface radius)
 
-**Pill radii are out** — including on chips. Only genuine circles (status dots, the sprint ring and its button) stay circular. [`theme.dart`](../app/lib/theme.dart) gives Material's components these corners, and [`theme_test.dart`](../app/test/theme_test.dart) fails on any other radius.
+**Pill radii are out** — including on chips. Only genuine circles (status dots, the sprint ring and its button) stay circular. [`theme.dart`](../app/lib/theme.dart) gives Material's components these corners.
 
 ### Spacing
 We maintain a **normal (2)** level of spacing, balancing information density with visual comfort.

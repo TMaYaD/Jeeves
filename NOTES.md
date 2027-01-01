@@ -14,7 +14,7 @@ Format: `- <date>: Instinct: X. Here: Y — <why>.`
 - 2026-07-16: Instinct: pass `gh` issue/PR bodies inline via `--body "..."`. Here: zsh command-substitutes unescaped backticks inside double quotes, so code spans silently vanish — use `--body-file` for any body containing them.
 
 ## 2026-07-16 (design pass restyle)
-- Instinct: round the corners: pills on buttons and chips, 12px or more on cards and sheets, as Material and most phone apps do. Here: 2px for buttons, 4px for chips and fields, 6px for surfaces (DESIGN.md § Roundedness) — the owner hated the rounded pages, and chose sharp again on 2027-01-01 after seeing both side by side. Where a design source says otherwise, it is out of date: ask the owner, do not pick.
+- Instinct: round the corners (pill buttons, soft cards), as Material and most phone apps do, or follow whichever design source says so. Here: corners are sharp, on the scale in DESIGN.md § Roundedness — the owner hated the rounded pages. Treat a design source that disagrees as a question for the owner, not a free choice.
 
 ## 2026-07-17 (issue #418 — off-Plan dispositions)
 - Instinct: persist an off-Plan Outcome's Review disposition by inserting a `focus_session_tasks` row for it. Here: that auto-grows the Plan (ADR-0002) — off-Plan dispositions have their own table `focus_session_dispositions`; route by Plan membership in `reviewAndCloseSession`, and UNION the two homes in `getLastClosedSessionRolloverTaskIds`/the stamp.
