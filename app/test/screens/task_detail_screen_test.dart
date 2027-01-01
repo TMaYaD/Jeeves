@@ -22,6 +22,7 @@ import 'package:jeeves/providers/focus_settings_provider.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/place_gate_provider.dart';
 import 'package:jeeves/providers/place_hours_provider.dart';
+import 'package:jeeves/providers/projects_provider.dart';
 import 'package:jeeves/providers/sprint_timer_provider.dart'
     show sprintTimerProvider;
 import 'package:jeeves/providers/tags_provider.dart';
@@ -33,6 +34,7 @@ import 'package:jeeves/sync/domain_op_capture.dart'
     show RecordingDomainOpCapture;
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 import 'package:jeeves/widgets/folder_picker.dart';
+import 'package:jeeves/widgets/outcome_plan_section.dart';
 import 'package:jeeves/widgets/state_surfaces.dart';
 import 'package:jeeves/widgets/clarify_shared_widgets.dart';
 import 'package:jeeves/widgets/person_tag_picker.dart' show PersonSelectionBody;
@@ -144,6 +146,8 @@ Future<void> _seedOpenStint(
   // The app's clock. Passed by the tests that assert on a day counted from
   // today, so the screen and the expectation share one reading.
   DateTime Function()? clock,
+  // The Project the Outcome names, stubbed like the row streams above.
+  Project? project,
 }) {
   final router = GoRouter(
     initialLocation: '/inbox',
@@ -210,6 +214,8 @@ Future<void> _seedOpenStint(
       // test, which runs against the real database.
       orderedSublistsProvider.overrideWithValue(const []),
       personTagsProvider.overrideWith((_) => Stream.value(personTags)),
+      if (project != null)
+        projectProvider(project.id).overrideWith((_) => Stream.value(project)),
     ],
     child: MaterialApp.router(routerConfig: router),
   );
@@ -266,6 +272,41 @@ void main() {
       expect(find.text('No Project'), findsOneWidget);
       expect(line.top, greaterThanOrEqualTo(title.bottom));
       expect(line.top - title.bottom, lessThan(16));
+    });
+
+    testWidgets(
+        'a long Project name on a short screen leaves the Plan reachable',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 480);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final name = ('A very long Project name ' * 4).substring(0, 100);
+      final todo = (await _insertAt(db, id: 'line2', title: 'Pack'))
+          .copyWith(projectId: const Value('long'));
+      final (widget, router) = _buildScreen(
+        db,
+        'line2',
+        initialTodo: todo,
+        project: Project(
+          id: 'long',
+          userId: _userId,
+          name: name,
+          projectPlace: 'next',
+          createdAt: DateTime.utc(2026, 12, 31),
+        ),
+      );
+      await _showTaskDetail(tester, widget, router, 'line2');
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final plan = find.byType(OutcomePlanSection);
+      await tester.ensureVisible(plan);
+      await tester.pumpAndSettle();
+      final heading =
+          find.descendant(of: plan, matching: find.byType(Text)).first;
+      expect(heading.hitTestable(), findsOneWidget);
     });
 
     testWidgets('hides the Captured from section when there are no links',
