@@ -206,6 +206,11 @@ class _ChainScanGate extends QueryInterceptor {
   /// Completes when the release scan has reached the hold.
   final Completer<void> reached = Completer<void>();
 
+  /// Which matching read is held, counted from when the gate is armed.
+  int occurrence = 1;
+
+  int _matches = 0;
+
   bool _fired = false;
 
   @override
@@ -215,7 +220,10 @@ class _ChainScanGate extends QueryInterceptor {
     List<Object?> args,
   ) async {
     final gate = hold;
-    if (gate != null && !_fired && _asksWhichRowsClaimAPosition(statement)) {
+    if (gate != null &&
+        !_fired &&
+        _asksWhichRowsClaimAPosition(statement) &&
+        ++_matches == occurrence) {
       _fired = true;
       if (!reached.isCompleted) reached.complete();
       await gate.future;
@@ -237,17 +245,80 @@ class _ChainScanGate extends QueryInterceptor {
   }
 }
 
+/// Holds a receive inside its chain verdict: the first read of the log by op
+/// id.
+///
+/// By then the verdict has read the head and the accepted holes, so whatever a
+/// decision records while the receive waits here is not in that verdict. The
+/// statement has not been sent, so no lock is held.
+class _VerdictGate {
+  /// The hold to wait on, or null when there is none armed.
+  Completer<void>? hold;
+
+  /// Completes when a verdict has reached the hold.
+  final Completer<void> reached = Completer<void>();
+
+  bool _fired = false;
+
+  /// Waits at the read of the log by op id, when one is armed.
+  Future<void> waitIfArmed(String statement) async {
+    final gate = hold;
+    if (gate == null || _fired) return;
+    final text = statement.toLowerCase().replaceAll(RegExp(r'["\s]'), '');
+    if (!text.contains('fromop_log') || !text.contains('op_id=?')) return;
+    _fired = true;
+    if (!reached.isCompleted) reached.complete();
+    await gate.future;
+  }
+}
+
+/// Holds the first read of one held row by its id: the step where the contest
+/// check looks for the change an accepted hole was recorded for.
+///
+/// The check has read the log by then, and the statement has not been sent, so
+/// whatever releases that row while it waits here falls between the two reads.
+class _DefiningRowGate {
+  /// The hold to wait on, or null when there is none armed.
+  Completer<void>? hold;
+
+  /// Completes when a read has reached the hold.
+  final Completer<void> reached = Completer<void>();
+
+  bool _fired = false;
+
+  /// Waits at the read of a held row by id, when one is armed.
+  Future<void> waitIfArmed(String statement) async {
+    final gate = hold;
+    if (gate == null || _fired) return;
+    final text = statement.toLowerCase().replaceAll(RegExp(r'["\s;]'), '');
+    if (text != 'select*fromquarantined_opswhereid=?') return;
+    _fired = true;
+    if (!reached.isCompleted) reached.complete();
+    await gate.future;
+  }
+}
+
 /// The statement-level seams this file uses, in one interceptor.
 ///
 /// The arrival seam runs a callback in the middle of the next write to the
-/// accusation table; the chain-scan gate holds the release scan's first
-/// question; the scope gate
-/// holds the read of the rows an answer is about. Drift calls one
-/// interceptor, so they live together here.
+/// accusation table; the quarantine gate holds the next quarantine insert; the
+/// chain-scan gate holds one of the release scan's questions; the verdict gate
+/// holds a receive inside its chain verdict; the defining-row gate holds the
+/// contest check between its two reads; the scope gate holds the read of
+/// the rows an answer is about; and [beforeReleasedRowsStamp] runs ahead of the
+/// stamp on the rows an answer released. Drift calls one interceptor, so they
+/// live together here.
 class _StoreInterceptors extends QueryInterceptor {
   final _ArrivalDuringResolution arrival = _ArrivalDuringResolution();
   final _ChainScanGate chainScan = _ChainScanGate();
   final _ScopeGate scope = _ScopeGate();
+  final _VerdictGate verdict = _VerdictGate();
+  final _DefiningRowGate definingRow = _DefiningRowGate();
+
+  /// Runs once, ahead of the write that stamps the released rows an answer
+  /// covered. That write is outside any transaction, and it is the last one
+  /// before the answer's final transaction.
+  Future<void> Function()? beforeReleasedRowsStamp;
 
   /// The fault to inject: the next update of [table] that sets [column].
   ({String table, String column})? _updateFault;
@@ -282,7 +353,12 @@ class _StoreInterceptors extends QueryInterceptor {
     QueryExecutor executor,
     String statement,
     List<Object?> args,
-  ) {
+  ) async {
+    final before = beforeReleasedRowsStamp;
+    if (before != null && _stampsReleasedRows(statement)) {
+      beforeReleasedRowsStamp = null;
+      await before();
+    }
     final fault = _updateFault;
     if (fault != null && _setsColumn(statement, args, fault)) {
       _updateFaultCountdown -= 1;
@@ -298,6 +374,13 @@ class _StoreInterceptors extends QueryInterceptor {
       }
     }
     return arrival.runUpdate(executor, statement, args);
+  }
+
+  /// Whether this statement stamps a decision on released rows.
+  bool _stampsReleasedRows(String statement) {
+    final text = statement.toLowerCase().replaceAll(RegExp(r'["\s]'), '');
+    return text.startsWith('updatequarantined_opssetresolution=?') &&
+        text.contains('released_atisnotnull');
   }
 
   /// Whether this statement updates [fault]'s table and sets its column.
@@ -328,6 +411,8 @@ class _StoreInterceptors extends QueryInterceptor {
     List<Object?> args,
   ) async {
     await scope.waitIfArmed(statement);
+    await verdict.waitIfArmed(statement);
+    await definingRow.waitIfArmed(statement);
     return chainScan.runSelect(executor, statement, args);
   }
 }
@@ -2183,6 +2268,122 @@ void main() {
       expect((await a.client.health()).actionableAlarmCount, 1);
     });
 
+    /// Two signed changes of the peer at one position, both chaining to the
+    /// predecessor that then lands: one is released into the log and the other
+    /// is held and accused. The held one carries the later clock, so merging it
+    /// would show in the document. Returns it.
+    Future<Uint8List> contestedAfterRelease() async {
+      final first = await _op(workspace, peer, 'one');
+      await peerSession.postOps(workspace.workspaceId, [first]);
+      await a.sync();
+
+      final withheld = await _op(workspace, peer, 'two');
+      final accepted = await _op(workspace, peer, 'three', advance: false);
+      final contesting =
+          await _op(workspace, peer, 'three as well', advance: false);
+      for (final op in [accepted, contesting, withheld]) {
+        workspace.server.injectUnchecked(workspace.workspaceId, op);
+        await a.sync();
+      }
+      return contesting;
+    }
+
+    Future<void> answerTheGap() async {
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      await a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
+    }
+
+    test('taking upstream does not merge a change that contests a logged one',
+        () async {
+      final contesting = await contestedAfterRelease();
+
+      await answerTheGap();
+
+      expect(await _doc(a, workspace), {'step': 'three'});
+      expect(
+        (await a.loggedOps())
+            .where((row) => sameBytes(row.envelope, contesting)),
+        isEmpty,
+      );
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, contesting));
+      expect(row.releasedAt, isNull);
+      expect(row.resolution, isNull);
+      final fork =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!;
+      expect(fork.resolvedAt, isNull);
+      expect(fork.quarantineOpRowId, row.id);
+    });
+
+    test('taking upstream merges neither of two changes the scan refused',
+        () async {
+      await forkAtTheHead(alsoHeld: true, samePosition: true);
+
+      await answerTheGap();
+
+      final rows = (await a.client.quarantined())
+          .where((row) => row.authorSeq == firstPeerContentAuthorSeq + 2)
+          .toList();
+      expect(rows, hasLength(2));
+      for (final row in rows) {
+        expect(row.releasedAt, isNull);
+        expect(row.resolution, isNull);
+      }
+      expect(
+        (await a.loggedOps())
+            .where((row) => row.authorSeq == firstPeerContentAuthorSeq + 2),
+        isEmpty,
+      );
+      expect(
+        (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!
+            .resolvedAt,
+        isNull,
+      );
+    });
+
+    test('a held copy that does not verify contests nothing', () async {
+      final contesting = await contestedAfterRelease();
+      final held = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, contesting));
+      final tampered = Uint8List.fromList(contesting);
+      tampered[headerLengthBytes + 8] ^= 0x01;
+      await a.syncStore.into(a.syncStore.quarantinedOps).insert(
+            held
+                .toCompanion(false)
+                .copyWith(id: const Value.absent(), envelope: Value(tampered)),
+          );
+
+      // The copy cannot be applied, and that is a failure to report, not a
+      // change held because it contests another.
+      await expectLater(answerTheGap(), throwsStateError);
+
+      final rows = await a.client.quarantined();
+      final copy = rows.singleWhere((r) => sameBytes(r.envelope, tampered));
+      expect(copy.releasedAt, isNull);
+      expect(copy.resolution, isNull);
+      final fork =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!;
+      expect(fork.quarantineOpRowId, held.id);
+    });
+
+    test('rejecting the fork after taking upstream closes both alarms',
+        () async {
+      await contestedAfterRelease();
+      await answerTheGap();
+
+      final fork =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!;
+      await a.client.resolveAlarm(fork.id, AlarmResolution.rejectedPermanently);
+
+      final alarms = await a.alarmsByKind();
+      expect(alarms[IntegrityAlarmKind.authorChainFork.code]!.resolvedAt,
+          isNotNull);
+      expect(alarms[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt,
+          isNotNull);
+      expect(await _doc(a, workspace), {'step': 'three'});
+    });
+
     test('keeping ours on a divergence settles the other copy', () async {
       await a.authorLocal(workspace, 'mine');
       await a.sync();
@@ -2368,6 +2569,148 @@ void main() {
       await a.sync();
       return [for (final op in appended) op.seq];
     }
+
+    /// A second, different signed change for the position of the change held
+    /// behind [withholdTheMiddleChange], naming the same predecessor. It
+    /// carries the later clock, so merging it would show in the document.
+    Future<Uint8List> contestingTheHeldChange() async {
+      final held = (await a.client.quarantined()).single;
+      peer.lastEnvelopeHash =
+          OpHeader.parse(splitEnvelope(held.envelope).header).prevAuthorHash;
+      peer.nextAuthorSeq = firstPeerContentAuthorSeq + 2;
+      return _op(workspace, peer, 'three as well', advance: false);
+    }
+
+    Future<void> expectHeldAndAccused(Uint8List contesting) async {
+      expect(await _doc(a, workspace), {'step': 'three'});
+      final logged = (await a.loggedOps())
+          .where((row) => row.authorSeq == firstPeerContentAuthorSeq + 2);
+      expect(logged, hasLength(1));
+      expect(sameBytes(logged.single.envelope, contesting), isFalse);
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, contesting));
+      expect(row.releasedAt, isNull);
+      expect(row.resolution, isNull);
+      final fork =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code];
+      expect(fork, isNotNull);
+      expect(fork!.resolvedAt, isNull);
+      expect(fork.quarantineOpRowId, row.id);
+    }
+
+    Future<void> within30Seconds(Future<void> future) =>
+        future.timeout(const Duration(seconds: 30));
+
+    test('a contesting change judged before the hole and filed after the answer '
+        'is accused', () async {
+      await withholdTheMiddleChange();
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      final contesting = await contestingTheHeldChange();
+
+      final gate = Completer<void>();
+      seams.verdict.hold = gate;
+      workspace.server.injectUnchecked(workspace.workspaceId, contesting);
+      final pull = a.sync();
+      await within30Seconds(seams.verdict.reached.future);
+
+      await within30Seconds(
+        a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream),
+      );
+      gate.complete();
+      await within30Seconds(pull);
+
+      await expectHeldAndAccused(contesting);
+    });
+
+    test('a contesting change that arrives between the hole and the release is '
+        'held and accused', () async {
+      await withholdTheMiddleChange();
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      final contesting = await contestingTheHeldChange();
+
+      // The second question of the decision's scans is the one asked after the
+      // hole is written and before the change behind it is released.
+      final gate = Completer<void>();
+      seams.chainScan.occurrence = 2;
+      seams.chainScan.hold = gate;
+      final decision =
+          a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
+      await within30Seconds(seams.chainScan.reached.future);
+      expect(
+        await a.client.acceptedChainHoles(authorMemberId: peer.memberId),
+        hasLength(1),
+      );
+
+      workspace.server.injectUnchecked(workspace.workspaceId, contesting);
+      await within30Seconds(a.sync());
+      gate.complete();
+      await within30Seconds(decision);
+
+      await expectHeldAndAccused(contesting);
+    });
+
+    test('a contesting change checked while the accepted one is released is '
+        'held and accused', () async {
+      await withholdTheMiddleChange();
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      final contesting = await contestingTheHeldChange();
+
+      final scanGate = Completer<void>();
+      seams.chainScan.occurrence = 2;
+      seams.chainScan.hold = scanGate;
+      final decision =
+          a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
+      await within30Seconds(seams.chainScan.reached.future);
+
+      final rowGate = Completer<void>();
+      seams.definingRow.hold = rowGate;
+      workspace.server.injectUnchecked(workspace.workspaceId, contesting);
+      final pull = a.sync();
+      await within30Seconds(seams.definingRow.reached.future);
+
+      scanGate.complete();
+      await within30Seconds(decision);
+      rowGate.complete();
+      await within30Seconds(pull);
+
+      await expectHeldAndAccused(contesting);
+    });
+
+    test('a contesting change filed just before the held changes are applied is '
+        'held and accused', () async {
+      await withholdTheMiddleChange();
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      final contesting = await contestingTheHeldChange();
+
+      final gate = Completer<void>();
+      seams.verdict.hold = gate;
+      workspace.server.injectUnchecked(workspace.workspaceId, contesting);
+      final pull = a.sync();
+      await within30Seconds(seams.verdict.reached.future);
+
+      seams.beforeReleasedRowsStamp = () async {
+        gate.complete();
+        Future<bool> filed() async => (await a.client.quarantined())
+            .any((row) => sameBytes(row.envelope, contesting));
+        final waited = Stopwatch()..start();
+        while (!await filed()) {
+          if (waited.elapsed > const Duration(seconds: 30)) {
+            throw StateError('the contesting change was never filed');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      };
+      await within30Seconds(
+        a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream),
+      );
+      await within30Seconds(pull);
+
+      await expectHeldAndAccused(contesting);
+    });
 
     test('taking upstream applies the held change and settles the alarm',
         () async {
@@ -3222,6 +3565,41 @@ void main() {
           IntegrityAlarmKind.authorChainSlotCollision.code]!;
       expect(collision.resolvedAt, isNull);
       expect((await a.client.health()).clean, isFalse);
+    });
+
+    test(
+        'a contesting change is refused when the accepted one could not be logged',
+        () async {
+      await withholdTheMiddleChange();
+      final contesting = await contestingTheHeldChange();
+      final held = (await a.client.quarantined()).single;
+
+      // The accepted change's transport slot is already spent, so its release
+      // cannot write it to the log.
+      final occupying = (await a.loggedOps())
+          .singleWhere((row) => row.authorSeq == firstPeerContentAuthorSeq);
+      await (a.database.update(a.database.opLog)
+            ..where((row) => row.seq.equals(occupying.seq)))
+          .write(OpLogCompanion(seq: Value(held.seq!)));
+      await answerTheGap();
+
+      workspace.server.injectUnchecked(workspace.workspaceId, contesting);
+      await a.sync();
+
+      expect(
+        (await a.loggedOps())
+            .where((row) => row.authorSeq == firstPeerContentAuthorSeq + 2),
+        isEmpty,
+      );
+      expect(await _doc(a, workspace), {'step': 'one'});
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, contesting));
+      expect(row.releasedAt, isNull);
+      expect(row.resolution, isNull);
+      final fork =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!;
+      expect(fork.resolvedAt, isNull);
+      expect(fork.quarantineOpRowId, row.id);
     });
 
     test('a fork the User refused for good does not choose the next gap',
