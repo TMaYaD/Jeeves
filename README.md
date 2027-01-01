@@ -141,11 +141,12 @@ with it. Remove it when you no longer need it.
 **Uninstalling deletes everything Jeeves keeps on that PC.** Sign in and let it
 sync first; work that has not synced is lost.
 
-**If you ran `make windows` on that PC**, before installing: sync, close Jeeves,
-then delete the folder `%APPDATA%\loonyb.in\Jeeves` and the registry key
+**If you ran `make windows` or `make windows-release` on that PC**, before
+installing: sync, close Jeeves, then delete the folder
+`%APPDATA%\loonyb.in\Jeeves` and the registry key
 `HKCU\Software\Classes\CLSID\{2630b2a3-8c95-4417-bb03-ae57f6d1e3c6}`. Otherwise
-the installed app opens the old copy's data. Never use both on one PC: they can
-damage each other's data.
+the installed app opens the old copy's data. Never use the installed app and a
+copy run by either command on one PC: they can damage each other's data.
 
 How the installer is signed is in
 [`docs/RELEASES.md`](docs/RELEASES.md#windows-app-a-distributable-build).
