@@ -20,6 +20,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../../database/tables.dart';
 import '../../models/intent.dart';
+import '../../models/outcome_order.dart';
 import '../collection_codecs.dart';
 import '../hlc.dart';
 import '../host/change.dart';
@@ -60,6 +61,10 @@ class VaultPlugin implements SyncPlugin {
   /// Pages the last read pass could not take into the host, and left alone.
   /// Their content is in the folder and nowhere else: the host refused it.
   int _untakenPageCount = 0;
+
+  /// Ids typed under `starts_after` that could not be links, since the last
+  /// read pass began.
+  int _refusedLinkCount = 0;
 
   /// The pages the last read pass could not take. A page is here while a copy
   /// of it still holds an edit the app does not have, so it is not written
@@ -239,6 +244,7 @@ class VaultPlugin implements SyncPlugin {
       untakenPageCount: _untakenPageCount,
       owedWriteBackCount: _pendingWriteBacks.length,
       folderReachable: _folderReachable,
+      refusedLinkCount: _refusedLinkCount,
     );
     _lastHealth = report;
     _health.add(report);
@@ -334,6 +340,7 @@ class VaultPlugin implements SyncPlugin {
     final touched = <VaultPageKey>{};
     _unreadablePageCount = 0;
     _untakenPageCount = 0;
+    _refusedLinkCount = 0;
     _untaken.clear();
     _unreadable.clear();
     _unrestoredPaths.clear();
@@ -678,7 +685,10 @@ class VaultPlugin implements SyncPlugin {
     // edit is stamped with is later than every clock the page carries.
     final List<Change> handEdits;
     try {
-      handEdits = _handEditChanges(key, page, baseModel);
+      handEdits = [
+        ..._handEditChanges(key, page, baseModel),
+        ...await _handEditedLinks(key, page, baseModel),
+      ];
     } on _UnreadablePage catch (error) {
       debugPrint('vault: $path not read: ${error.reason}');
       return _Ingest.unreadable;
@@ -840,6 +850,137 @@ class VaultPlugin implements SyncPlugin {
     }
 
     return _changesOf(fields, tombstones);
+  }
+
+  /// What a person changed in the list under `starts_after`: an id removed is
+  /// a deletion, and one added is a link when it can be one.
+  ///
+  /// A page with no such key says nothing about the links: an app from before
+  /// them rewrites a page without it. Links the block carries skip the check
+  /// made here, because a device has already made them.
+  Future<List<Change>> _handEditedLinks(
+      VaultPageKey key, PageModel page, PageModel? base) async {
+    if (key.kind != VaultPageKind.outcome) return const [];
+    final shown = page.frontmatter[startsAfterKey];
+    if (shown == null) return const [];
+    final block = _usableBlock(page, base);
+    if (_frozen(key, page, block)) return const [];
+    final listed = <String>{
+      if (shown is String) shown else ...shown as List<String>,
+    };
+
+    // The live links of this Outcome that the page was written with.
+    String linkId(String earlier) => startsAfterIdFor(key.entityId, earlier);
+    final written = <String>{
+      for (final entry in block)
+        if (entry.collection == outcomeStartsAfterCollection &&
+            entry.field == 'starts_after_outcome_id' &&
+            entry.carriedValue is String &&
+            !_isTombstoned(
+                block, outcomeStartsAfterCollection, entry.entityId) &&
+            entry.entityId == linkId(entry.carriedValue! as String))
+          entry.carriedValue! as String,
+    };
+
+    final changes = <Change>[
+      for (final earlier in written.difference(listed))
+        Change(
+          collection: outcomeStartsAfterCollection,
+          entityId: linkId(earlier),
+          fields: const {},
+          tombstone: _host.mintClock(),
+        ),
+    ];
+    final added = listed.difference(written);
+    if (added.isEmpty) return changes;
+
+    final outcome =
+        await _host.mergedEntity(todosCollection, key.entityId);
+    final projectId = outcome.fields['project_id']?.value;
+    final userId = outcome.fields['user_id']?.value;
+    final order = await _orderOf(
+      projectId,
+      also: {key.entityId, ...added},
+      without: {for (final change in changes) change.entityId},
+    );
+    for (final earlier in added) {
+      final existing = await _host.mergedEntity(
+          outcomeStartsAfterCollection, linkId(earlier));
+      // Made since the page was written.
+      if (existing.tombstone == null && existing.fields.isNotEmpty) continue;
+      if (userId is! String ||
+          !order.members.contains(earlier) ||
+          !order.members.contains(key.entityId) ||
+          order.links.closesLoop(key.entityId, earlier)) {
+        _refusedLinkCount++;
+        continue;
+      }
+      final clock = _host.mintClock();
+      changes.add(Change(
+        collection: outcomeStartsAfterCollection,
+        entityId: linkId(earlier),
+        fields: {
+          for (final field in {
+            'outcome_id': key.entityId,
+            'starts_after_outcome_id': earlier,
+            'linked_at': encodeInstant(_instantOf(clock)),
+            'user_id': userId,
+          }.entries)
+            field.key: ClockedValue(field.value, clock),
+        },
+      ));
+    }
+    return changes;
+  }
+
+  /// The order of the Project [projectId] as merged state has it: the Outcomes
+  /// in it among those the known links and [also] name, and the links but for
+  /// those in [without].
+  Future<({Set<String> members, OutcomeOrder links})> _orderOf(
+    Object? projectId, {
+    required Set<String> also,
+    required Set<String> without,
+  }) async {
+    final links = <StartsAfterLink>[];
+    final named = {...also};
+    final refs = {
+      for (final members in _members.values)
+        for (final ref in members)
+          if (ref.startsWith('$outcomeStartsAfterCollection/'))
+            ref.substring(outcomeStartsAfterCollection.length + 1),
+    };
+    for (final ref in refs) {
+      final link =
+          await _host.mergedEntity(outcomeStartsAfterCollection, ref);
+      final later = link.fields['outcome_id']?.value;
+      final earlier = link.fields['starts_after_outcome_id']?.value;
+      if (link.tombstone != null ||
+          without.contains(ref) ||
+          later is! String ||
+          earlier is! String) {
+        continue;
+      }
+      named.addAll([later, earlier]);
+      links.add(StartsAfterLink(
+        outcomeId: later,
+        startsAfterOutcomeId: earlier,
+        linkedAt: link.fields['linked_at']?.value?.toString() ?? '',
+      ));
+    }
+    final members = <String>{};
+    if (projectId is String && projectId.isNotEmpty) {
+      for (final id in named) {
+        final outcome = await _host.mergedEntity(todosCollection, id);
+        if (outcome.tombstone == null &&
+            outcome.fields['project_id']?.value == projectId) {
+          members.add(id);
+        }
+      }
+    }
+    return (
+      members: members,
+      links: OutcomeOrder(memberIds: members, links: links),
+    );
   }
 
   /// Whether the page is frozen: its entity is deleted.

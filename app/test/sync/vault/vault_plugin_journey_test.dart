@@ -14,6 +14,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/project_placement.dart';
 import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/vault/page_codec.dart';
+import 'package:jeeves/sync/vault/vault_health.dart';
 import 'package:jeeves/sync/vault/vault_folder.dart';
 import 'package:jeeves/sync/vault/vault_folder_io.dart';
 import 'package:jeeves/sync/vault/vault_plugin.dart';
@@ -1094,6 +1095,122 @@ void main() {
         expect(await pageOf(device, _outcomeId),
             contains('  - $vanId # Book a lorry\n'));
       }
+    });
+
+    /// Rewrites the later page's list by hand, and rescans.
+    Future<VaultHealth> edit(_VaultDevice device, String list) async {
+      final page = await pageOf(device, _outcomeId);
+      final edited = page.replaceFirst(
+          'starts_after:\n  - $vanId # Book the van\n', list);
+      expect(edited, isNot(page));
+      for (final path in await device.folder.listMarkdownFiles('Outcomes')) {
+        if (await device.folder.read(path) == page) {
+          await device.folder.writeAtomically(path, edited);
+        }
+      }
+      device.device.wall.advance(5000);
+      final health = device.plugin.health.first;
+      await device.plugin.rescan();
+      await device.device.host!.deliverAll();
+      return health;
+    }
+
+    const kept = 'starts_after:\n  - $vanId # Book the van\n';
+
+    for (final (name, list) in [
+      ('removing the only id', 'starts_after:\n'),
+      ('an empty list', 'starts_after: []\n'),
+    ]) {
+      test('$name removes the link on both devices', () async {
+        final (:a, :b, house: _) = await linked();
+
+        await edit(a, list);
+        await _settle(a, b);
+
+        expect(await linkCount(a), 0);
+        expect(await linkCount(b), 0);
+        expect(await pageOf(b, _outcomeId), isNot(contains('starts_after')));
+      });
+    }
+
+    test('a page with no starts_after key keeps the link and gets the line back',
+        () async {
+      final (:a, b: _, house: _) = await linked();
+
+      await edit(a, '');
+
+      expect(await linkCount(a), 1);
+      expect(await pageOf(a, _outcomeId), contains(kept));
+    });
+
+    test('an id added by hand makes a link', () async {
+      final (:a, :b, house: _) = await linked();
+      await a.device.domain.startsAfterDao
+          .changeLinks(outcomeId: _outcomeId, remove: [vanId]);
+      await a.device.domain.startsAfterDao
+          .changeLinks(outcomeId: _outcomeId, add: [vanId]);
+      await a.device.domain.todoDao
+          .insertOutcome(id: 'quotes', title: 'Get quotes', userId: _userId);
+      final house = (await a.device.domain.todoDao.getTodo(vanId))!.projectId!;
+      await a.device.domain.projectDao
+          .putOutcomeInProject(outcomeId: 'quotes', projectId: house);
+      await _settle(a, b);
+
+      await edit(a, '$kept  - quotes\n');
+      await _settle(a, b);
+
+      expect(await linkCount(a), 2);
+      expect(await linkCount(b), 2);
+      expect(await pageOf(b, _outcomeId), contains('  - quotes # Get quotes\n'));
+    });
+
+    test('an id that cannot be a link changes nothing and is counted',
+        () async {
+      final (:a, :b, house: _) = await linked();
+      final domain = a.device.domain;
+      // The van page's own link would close a loop.
+      for (final (id, title) in [
+        ('gone', 'Gone'),
+        ('elsewhere', 'Elsewhere'),
+      ]) {
+        await domain.todoDao
+            .insertOutcome(id: id, title: title, userId: _userId);
+      }
+      final house = (await domain.todoDao.getTodo(vanId))!.projectId!;
+      await domain.projectDao
+          .putOutcomeInProject(outcomeId: 'gone', projectId: house);
+      await domain.todoDao.deleteOutcome('gone');
+      await domain.projectDao.putOutcomeInNewProject(
+          outcomeId: 'elsewhere', name: 'Concert', userId: _userId);
+      await _settle(a, b);
+
+      for (final id in ['unknown', 'gone', 'elsewhere', _outcomeId]) {
+        final health = await edit(a, '$kept  - $id\n');
+
+        expect(health.refusedLinkCount, 1, reason: id);
+        expect(await linkCount(a), 1, reason: id);
+        expect(await pageOf(a, _outcomeId), isNot(contains('  - $id')),
+            reason: id);
+      }
+    });
+
+    test('a hand edit that would close a loop is refused', () async {
+      final (:a, b: _, house: _) = await linked();
+      final van = await pageOf(a, vanId);
+      final edited = van.replaceFirst(
+          '\n---\n', '\nstarts_after:\n  - $_outcomeId\n---\n');
+      for (final path in await a.folder.listMarkdownFiles('Outcomes')) {
+        if (await a.folder.read(path) == van) {
+          await a.folder.writeAtomically(path, edited);
+        }
+      }
+      a.device.wall.advance(5000);
+      final health = a.plugin.health.first;
+      await a.plugin.rescan();
+
+      expect((await health).refusedLinkCount, 1);
+      expect(await linkCount(a), 1);
+      expect(await pageOf(a, vanId), isNot(contains('starts_after')));
     });
   });
 
