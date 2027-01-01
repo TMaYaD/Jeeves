@@ -135,6 +135,9 @@ Future<_Fixture> _pumpSettings(
 
   await tester.pumpWidget(
     UncontrolledProviderScope(
+      // A scope of its own for each container: a test that pumps twice must
+      // not hand the first scope a second container.
+      key: ObjectKey(container),
       container: container,
       child: const MaterialApp(home: SettingsScreen()),
     ),
