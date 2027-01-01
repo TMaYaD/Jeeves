@@ -1083,6 +1083,20 @@ void main() {
       }
     });
 
+    test('a renamed Projects page that arrives alone rewrites the Outcome page',
+        () async {
+      final (:a, :b, :house) = await inHouse();
+
+      a.device.wall.advance();
+      await a.device.domain.projectDao
+          .renameProject(projectId: house, name: 'Move flat');
+      await a.device.host!.deliverAll();
+      await b.folder.writeAtomically('Jeeves/Projects.md', await projectsPage(a));
+      await b.plugin.rescan();
+
+      expect(await b.outcomePage(), contains('project: Move flat'));
+    });
+
     test('after a move, a device opened fresh on the folder writes the same '
         'bytes', () async {
       final (:a, :b, :house) = await inHouse();

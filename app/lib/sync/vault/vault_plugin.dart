@@ -504,6 +504,14 @@ class VaultPlugin implements SyncPlugin {
     }
     // A name record read from one page is shown by every sheet that holds it.
     touched.addAll(_takeNamedPageHolders());
+    // A Project's name is shown by its Outcomes' pages, and a syncer may bring
+    // the Projects page without them.
+    const projectsPage = VaultPageKey(VaultPageKind.appOwned, 'projects');
+    if (touched.contains(projectsPage)) {
+      for (final ref in _members[projectsPage]!.toList()) {
+        touched.addAll(_pagesHolding(ref));
+      }
+    }
     return touched;
   }
 
