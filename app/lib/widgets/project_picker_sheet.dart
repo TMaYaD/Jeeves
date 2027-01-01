@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/gtd_database.dart' show Project, Projects;
 import '../providers/projects_provider.dart';
 import 'anchored_picker.dart';
+import 'project_selection_text.dart';
 
 /// What the user chose in the picker.
 sealed class ProjectChoice {
@@ -55,9 +56,12 @@ const _blue = Color(0xFF2563EB);
 
 /// Opens the picker: a bottom sheet, or on a wide screen a card beside the
 /// line at [lineRect]. [currentProjectId] is the Project the Outcome is in.
+/// For several selected Outcomes, [chosen] says what they are and where each is,
+/// and [currentProjectId] is not used.
 Future<ProjectChoice?> showProjectPickerSheet(
   BuildContext context, {
   String? currentProjectId,
+  List<ChosenOutcome>? chosen,
   Rect? lineRect,
   FocusNode? lineFocus,
 }) {
@@ -65,15 +69,19 @@ Future<ProjectChoice?> showProjectPickerSheet(
     context,
     lineRect: lineRect,
     lineFocus: lineFocus,
-    builder: (_) => ProjectPicker(currentProjectId: currentProjectId),
+    builder: (_) =>
+        ProjectPicker(currentProjectId: currentProjectId, chosen: chosen),
   );
 }
 
 /// The picker's content. A choice pops the route it is shown in.
 class ProjectPicker extends ConsumerStatefulWidget {
-  const ProjectPicker({super.key, this.currentProjectId});
+  const ProjectPicker({super.key, this.currentProjectId, this.chosen});
 
   final String? currentProjectId;
+
+  /// The selected Outcomes the picker is for, when it is for a selection.
+  final List<ChosenOutcome>? chosen;
 
   @override
   ConsumerState<ProjectPicker> createState() => _ProjectPickerState();
@@ -97,11 +105,27 @@ class _ProjectPickerState extends ConsumerState<ProjectPicker> {
   @override
   Widget build(BuildContext context) {
     final listed = ref.watch(projectsProvider).value;
+    final chosen = widget.chosen;
+    // Nothing is said of a selection until the Projects are there to name.
+    final selection = chosen == null || listed == null
+        ? null
+        : describeProjectSelection(chosen, {
+            for (final entry in listed) entry.project.id: entry.project.name,
+          });
+    final currentId =
+        chosen == null ? widget.currentProjectId : selection?.tickedProjectId;
     // An id that names no Project reads as "No Project".
     final current = listed
         ?.map((p) => p.project)
-        .where((p) => p.id == widget.currentProjectId)
+        .where((p) => p.id == currentId)
         .firstOrNull;
+    final title = selection?.title ??
+        (current == null ? noProjectTitle : 'Project');
+    final takeOutLabel = chosen != null
+        ? selection?.takeOutLabel
+        : current == null
+            ? null
+            : 'Take it out of ${current.name}';
 
     return LayoutBuilder(
       builder: (context, constraints) => Column(
@@ -112,7 +136,7 @@ class _ProjectPickerState extends ConsumerState<ProjectPicker> {
             child: CustomScrollView(
               shrinkWrap: true,
               slivers: [
-                SliverToBoxAdapter(child: _title(current)),
+                SliverToBoxAdapter(child: _title(title, selection?.line)),
                 // Pinned, so the field stays in view while the list scrolls.
                 PinnedHeaderSliver(child: _searchField()),
                 if (listed != null)
@@ -121,13 +145,13 @@ class _ProjectPickerState extends ConsumerState<ProjectPicker> {
               ],
             ),
           ),
-          if (current != null) ...[
+          if (takeOutLabel != null) ...[
             const Divider(height: 1),
             // A long name over the keyboard scrolls; it is never cut.
             ConstrainedBox(
               constraints:
                   BoxConstraints(maxHeight: constraints.maxHeight * 0.4),
-              child: SingleChildScrollView(child: _takeOut(current)),
+              child: SingleChildScrollView(child: _takeOut(takeOutLabel)),
             ),
           ],
         ],
@@ -135,28 +159,39 @@ class _ProjectPickerState extends ConsumerState<ProjectPicker> {
     );
   }
 
-  Widget _takeOut(Project current) {
+  Widget _takeOut(String label) {
     return ListTile(
       key: const Key('project_picker_take_out'),
       leading: const Icon(Icons.close, color: _ink),
       title: Text(
-        'Take it out of ${current.name}',
+        label,
         style: const TextStyle(fontWeight: FontWeight.w700, color: _ink),
       ),
       onTap: () => _choose(const TakeOutOfProject()),
     );
   }
 
-  Widget _title(Project? current) {
+  /// The title and, for a selection, the line under it. Both scroll with the
+  /// list, so a long line does not hide the field.
+  Widget _title(String title, String? line) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-      child: Text(
-        current == null ? 'What would you call the whole thing?' : 'Project',
-        style: const TextStyle(
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
-          color: _ink,
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: _ink,
+            ),
+          ),
+          if (line != null) ...[
+            const SizedBox(height: 4),
+            Text(line, style: const TextStyle(color: _muted)),
+          ],
+        ],
       ),
     );
   }
@@ -238,8 +273,11 @@ class _ProjectPickerState extends ConsumerState<ProjectPicker> {
                   style: const TextStyle(
                       fontWeight: FontWeight.w700, color: _ink)),
               const SizedBox(height: 4),
-              const Text('This Outcome could be the first of one.',
-                  style: TextStyle(color: _muted)),
+              Text(
+                  (widget.chosen?.length ?? 1) > 1
+                      ? 'These Outcomes could be the first of one.'
+                      : 'This Outcome could be the first of one.',
+                  style: const TextStyle(color: _muted)),
             ],
           ),
         ),
