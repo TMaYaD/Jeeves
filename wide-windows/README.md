@@ -11,21 +11,38 @@ Where this file and the canvas source differ, this file wins. This design builds
 
 ## Who builds what
 
-The product owner fills in the issues. The order is a suggestion: the first two improve most screens.
+In a suggested build order; what each one waits for is in the issue.
 
-| Sections | Slice | Issue |
+| Sections | Story | Issue |
 |---|---|---|
-| W, F1–F6 | Keep the sidebar open in a wide window, and fold it | |
-| L1–L6, L10 | Open an Outcome beside its list | |
-| L7–L9 | Select, filter and act on a row with the mouse | |
-| I | Clarify a Capture beside the Inbox | |
-| N1–N5, N8, N9 | See each fact once on Now, at every width | |
-| N6, N7 | See which Outcome is where on the schedule | |
-| M | Work in Focus Mode with the day and the notes in view | |
-| R | See everything a ritual step deals with | |
-| K1–K5, K7 | Do everything from the keyboard | |
-| K6 | Turn vim keys on | |
-| C | Capture from any app with one key | |
+| W1–W7, F1, F5, F6 | Keep the sidebar open in a wide window | [#1807](https://github.com/TMaYaD/Jeeves/issues/1807) |
+| F2, F3, F4, F5 (folded), W1, W2 | Fold the sidebar to icons | [#1833](https://github.com/TMaYaD/Jeeves/issues/1833) |
+| L1–L6, L10, W1, W3–W5, W7 | Open an Outcome beside its list | [#1834](https://github.com/TMaYaD/Jeeves/issues/1834) |
+| N1–N4, N9 | Show each fact once on Now, at every width | [#1226](https://github.com/TMaYaD/Jeeves/issues/1226) |
+| L9, W7 | Act on an Outcome from its row | [#1841](https://github.com/TMaYaD/Jeeves/issues/1841) |
+| L2, L7, W4 | Select several Outcomes with the mouse, and keep the open one in view | [#1839](https://github.com/TMaYaD/Jeeves/issues/1839) |
+| K1–K5, K7 | Go through lists and change Outcomes from the keyboard | [#1853](https://github.com/TMaYaD/Jeeves/issues/1853) |
+| N4 (its second rule) | Free the time left when I finish an Outcome early | [#1843](https://github.com/TMaYaD/Jeeves/issues/1843) |
+| N8, K2 (Setting a time) | Set an Outcome's time without dragging | [#1844](https://github.com/TMaYaD/Jeeves/issues/1844) |
+| N5, W1 (Now) | Open an Outcome on Now without leaving the day | [#1845](https://github.com/TMaYaD/Jeeves/issues/1845) |
+| N6 | See which Outcome is where on the schedule | [#1846](https://github.com/TMaYaD/Jeeves/issues/1846) |
+| N7 | Follow each Outcome from Plan to Schedule | [#1847](https://github.com/TMaYaD/Jeeves/issues/1847) |
+| M1, M4–M6 | Keep my notes beside the sprint clock | [#1848](https://github.com/TMaYaD/Jeeves/issues/1848) |
+| M1–M4 | Keep the day's schedule in view in Focus Mode | [#1849](https://github.com/TMaYaD/Jeeves/issues/1849) |
+| K2 (On Now, Focus Mode), K4 | Work through my day from the keyboard | [#1854](https://github.com/TMaYaD/Jeeves/issues/1854) |
+| I1–I4 | Clarify a Capture beside the Inbox | [#1842](https://github.com/TMaYaD/Jeeves/issues/1842) |
+| L6 (Waiting For) | Say that what I was waiting for has come | [#1837](https://github.com/TMaYaD/Jeeves/issues/1837) |
+| L6 (Someday/Maybe) | See Someday/Maybe by Sublist, and move an Outcome to Next with one button | [#1838](https://github.com/TMaYaD/Jeeves/issues/1838) |
+| L6 (Done, Trash) | Read a finished or trashed Outcome, and restore it with one button | [#1835](https://github.com/TMaYaD/Jeeves/issues/1835) |
+| L6 (Search), W3 | Keep the search results beside what I open | [#1836](https://github.com/TMaYaD/Jeeves/issues/1836) |
+| L8 | Keep the filter open beside the list | [#1840](https://github.com/TMaYaD/Jeeves/issues/1840) |
+| R1–R6 | See everything a Weekly Review step deals with, and change an answer | [#1850](https://github.com/TMaYaD/Jeeves/issues/1850) |
+| R1–R6 | See everything a step deals with in Daily Planning and Evening Shutdown | [#1851](https://github.com/TMaYaD/Jeeves/issues/1851) |
+| R2, R3, R6 | See every Capture while I process my Inbox in a ritual | [#1852](https://github.com/TMaYaD/Jeeves/issues/1852) |
+| K2 (A question in a ritual, Building Today's Plan) | Do a ritual from the keyboard | [#1855](https://github.com/TMaYaD/Jeeves/issues/1855) |
+| K6, K7 | Use vim keys | [#1856](https://github.com/TMaYaD/Jeeves/issues/1856) |
+| C1–C5 | Capture from any app on a Mac with one key | [#1857](https://github.com/TMaYaD/Jeeves/issues/1857) |
+| C1–C5 | Capture from any app on Windows and Linux with one key | [#1858](https://github.com/TMaYaD/Jeeves/issues/1858) |
 
 ## W Widths
 
