@@ -11,10 +11,12 @@ Canvas (private): https://claude.ai/code/artifact/36fb8aa8-a293-4b72-a6cc-fd949a
 - **One approach is one Outcome.** Another approach is a new Outcome with its own estimate and limit, not a new next action on the same Outcome.
 - **A stopped approach is done, not trashed.** It is a spike: the test was run, it discovered something, and the result decides the next step. Done has no exception here.
 - **Another approach needs a Project.** When the Outcome is in none, the app asks "What would you call the whole thing?" first, as "Add next step" does.
-- "For today" keeps the user in Focus Mode, on the new Outcome, not started. Its tile starts at the current time, and later suggested times move as on a calendar change. This changes what is built, which always moves on.
+- **A Timeboxed Outcome differs in two things only:** how going over the limit is shown at the end, and the first set of options when it is resolved. Everything else is the same as for any Outcome, in design and in code, including how an Outcome becomes part of a Project.
 - "Add next step" stays on "Approach stopped", as on "What is next?".
 
-Replaced the same day by "One approach is one Outcome":
+Replaced the same day by the decisions above:
+
+- "For today" keeps the user on the Outcome. There is no "For today" or "For later" here: the new Outcome goes to Next, like any next step.
 
 - "Estimates count one limit for each approach." Each approach now has its own row, so Estimates need no new rule.
 - "More to do…" with a new next action. It is now "Another approach…".
@@ -23,8 +25,10 @@ Replaced the same day by "One approach is one Outcome":
 **2027-01-01**, proposed by the designer, to confirm:
 
 - The limit counts all time logged on the Outcome. Finishing a next action no longer gives a fresh limit.
-- The new Outcome takes over the Project and what starts after the stopped one, and is Timeboxed from the start. Its estimate is asked for each time.
-- The mark "Stopped at the limit" is on the Outcome, beside Done.
+- "Another approach…" is "Outcome achieved" and "Add next step" in one tap. It opens the sheets of the Projects design (C1 with no Project, then "Add next step"), word for word, and finishes the stopped Outcome when the new one is added. Cancel changes nothing.
+- The new Outcome gets its estimate and Timeboxed where every Outcome does. The sheet does not ask for them.
+- What started after the stopped Outcome can start once it is done, as after any Outcome.
+- Done has no extra mark. That the limit was passed is read from the time logged against the estimate.
 - "Raise the estimate" opens on the first step that leaves room for a whole Sprint, not the first step above the time logged (1h 30m after 1h 22m would leave 8m). Smaller values above the time logged can still be saved.
 - Its button says "Save and start", since saving starts the Sprint.
 - After the other answers the user lands on Now with the message, as built. The brief says Focus Mode moves on.
