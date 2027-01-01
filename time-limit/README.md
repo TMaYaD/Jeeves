@@ -76,7 +76,7 @@ Jeeves's lines, A1: "That approach has had its time, sir." · "It has had the ti
 - **E1** The sheet shows "Limit now" (1h) and "Logged so far" (1h 22m, breaks included).
 - **E2 It opens on the first step that leaves room for a whole Sprint:** 2h here, since 1h 30m would leave 8m. Under it: "Leaves 38m for this approach". Any smaller step above the time logged can still be chosen.
 - **E3 Not above the time logged:** "Save and start" is unavailable, and a plain line says "Must be more than the 1h 22m already logged."
-- **E4 "Save and start"** saves the estimate, which is the limit from now on, and starts the Sprint. The limit strip goes, and D applies. "Cancel" returns to "Next sprint". The last line: "It is the limit from now on. I shall re-flow the rest of the day."
+- **E4 "Save and start"** saves the estimate, which is the limit from now on, and starts the Sprint. The limit strip goes, and the later suggested times move at once to fit the new estimate (D2–D4). "Cancel" returns to "Next sprint". The last line: "It is the limit from now on. I shall re-flow the rest of the day."
 
 ## D The rest of the day
 
@@ -84,7 +84,7 @@ Jeeves's lines, A1: "That approach has had its time, sir." · "It has had the ti
 
 More screens: [Nothing later had to move: no notice](screens/Now-Same.png).
 
-- **D1 For every Outcome, Timeboxed or not:** when a Sprint starts that would run past the Outcome's planned time, the later suggested times make room, as on a calendar change.
+- **D1 For every Outcome, Timeboxed or not:** when a Sprint starts and the Outcome's planned time is already used up, breaks included, the later suggested times make room, as on a calendar change. A Sprint that starts within the planned time and runs past it moves nothing. Saving a raised estimate moves them at once (E4).
 - **D2** Times the user set never move. Nor do past tiles, or the one being worked on.
 - **D3** Focus Mode stays quiet. Back on Now: "You carried on, sir, so I have moved two suggested times." (or "one suggested time.") / "Very good" / "Undo". When nothing moved there is no notice.
 - **D4** An Outcome that no longer fits stays on Today's Plan, in the "Not wholly placed" tray as built: "30m has no free time today." / "Set the time".
@@ -114,6 +114,7 @@ The note itself looks as it does today, in a week with limits passed and in one 
 - "Add next step" opened from an Outcome does not say "Starts after" that Outcome. It is implied (Projects, O3).
 - "Add next step" stays on "Approach stopped" (A5). The brief suggested leaving it out.
 - Later suggested times move for every Outcome that runs over (D1). Built today: only for a Timeboxed one. The day is as late either way.
+- They move only when the planned time is already used up as a Sprint starts (D1). Otherwise an Outcome planned at 10 minutes would move the day with its first Sprint of 20.
 - Estimates keep their rule (S1). The brief asked for a new one because one Outcome could hold several approaches; now it cannot.
 - "Raise the estimate" opens where a whole Sprint fits, not on the first step above the time logged, which could leave only minutes (E2). Its button says "Save and start", because that is what it does (E4).
 - "We gave it the time we agreed, sir." goes: Jeeves speaks for himself only (A1). The question under his line becomes "What did it show?"
