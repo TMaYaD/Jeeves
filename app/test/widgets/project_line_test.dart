@@ -188,6 +188,68 @@ void main() {
     await leave(tester);
   });
 
+  /// "Pack" in [projectId], starting after another Outcome of it.
+  Future<void> seedTied(String projectId) async {
+    await seed(projectId: projectId);
+    await db.into(db.todos).insert(TodosCompanion(
+        id: const Value('o-2'),
+        title: const Value('Get boxes'),
+        userId: const Value(_userId),
+        createdAt: Value(_ts),
+        projectId: Value(projectId)));
+    await db.startsAfterDao.changeLinks(outcomeId: 'o-1', add: ['o-2']);
+  }
+
+  testWidgets('a move that cuts a tie says so', (tester) async {
+    await tester.runAsync(() => seedTied('concert'));
+    await pump(tester);
+
+    await choose(tester, 'house');
+
+    expect(
+        find.text(
+            'Moved to Move house. Its ties to Village concert are cut.'),
+        findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('taking out an Outcome with a tie says so', (tester) async {
+    await tester.runAsync(() => seedTied('concert'));
+    await pump(tester);
+
+    await tap(tester, find.byKey(const Key('project_line')));
+    await tap(tester, find.byKey(const Key('project_picker_take_out')));
+
+    expect(find.text('Taken out of Village concert. Its ties there are cut.'),
+        findsOneWidget);
+    await leave(tester);
+  });
+
+  const cost = 'Moving it cuts its ties to the rest of Village concert.';
+
+  testWidgets('the sheet says what moving a tied Outcome costs',
+      (tester) async {
+    await tester.runAsync(() => seedTied('concert'));
+    await pump(tester);
+
+    await tap(tester, find.byKey(const Key('project_line')));
+
+    expect(find.text(cost), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('the sheet says no cost of an Outcome with no tie',
+      (tester) async {
+    await seed(projectId: 'concert');
+    await pump(tester);
+
+    await tap(tester, find.byKey(const Key('project_line')));
+
+    expect(find.text('Project'), findsOneWidget);
+    expect(find.text(cost), findsNothing);
+    await leave(tester);
+  });
+
   testWidgets('names a new Project, and Undo removes it', (tester) async {
     await seed();
     await pump(tester);

@@ -54,10 +54,12 @@ const _muted = Color(0xFF6B7280);
 const _blue = Color(0xFF2563EB);
 
 /// Opens the picker: a bottom sheet, or on a wide screen a card beside the
-/// line at [lineRect]. [currentProjectId] is the Project the Outcome is in.
+/// line at [lineRect]. [currentProjectId] is the Project the Outcome is in,
+/// and [outcomeId] the Outcome, so that the sheet can say what moving it cuts.
 Future<ProjectChoice?> showProjectPickerSheet(
   BuildContext context, {
   String? currentProjectId,
+  String? outcomeId,
   Rect? lineRect,
   FocusNode? lineFocus,
 }) {
@@ -65,15 +67,17 @@ Future<ProjectChoice?> showProjectPickerSheet(
     context,
     lineRect: lineRect,
     lineFocus: lineFocus,
-    builder: (_) => ProjectPicker(currentProjectId: currentProjectId),
+    builder: (_) => ProjectPicker(
+        currentProjectId: currentProjectId, outcomeId: outcomeId),
   );
 }
 
 /// The picker's content. A choice pops the route it is shown in.
 class ProjectPicker extends ConsumerStatefulWidget {
-  const ProjectPicker({super.key, this.currentProjectId});
+  const ProjectPicker({super.key, this.currentProjectId, this.outcomeId});
 
   final String? currentProjectId;
+  final String? outcomeId;
 
   @override
   ConsumerState<ProjectPicker> createState() => _ProjectPickerState();
@@ -102,6 +106,11 @@ class _ProjectPickerState extends ConsumerState<ProjectPicker> {
         ?.map((p) => p.project)
         .where((p) => p.id == widget.currentProjectId)
         .firstOrNull;
+    final outcomeId = widget.outcomeId;
+    final tied = current != null &&
+        outcomeId != null &&
+        (ref.watch(projectOrderProvider(current.id)).value?.hasTie(outcomeId) ??
+            false);
 
     return LayoutBuilder(
       builder: (context, constraints) => Column(
@@ -113,6 +122,7 @@ class _ProjectPickerState extends ConsumerState<ProjectPicker> {
               shrinkWrap: true,
               slivers: [
                 SliverToBoxAdapter(child: _title(current)),
+                if (tied) SliverToBoxAdapter(child: _cost(current)),
                 // Pinned, so the field stays in view while the list scrolls.
                 PinnedHeaderSliver(child: _searchField()),
                 if (listed != null)
@@ -160,6 +170,15 @@ class _ProjectPickerState extends ConsumerState<ProjectPicker> {
       ),
     );
   }
+
+  /// Said before the choice: no dialog follows it.
+  Widget _cost(Project current) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+        child: Text(
+          'Moving it cuts its ties to the rest of ${current.name}.',
+          style: const TextStyle(color: _muted),
+        ),
+      );
 
   Widget _searchField() {
     return ColoredBox(

@@ -197,6 +197,7 @@ class _ProjectChange {
     final choice = await showProjectPickerSheet(
       navigator.context,
       currentProjectId: projectId,
+      outcomeId: outcomeId,
       lineRect: lineRect,
       lineFocus: lineFocus,
     );
@@ -245,9 +246,14 @@ class _ProjectChange {
       TakeOutOfProject() => null,
     };
     if (name == null) {
-      return 'Taken out of $fromName.';
+      return change.cutTies
+          ? 'Taken out of $fromName. Its ties there are cut.'
+          : 'Taken out of $fromName.';
     }
-    final said = fromName == null ? 'Put in $name.' : 'Moved to $name.';
+    final moved = change.cutTies
+        ? 'Moved to $name. Its ties to $fromName are cut.'
+        : 'Moved to $name.';
+    final said = fromName == null ? 'Put in $name.' : moved;
     return change.movedFromMaybe
         ? '$said It has left Someday/Maybe for Next.'
         : said;
