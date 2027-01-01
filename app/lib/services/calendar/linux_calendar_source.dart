@@ -225,18 +225,20 @@ class LinuxCalendarSource implements CalendarSource {
     // The list holds a series once, and not an occurrence moved out of the
     // range: ask for each series with all its changed occurrences.
     final texts = <String>[];
-    final series = <String, List<String>>{};
+    final series = <String>{};
     final uids = await ical.run(_seriesUids, listed);
     for (final (index, text) in listed.indexed) {
       final uid = uids[index];
-      uid == null ? texts.add(text) : (series[uid] ??= []).add(text);
+      uid == null ? texts.add(text) : series.add(uid);
     }
+    // A series that cannot be fetched whole is left out: from the listing alone
+    // a moved occurrence would show at its old time.
     final whole = await Future.wait([
-      for (final MapEntry(key: uid, value: asListed) in series.entries)
+      for (final uid in series)
         call('GetObject', [uid, ''])
-            .then((value) => [value.asString()], onError: (Object _) => asListed),
+            .then<String?>((value) => value.asString(), onError: (Object _) => null),
     ]);
-    texts.addAll(whole.expand((series) => series));
+    texts.addAll(whole.nonNulls);
 
     final timeZoneTexts = <String, String>{};
     await Future.wait([

@@ -19,8 +19,12 @@ class TestCalendar {
   /// What `GetObjectList` answers.
   List<String> listed = [];
 
-  /// What `GetObject` answers, by event UID.
+  /// What `GetObject` answers, by event UID. For any other UID it answers with
+  /// what [listed] holds of it, as the store does.
   Map<String, String> objects = {};
+
+  /// The UIDs that `GetObject` fails for.
+  Set<String> failingObjects = {};
 
   /// What `GetTimezone` answers, by zone id.
   Map<String, String> timeZones = {};
@@ -177,8 +181,12 @@ class _CalendarObject extends DBusObject {
         calendar.queries.add(call.values.first.asString());
         return DBusMethodSuccessResponse([DBusArray.string(calendar.listed)]);
       case 'GetObject':
-        final text = calendar.objects[call.values.first.asString()];
-        return text == null
+        final uid = call.values.first.asString();
+        final text = calendar.objects[uid] ??
+            calendar.listed
+                .where((listed) => listed.contains('UID:$uid\r\n'))
+                .join();
+        return calendar.failingObjects.contains(uid) || text.isEmpty
             ? DBusMethodErrorResponse.failed('No such object')
             : DBusMethodSuccessResponse([DBusString(text)]);
       case 'GetTimezone':

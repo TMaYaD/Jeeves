@@ -26,7 +26,8 @@ cd "$(dirname "$0")/../../app"
 
 echo "CHECK: today's events are read from the real calendar store"
 if ! dbus-run-session -- xvfb-run -a flutter test --no-pub \
-  integration_test/linux_calendar_test.dart -d linux; then
+  integration_test/linux_calendar_test.dart -d linux \
+  --dart-define=JEEVES_DISPOSABLE_STORE=true; then
   echo "FAIL: The calendar test failed." >&2
   exit 1
 fi

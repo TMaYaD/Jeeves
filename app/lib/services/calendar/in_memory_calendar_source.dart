@@ -20,7 +20,7 @@ class InMemoryCalendarSource implements CalendarSource {
 
   int readCount = 0;
 
-  final bool available;
+  bool available;
 
   @override
   Future<bool> isAvailable() async => available;

@@ -3,7 +3,9 @@
 ///
 /// It does not start the app or touch the Jeeves store. It adds made-up events
 /// to the desktop's own calendar, so it runs only where that may be thrown
-/// away: `infra/ci/linux-calendar-check.sh` runs it on the runner.
+/// away: `infra/ci/linux-calendar-check.sh` runs it on the runner, with
+/// `--dart-define=JEEVES_DISPOSABLE_STORE=true`. Without it the test stops
+/// before it writes anything.
 ///
 /// A failing call names its step and the kind of error, never the store's
 /// message, which can carry an event or a calendar name.
@@ -103,6 +105,7 @@ String _date(DateTime time) =>
 void main() {
   testOnDesktop('Jeeves reads the events of the real calendar store',
       (tester) async {
+    requireDisposableStore();
     // The day is fixed once, so midnight cannot split the test.
     final now = DateTime.now();
     final day = DateTime(now.year, now.month, now.day);

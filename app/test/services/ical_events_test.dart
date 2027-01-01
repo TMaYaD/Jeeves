@@ -385,6 +385,26 @@ void main() {
       );
     });
 
+    test('an occurrence moved to the time of another leaves both', () {
+      final events = _read([
+        _repeating(14, 'FREQ=DAILY;COUNT=2'),
+        // The 14th moves to where the 15th is, and lasts longer.
+        changed('20300314T090000', [
+          'DTSTART:20300315T090000',
+          'DTEND:20300315T120000',
+        ]),
+      ]);
+
+      expect(events.map((e) => e.start), _nineOn([15, 15]));
+      expect(
+        events.map((e) => e.end),
+        unorderedEquals(
+            [DateTime(2030, 3, 15, 10), DateTime(2030, 3, 15, 12)]),
+      );
+      // The timeline keys its blocks by id.
+      expect(events.map((e) => e.id).toSet(), hasLength(2));
+    });
+
     test('an occurrence handed over twice is one event', () {
       final override = changed('20300314T090000', ['DTSTART:20300314T110000']);
 

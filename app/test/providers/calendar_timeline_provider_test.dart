@@ -160,6 +160,26 @@ void main() {
       expect(await container.read(calendarOfferProvider.future), isTrue);
     });
 
+    test('a calendar that was not found is looked for again when the offer '
+        'is opened again', () async {
+      SharedPreferences.setMockInitialValues({});
+      final source = InMemoryCalendarSource(available: false);
+      final container = ProviderContainer(overrides: [
+        calendarSourceProvider.overrideWithValue(source),
+        clockProvider.overrideWithValue(() => _now),
+      ]);
+      addTearDown(container.dispose);
+      var screen = container.listen(calendarOfferProvider, (_, _) {});
+      expect(await container.read(calendarOfferProvider.future), isFalse);
+      screen.close();
+      await container.pump();
+
+      source.available = true;
+      screen = container.listen(calendarOfferProvider, (_, _) {});
+
+      expect(await container.read(calendarOfferProvider.future), isTrue);
+    });
+
     test('a refused permission leaves the switch off and the offer shown',
         () async {
       SharedPreferences.setMockInitialValues({});

@@ -156,6 +156,18 @@ void main() {
     expect(await titles(), isEmpty);
   });
 
+  test('a series that cannot be fetched whole is left out', () async {
+    // The listing lacks the occurrence of today that was moved to tomorrow, so
+    // on its own it would put the meeting back at its old time.
+    (await calendarWith('personal', [
+      _weekly,
+      _timed('a', 'Lunch', '20300315T120000'),
+    ]))
+        .failingObjects = {'weekly'};
+
+    expect(await titles(), ['Lunch']);
+  });
+
   test("an invitation's own time zone is asked of the store, and a declined "
       'event is left out', () async {
     final calendar = await calendarWith('work', [

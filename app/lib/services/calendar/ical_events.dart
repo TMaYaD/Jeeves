@@ -72,9 +72,11 @@ List<CalendarEvent> icalEventsWithin(
     }
   }
 
-  // By series and start, so that an occurrence handed over twice is one event.
-  // An id repeats the `UID`, so it is written only for the events returned.
-  final found = <(String, DateTime), (DateTime, String title, bool isAllDay)>{};
+  // By series and the occurrence it is of, so that one handed over twice is one
+  // event, and one moved to the time of another leaves both. An id repeats the
+  // `UID`, so it is written only for the events returned.
+  final found = <(String, DateTime),
+      (DateTime start, DateTime end, String title, bool isAllDay)>{};
   for (final event in events) {
     final uid = event.uid;
     if (uid.length > _uidLengthLimit) continue;
@@ -92,19 +94,28 @@ List<CalendarEvent> icalEventsWithin(
         if (occurrences.length > _occurrenceLimit) break;
       }
       if (occurrences.length > _occurrenceLimit) continue;
-      occurrences.forEach((start, end) =>
-          found[(uid, start)] = (end, title, event.start.isDate));
+      occurrences.forEach((start, end) => found[(uid, event.replaces ?? start)] =
+          (start, end, title, event.start.isDate));
     } on Object {
       continue;
     }
   }
   final earliest = found.entries.toList()
-    ..sort((a, b) => a.key.$2.compareTo(b.key.$2));
+    ..sort((a, b) => a.value.$1.compareTo(b.value.$1));
   return [
-    for (final MapEntry(key: (uid, start), value: (end, title, isAllDay))
-        in earliest.take(_eventLimit))
+    for (final MapEntry(
+          key: (uid, occurrence),
+          value: (start, end, title, isAllDay),
+        ) in earliest.take(_eventLimit))
       CalendarEvent(
-        id: '$calendarId:$uid:${start.millisecondsSinceEpoch}',
+        // A moved occurrence may share its start with another, so its id names
+        // the time it was moved from as well.
+        id: [
+          calendarId,
+          uid,
+          start.millisecondsSinceEpoch,
+          if (occurrence != start) occurrence.millisecondsSinceEpoch,
+        ].join(':'),
         title: title,
         start: start.toLocal(),
         end: end.toLocal(),

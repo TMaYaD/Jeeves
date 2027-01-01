@@ -24,8 +24,10 @@ const kCalendarOfferDismissedKey = 'calendar_offer_dismissed';
 final calendarSourceProvider =
     Provider<CalendarSource>((ref) => createPlatformCalendarSource());
 
-/// Whether this device has a calendar to read.
-final calendarAvailableProvider = FutureProvider<bool>(
+/// Whether this device has a calendar to read. Asked again each time a screen
+/// that needs it opens: a check that failed once must not hide the calendar
+/// until a restart.
+final calendarAvailableProvider = FutureProvider.autoDispose<bool>(
   (ref) => ref.watch(calendarSourceProvider).isAvailable(),
 );
 
@@ -206,7 +208,7 @@ final calendarSwitchProvider = FutureProvider<bool>((ref) async {
 
 /// Whether the Time Check should offer access to the device calendar.
 final calendarOfferProvider =
-    AsyncNotifierProvider<CalendarOfferNotifier, bool>(
+    AsyncNotifierProvider.autoDispose<CalendarOfferNotifier, bool>(
   CalendarOfferNotifier.new,
 );
 
