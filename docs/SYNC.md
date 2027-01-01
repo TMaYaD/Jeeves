@@ -240,11 +240,10 @@ stored, so a wedged device cannot report itself healthy.
 
 Two things the sync layer will not do, and what happens instead.
 
-**Encryption never turns itself on.** It is a per-Workspace ceremony an owner runs
-with the passphrase, never a deploy and never a migration. A Workspace that has
-not run it stores plaintext content ops, and that is a legible state rather than
-a failure — the epoch floor records when it changed, so no receiver has to guess
-which regime an op was written under.
+**Encryption never turns itself on.** An owner turns it on per Workspace with the
+passphrase, never by deploy or migration. Plaintext is a legible state, and the
+epoch floor records when it ended. Epoch 0 is keyed only while it holds no
+content; once keyed, plaintext content is refused and sent again encrypted.
 
 **A Workspace with a live-granted Service cannot rotate.** A Service holds no
 per-User key-exchange subkey, so there is nothing to wrap the new epoch key to.

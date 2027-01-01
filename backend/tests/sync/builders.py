@@ -43,9 +43,12 @@ from app.sync.control_payload import (
     sign_revoke_certificate,
 )
 from app.sync.envelope import (
+    AEAD_TAG_BYTES,
     OP_CLASS_CONTENT,
     OP_CLASS_CONTROL,
+    SUITE_AEAD_V1,
     SUITE_PLAINTEXT_V1,
+    WORKSPACE_KEY_BYTES,
     OpHeader,
     build_envelope,
     derive_key_id,
@@ -66,11 +69,24 @@ from app.sync.escrow import (
     sign_escrow,
 )
 from app.sync.ids import default_workspace_id
+from app.sync.key_wraps import (
+    keywrap_digest,
+    wrap_epoch_key_for_escrow,
+    wrap_epoch_key_for_member,
+)
 from app.sync.member_auth import member_challenge_signing_input
 from app.sync.op_payload import Hlc
 from tests.conftest import auth_header, register
 
 BASE_WALL_MS = 1_800_000_000_000
+
+#: A Workspace content key, and the master wrap key the escrow carries.  Fixed
+#: rather than random so a failure message names the same bytes twice.
+EPOCH_KEY = bytes(range(1, WORKSPACE_KEY_BYTES + 1))
+MASTER_WRAP_KEY = bytes(range(100, 100 + WORKSPACE_KEY_BYTES))
+EPHEMERAL_SEED = bytes(range(200, 200 + 32))
+WRAP_NONCE = bytes(range(50, 50 + 24))
+ESCROW_NONCE = bytes(range(80, 80 + 24))
 
 
 def user_id_from_token(token: str) -> str:
@@ -146,7 +162,12 @@ class SpecDevice:
             author_seq=self.next_author_seq if author_seq is None else author_seq,
             prev_author_hash=self.last_envelope_hash,
         )
-        envelope = build_envelope(header, frame_body(payload), self.signing_key)
+        body = frame_body(payload)
+        if suite == SUITE_AEAD_V1:
+            # A stand-in for ciphertext: the server reads no body byte, only that
+            # one of this suite is a size class plus the tag.
+            body += bytes(AEAD_TAG_BYTES)
+        envelope = build_envelope(header, body, self.signing_key)
         if advance:
             self.next_author_seq += 1
             self.last_envelope_hash = envelope_hash(envelope)
@@ -628,3 +649,64 @@ async def open_session(
     if genesis:
         await found_workspace(client, session)
     return session
+
+
+# ── Wrap sets ─────────────────────────────────────────────────────────────────
+
+
+def wrap_for(workspace_id: uuid.UUID, device: SpecDevice, *, epoch: int = 1) -> bytes:
+    return wrap_epoch_key_for_member(
+        workspace_key=EPOCH_KEY,
+        kex_pk=device.kex_pk,
+        workspace_id=workspace_id,
+        epoch=epoch,
+        member_id=device.member_id,
+        kex_key_id=device.kex_key_id_for_wraps,
+        ephemeral_secret_key=EPHEMERAL_SEED,
+        nonce=WRAP_NONCE,
+    )
+
+
+def escrow_wrap_for(workspace_id: uuid.UUID, *, epoch: int = 1) -> bytes:
+    return wrap_epoch_key_for_escrow(
+        workspace_key=EPOCH_KEY,
+        master_wrap_key=MASTER_WRAP_KEY,
+        workspace_id=workspace_id,
+        epoch=epoch,
+        nonce=ESCROW_NONCE,
+    )
+
+
+def put_body(
+    workspace_id: uuid.UUID,
+    devices: list[SpecDevice],
+    *,
+    epoch: int = 1,
+    include_digest: bool = False,
+) -> dict[str, object]:
+    escrow_wrap = escrow_wrap_for(workspace_id, epoch=epoch)
+    entries = [(device, wrap_for(workspace_id, device, epoch=epoch)) for device in devices]
+    body: dict[str, object] = {
+        "epoch": epoch,
+        "escrow_wrap_b64": base64.b64encode(escrow_wrap).decode("ascii"),
+        "wraps": [
+            {
+                "member_id": str(device.member_id),
+                "kex_key_id_b64": base64.b64encode(device.kex_key_id_for_wraps).decode("ascii"),
+                "wrap_b64": base64.b64encode(wrap).decode("ascii"),
+            }
+            for device, wrap in entries
+        ],
+    }
+    if include_digest:
+        body["keywrap_digest_b64"] = base64.b64encode(
+            keywrap_digest(
+                epoch=epoch,
+                member_wraps=[
+                    (device.member_id, device.kex_key_id_for_wraps, wrap)
+                    for device, wrap in entries
+                ],
+                escrow_wrap=escrow_wrap,
+            )
+        ).decode("ascii")
+    return body

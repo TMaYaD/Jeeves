@@ -877,6 +877,21 @@ class FakeSyncServer {
       return null;
     }
 
+    // Content in the clear under a keyed epoch 0 would be taken by no key
+    // holder. An op already stored asserts nothing new and passes. No `await`
+    // from here to the append, which is what the real route's row lock buys.
+    if (_workspaceEpochs[workspaceId]?.containsKey(0) ?? false) {
+      for (var index = 0; index < parsed.length; index++) {
+        final header = parsed[index];
+        if (header.suite == suitePlaintextV1 &&
+            header.keyEpoch == 0 &&
+            plaintextRefusedAtKeyedEpochOpClasses.contains(header.opClass) &&
+            existingSeq(header.authorMemberId, header.opId) == null) {
+          throw PlaintextAtKeyedEpochException('ops[$index]', opIndex: index);
+        }
+      }
+    }
+
     // Validate the whole batch before appending any of it: a gap means the
     // author's chain is broken, and accepting the tail would make it permanent.
     final staged = <String, StoredOp>{};
@@ -1698,8 +1713,7 @@ class FakeSyncServer {
       memberWraps: wraps,
       escrowWrap: escrowWrap,
     );
-    final rows = _workspaceEpochs.putIfAbsent(workspaceId, () => {});
-    var stored = rows[epoch];
+    var stored = _workspaceEpochs[workspaceId]?[epoch];
     if (epoch == 0) {
       if (stored == null) {
         // The one epoch with no rotate behind it: its digest arrives in the body and
@@ -1715,13 +1729,22 @@ class FakeSyncServer {
         if (!_sameBytes(claimedDigest, computed)) {
           throw SyncTransportException(422, 'epoch 0', code: 'keywrap_digest_mismatch');
         }
+        // Compacted rows count too: the history view still serves them.
+        if (_log.any((op) =>
+            op.workspaceId == workspaceId &&
+            op.header?.keyEpoch == 0 &&
+            plaintextRefusedAtKeyedEpochOpClasses
+                .contains(op.header?.opClass))) {
+          throw const SyncTransportException(409, 'epoch 0',
+              code: epochZeroHoldsContentCode);
+        }
         stored = _WorkspaceEpoch(
           epoch: 0,
           keyWrapDigest: computed,
           escrowWrap: Uint8List(0),
           rotateSeq: null,
         );
-        rows[0] = stored;
+        _workspaceEpochs.putIfAbsent(workspaceId, () => {})[0] = stored;
       }
     } else if (stored == null) {
       // Nothing has committed to a digest for this epoch, so trusting the body's
@@ -1838,6 +1861,16 @@ class FakeSyncServer {
       };
 
   /// The epochs this Workspace has rows for, in order.
+  /// Key epoch 0 behind the refusals' backs: the state of a Workspace keyed
+  /// over its plaintext content before the server refused that.
+  void seedKeyedEpochZero(String workspaceId) =>
+      _workspaceEpochs.putIfAbsent(workspaceId, () => {})[0] = _WorkspaceEpoch(
+        epoch: 0,
+        keyWrapDigest: Uint8List(keyWrapDigestBytes),
+        escrowWrap: Uint8List(0),
+        rotateSeq: null,
+      );
+
   List<int> keyedEpochs(String workspaceId) =>
       (_workspaceEpochs[workspaceId] ?? const <int, _WorkspaceEpoch>{}).keys.toList()
         ..sort();

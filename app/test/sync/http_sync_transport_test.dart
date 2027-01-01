@@ -91,6 +91,20 @@ void main() {
     );
   });
 
+  test('plaintext refused at a keyed epoch carries the index of its op', () async {
+    final error = await _postFailure(
+      409,
+      '{"detail": {"code": "plaintext_at_encrypted_epoch", "index": 2, '
+      '"key_epoch": 0}}',
+    );
+    expect(
+      error,
+      isA<PlaintextAtKeyedEpochException>()
+          .having((e) => e.code, 'code', plaintextAtEncryptedEpochCode)
+          .having((e) => e.opIndex, 'opIndex', 2),
+    );
+  });
+
   test('another 409 stays a generic transport failure', () async {
     final error = await _postFailure(
       409,

@@ -363,11 +363,11 @@ Future<Map<String, dynamic>?> _send(
 
 /// The typed failure for one HTTP status and its structured detail.
 ///
-/// A chain conflict is the one rejection a caller has to read *fields* off and
-/// not merely a code: the own-writes-rollback verdict turns on whether the
-/// server's expected position is behind or ahead of what it already
-/// acknowledged. Everything else stays a generic [SyncTransportException],
-/// including other 409s.
+/// Two rejections carry *fields* a caller has to read and not merely a code. The
+/// own-writes-rollback verdict turns on whether the server's expected position is
+/// behind or ahead of what it already acknowledged, and resending refused
+/// plaintext starts at the op the server named. Everything else stays a generic
+/// [SyncTransportException], including other 409s.
 SyncTransportException _failureFor(int status, DioException error) {
   final detail = '${error.response?.data}';
   final code = _codeOf(error);
@@ -378,6 +378,12 @@ SyncTransportException _failureFor(int status, DioException error) {
       opIndex: _intOrNull(fields['index']),
       submittedAuthorSeq: _intOrNull(fields['author_seq']),
       expectedAuthorSeq: _intOrNull(fields['expected_author_seq']),
+    );
+  }
+  if (status == 409 && code == plaintextAtEncryptedEpochCode) {
+    return PlaintextAtKeyedEpochException(
+      detail,
+      opIndex: _intOrNull(_detailOf(error)['index']),
     );
   }
   return SyncTransportException(status, detail, code: code);
