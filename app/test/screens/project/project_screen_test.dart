@@ -124,6 +124,11 @@ void main() {
           },
         ),
         GoRoute(
+          path: '/projects/:id/add',
+          builder: (context, state) => Scaffold(
+              body: Text('add to ${state.pathParameters['id']}')),
+        ),
+        GoRoute(
           path: '/next',
           builder: (context, state) => const Scaffold(body: Text('next')),
         ),
@@ -250,8 +255,26 @@ void main() {
 
     final line = tester.widget<Text>(find.byKey(const Key('project_empty')));
     expect(projectEmptyPool, contains(line.data));
+    expect(find.text('Bring in Outcomes you already have.'), findsOneWidget);
     expect(find.text('Can start now'), findsNothing);
     expect(find.text('Waiting For'), findsNothing);
+    await leave(tester);
+  });
+
+  testWidgets('Add Outcomes stands at the foot and opens its page',
+      (tester) async {
+    for (var i = 0; i < 30; i++) {
+      await outcome('o$i', 'Step $i');
+    }
+    await pump(tester, size: const Size(320, 640), textScale: 1.3);
+
+    final add = find.byKey(const Key('project_add_outcomes'));
+    expect(add.hitTestable(), findsOneWidget);
+    expect(find.text('Bring in Outcomes you already have.'), findsNothing);
+    await tester.tap(add);
+    await drainRealAsync(tester);
+
+    expect(find.text('add to house'), findsOneWidget);
     await leave(tester);
   });
 

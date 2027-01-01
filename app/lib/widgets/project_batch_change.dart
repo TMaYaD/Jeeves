@@ -19,6 +19,7 @@ class ProjectBatchChange {
     required this.outcomeIds,
     required this.onChanged,
     required this.onChooseAgain,
+    this.onNothing,
     this.onOpen,
   });
 
@@ -33,6 +34,9 @@ class ProjectBatchChange {
 
   /// Called by "Try again" when the choice has to be made again.
   final VoidCallback onChooseAgain;
+
+  /// Called when no chosen Outcome needed a write.
+  final VoidCallback? onNothing;
 
   /// Goes to a Project; null where the message offers no "Open".
   final void Function(String projectId)? onOpen;
@@ -53,7 +57,7 @@ class ProjectBatchChange {
               BatchPlacementStatus.nameRefused:
           sayProjectNotSaved(messenger, onChooseAgain);
         case BatchPlacementStatus.nothingToWrite:
-          break;
+          onNothing?.call();
       }
     } catch (error, stackTrace) {
       debugPrint('Project change failed: $error\n$stackTrace');
