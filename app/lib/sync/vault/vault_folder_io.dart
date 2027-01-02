@@ -9,6 +9,13 @@ import 'dart:io';
 
 import 'vault_folder.dart';
 
+/// [path] ending in the separator. A picked folder and the root of a drive
+/// already do, and `D:\\` doubled is a prefix of nothing. The separator is not
+/// stripped instead: `D:` without it names another folder.
+String _withSeparator(String path) => path.endsWith(Platform.pathSeparator)
+    ? path
+    : '$path${Platform.pathSeparator}';
+
 /// [VaultFolder] over a plain directory, through `dart:io`.
 class DirectoryVaultFolder implements VaultFolder {
   DirectoryVaultFolder(this.root);
@@ -31,8 +38,7 @@ class DirectoryVaultFolder implements VaultFolder {
 
   /// Whether [resolved] is the vault root, or inside it.
   bool _inside(String resolved, String rootPath) =>
-      resolved == rootPath ||
-      resolved.startsWith('$rootPath${Platform.pathSeparator}');
+      resolved == rootPath || resolved.startsWith(_withSeparator(rootPath));
 
   /// The folder that holds [relativePath], when it is inside the vault.
   ///
@@ -81,14 +87,14 @@ class DirectoryVaultFolder implements VaultFolder {
   }
 
   String _absolute(String relativePath) =>
-      '${root.path}${Platform.pathSeparator}'
+      '${_withSeparator(root.path)}'
       '${relativePath.replaceAll('/', Platform.pathSeparator)}';
 
   @override
   Future<List<String>> listMarkdownFiles(String subfolder) async {
     final dir = await _containedFolder(subfolder);
     if (!await dir.exists()) return const [];
-    final prefix = '${root.path}${Platform.pathSeparator}';
+    final prefix = _withSeparator(root.path);
     final paths = <String>[];
     await for (final entity in dir.list(recursive: true, followLinks: false)) {
       if (entity is File && entity.path.endsWith('.md')) {
@@ -126,7 +132,12 @@ class DirectoryVaultFolder implements VaultFolder {
       await temporary.writeAsString(text, flush: true);
       await temporary.rename(target.path);
     } on Object {
-      if (await temporary.exists()) await temporary.delete();
+      try {
+        if (await temporary.exists()) await temporary.delete();
+      } on FileSystemException {
+        // The leftover is not listed as a page. What stopped the write is the
+        // error worth reporting.
+      }
       rethrow;
     }
   }

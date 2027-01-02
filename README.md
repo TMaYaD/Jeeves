@@ -78,6 +78,8 @@ To share text, links and images into Jeeves from other apps, switch it on in the
 open Jeeves once, then choose Share → Edit Extensions, or System Settings → General → Login
 Items & Extensions → Sharing (on macOS 12, System Preferences → Extensions → Share Menu).
 
+A running Sprint shows its minutes left in the menu bar, with Open Focus Mode and Stop.
+
 On any main list screen, ⌘K or `/` opens Search and ⌘N opens Capture, and the menu bar lists both (Edit → Search, File → New Capture).
 
 ## Running on Windows
@@ -105,9 +107,12 @@ between them. Only one copy of Jeeves runs at a time.
 The first build needs the internet. Jeeves then works offline, without an
 account, and keeps its data in `%APPDATA%\loonyb.in\Jeeves`. To sync, create an
 account or sign in with email and password; an account made with a Solana wallet
-cannot sign in on Windows. Reminders appear as Windows notifications. Import and
-export are not supported on Windows yet. Jeeves cannot show your calendar on
-Windows ([why](https://github.com/TMaYaD/Jeeves/issues/1497)).
+cannot sign in on Windows. Jeeves can also sync through a folder of pages, such
+as an Obsidian vault. Reminders appear as Windows notifications. A running
+Sprint shows its minutes left on the taskbar button and in the tray (drag the tray
+icon out of the hidden ones to keep it in view). Import and export are not
+supported on Windows yet. Jeeves cannot show your calendar on Windows
+([why](https://github.com/TMaYaD/Jeeves/issues/1497)).
 
 ## Running on Linux
 
@@ -132,7 +137,13 @@ The first build needs the internet. Jeeves then works offline, without an
 account, and keeps its data in `~/.local/share/loonyb.in.jeeves`. To sync, create
 an account or sign in with email and password; an account made with a Solana
 wallet cannot sign in on Linux. Reminders appear as desktop notifications while
-Jeeves is running. Import and export are not supported on Linux yet.
+Jeeves is running. A running Sprint shows its minutes left in the tray; on GNOME
+that needs the AppIndicator extension, which Ubuntu ships. Import and export are
+not supported on Linux yet.
+
+Jeeves can also sync through a folder of pages, such as an Obsidian vault.
+Choosing the folder needs a desktop portal (`xdg-desktop-portal` with its GTK or
+KDE part), which GNOME and KDE Plasma normally install.
 
 Tokens and keys are kept in your keyring. Once it is unlocked, any program you run
 can read them. A keyring with a blank password, common with automatic login, is

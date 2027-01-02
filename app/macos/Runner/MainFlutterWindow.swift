@@ -2,6 +2,8 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
+  private var sprintStatusItem: SprintStatusItem?
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
@@ -14,6 +16,8 @@ class MainFlutterWindow: NSWindow {
     answerDeviceName(on: flutterViewController.engine.binaryMessenger)
     answerSharedItems(to: flutterViewController.engine.binaryMessenger)
     _ = FolderAccess(messenger: flutterViewController.engine.binaryMessenger)
+    sprintStatusItem = SprintStatusItem(
+      messenger: flutterViewController.engine.binaryMessenger, window: self)
 
     super.awakeFromNib()
   }

@@ -292,7 +292,7 @@ quit_app
 echo "OK: red, chosen again, and carried on in the moved folder"
 shared_folder=""
 
-# The titles are those of app/integration_test/macos_sync_journey.dart.
+# The titles are those of app/integration_test/vault_journey.dart.
 vault_dir="${vault_root}/notes"
 moved_dir="${vault_root}/moved"
 mkdir "$vault_dir"

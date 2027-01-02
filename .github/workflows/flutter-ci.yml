@@ -32,12 +32,16 @@ on:
       - "infra/ci/sync-server.sh"
       - "infra/ci/macos-share-queue-check.sh"
       - "infra/ci/macos-share-check.sh"
+      - "infra/ci/macos-sprint-indicator-check.sh"
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-choose-folder.ps1"
+      - "infra/ci/windows-hold-file.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
       - "infra/ci/windows-toast-launch-check.ps1"
+      - "infra/ci/windows-sprint-indicator-check.ps1"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -69,12 +73,16 @@ on:
       - "infra/ci/sync-server.sh"
       - "infra/ci/macos-share-queue-check.sh"
       - "infra/ci/macos-share-check.sh"
+      - "infra/ci/macos-sprint-indicator-check.sh"
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-choose-folder.ps1"
+      - "infra/ci/windows-hold-file.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
       - "infra/ci/windows-toast-launch-check.ps1"
+      - "infra/ci/windows-sprint-indicator-check.ps1"
       - "Makefile"
       - ".githooks/pre-commit"
       - ".githooks/tests/test-pre-commit-real-sdk.sh"
@@ -196,6 +204,9 @@ jobs:
               - 'infra/ci/sync-server.sh'
               - 'infra/ci/macos-share-queue-check.sh'
               - 'infra/ci/macos-share-check.sh'
+              - 'infra/ci/macos-sprint-indicator-check.sh'
+              - 'app/lib/services/sprint_indicator*.dart'
+              - 'app/lib/providers/sprint_indicator_host.dart'
               - 'infra/ci/macos-sandbox-denials.sh'
               - 'infra/ci/share-to-jeeves.swift'
               - 'Makefile'
@@ -220,6 +231,7 @@ jobs:
               - 'app/lib/services/ritual_notification_response_handler.dart'
               - 'app/lib/services/windows_toasts.dart'
               - 'app/lib/services/windows_shell.dart'
+              - 'app/lib/sync/desktop_folder_access.dart'
               - 'app/lib/providers/notification_permission_provider.dart'
               - 'app/lib/providers/location_source_provider.dart'
               - 'app/lib/services/geofence_registrar_io.dart'
@@ -245,11 +257,22 @@ jobs:
               - 'app/test/live_server/**'
               - 'infra/ci/sync-server.sh'
               - 'infra/ci/windows-toast-launch-check.ps1'
+              - 'infra/ci/windows-sprint-indicator-check.ps1'
+              - 'app/lib/services/sprint_indicator*.dart'
+              - 'app/lib/providers/sprint_indicator_host.dart'
+              - 'infra/ci/windows-hold-file.ps1'
+              - 'infra/ci/windows-choose-folder.ps1'
+              - 'app/lib/sync/vault/**'
+              - 'app/lib/providers/vault_sync_provider.dart'
+              - 'app/test/sync/vault/**'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
             # What can break the Linux app: as for the Windows app.
             linux:
               - 'app/linux/**'
+              - 'app/lib/sync/desktop_folder_access.dart'
+              - 'app/lib/sync/vault/**'
+              - 'app/lib/providers/vault_sync_provider.dart'
               - 'infra/ci/linux-app-check.sh'
               - 'infra/ci/linux-sync-check.sh'
               - 'infra/ci/linux-with-keyring.sh'
@@ -281,6 +304,10 @@ jobs:
               - 'app/lib/services/running_app_notification_schedule.dart'
               - 'app/lib/services/linux_notification_client*.dart'
               - 'app/lib/services/linux_shell.dart'
+              - 'app/lib/services/linux_sprint_indicator*.dart'
+              - 'app/lib/services/sprint_indicator*.dart'
+              - 'app/lib/providers/sprint_indicator_host.dart'
+              - 'app/test/helpers/test_status_notifier_host.dart'
               - 'app/lib/providers/location_source_provider.dart'
               - 'app/lib/services/geofence_registrar_io.dart'
               - 'app/lib/services/calendar/calendar_source_io.dart'
@@ -752,6 +779,18 @@ jobs:
       - name: Check sharing into Jeeves
         run: ./infra/ci/macos-share-check.sh /Applications/Jeeves.app
 
+      # The running Sprint's item in the real menu bar, clicked (#1487). A
+      # program of its own, built as the development app, which the step below
+      # builds again as itself.
+      - name: Build the app that shows a Sprint
+        working-directory: app
+        run: flutter build macos --debug -t integration_test/sprint_indicator_launch.dart
+
+      - name: Click the running Sprint in the menu bar
+        run: >-
+          ./infra/ci/macos-sprint-indicator-check.sh
+          "app/build/macos/Build/Products/Debug/Jeeves dev.app"
+
       # The build folder's debug app is a test build until it is built again.
       - name: Build the development app
         working-directory: app
@@ -794,6 +833,12 @@ jobs:
       - name: Build the app
         working-directory: app
         run: flutter build windows --debug
+
+      # Real NTFS and real Windows file locking, which the Linux suite cannot
+      # show.
+      - name: Check the vault folder on Windows
+        working-directory: app
+        run: flutter test test/sync/vault/vault_folder_test.dart test/sync/vault/vault_folder_windows_test.dart test/sync/vault/vault_plugin_behaviour_test.dart
 
       # The real app over the real store, in this order, with no network: the
       # last step finds that what the first one left behind survived the app
@@ -851,7 +896,7 @@ jobs:
         working-directory: app
         run: flutter build windows --release -t integration_test/windows_sync_journey.dart --dart-define=JEEVES_DISPOSABLE_STORE=true --dart-define=JEEVES_API_URL=http://localhost:8000
 
-      - name: Sync from the app
+      - name: Sync and use a vault folder from the app
         run: ./infra/ci/windows-sync-check.sh app/build/windows/x64/runner/Release/jeeves.exe
         shell: bash
 
@@ -867,6 +912,14 @@ jobs:
       # A toast button pressed on a closed app, and on a running one.
       - name: Press toast buttons
         run: ./infra/ci/windows-toast-launch-check.ps1
+
+      - name: Build the app that shows a Sprint
+        working-directory: app
+        run: flutter build windows --debug -t integration_test/sprint_indicator_launch.dart
+
+      # The running Sprint's icon in the real tray, pressed (#1487).
+      - name: Press the running Sprint in the tray
+        run: ./infra/ci/windows-sprint-indicator-check.ps1
 
       # Windows drops a toast without telling the app; its own log says why.
       - name: Say what Windows did with the toasts
@@ -942,7 +995,7 @@ jobs:
         run: ./infra/ci/linux-bundle-check.sh app/build/linux/jeeves-linux-x64.tar.gz
 
       - name: Install a display, a window manager and a session bus
-        run: sudo apt-get install -y xvfb openbox wmctrl dbus
+        run: sudo apt-get install -y xvfb openbox wmctrl x11-utils dbus
 
       - name: Build the sync journey as a release app
         working-directory: app
@@ -1011,6 +1064,20 @@ jobs:
 
       - name: Sign in and sync with a second device
         run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh sync "$JOURNEY_APP"
+
+      - name: Install the desktop portal and its folder dialog
+        run: sudo apt-get install -y xdg-desktop-portal xdg-desktop-portal-gtk xdotool imagemagick
+
+      - name: Keep a vault folder from the app
+        run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh vault "$JOURNEY_APP"
+
+      - name: Keep the pictures of the folder dialog
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-folder-dialog
+          path: ${{ runner.temp }}/folder-dialog-*.png
+          if-no-files-found: ignore
 
       # Only now: installed earlier, dunst would answer in the checks above,
       # which show the app with a session bus and no notification server.

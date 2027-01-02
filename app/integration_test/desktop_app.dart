@@ -416,13 +416,13 @@ Future<void> expectNoAndroidOnlyControls(WidgetTester tester) async {
   await _scrollThroughSettings(
     tester,
     absent: [
-      'vault_folder_tile',
       'folder_sync_tile',
       'calendar_timeline_toggle',
     ],
     present: [
       'device_name_tile',
       'sign_in_to_sync_tile',
+      'vault_folder_tile',
       'manage_places_tile',
     ],
   );

@@ -814,6 +814,33 @@ void main() {
         reason: 'a flush refusal never terminalises a record');
   });
 
+  test('a flush that keeps the queue does not let the publish refusal discard the '
+      'record', () async {
+    final (a, faults) = await phone(label: 'A');
+    final outcome = await a.enrolAsFirstDevice();
+    await strandDefaultWorkspaceRotation(a, faults, outcome.passphrase);
+
+    // A refusal the flush handles itself: with no index it keeps the queue and
+    // returns, so the resume sees no exception although nothing was sent.
+    faults.refusePostOpsWith[defaultWs()] = _ScriptedRefusal(
+      const PlaintextAtKeyedEpochException('plaintext', opIndex: null),
+    );
+    await a.stack.defaultClient.capture(
+      collection: _collection,
+      entityId: _entityId('still-queued'),
+      fields: const {'title': 'still queued'},
+    );
+    faults.refuseWith[defaultWs()] = _ScriptedRefusal(
+      const SyncTransportException(409, 'epoch 1',
+          code: rotateNotMaterialisedCode),
+    );
+
+    await pullsThroughListener(a, count: 1);
+
+    expect(await a.pendingRotations.readResumable(defaultWs()), contains(1),
+        reason: 'the queue was not sent, so the rotate may still be in it');
+  });
+
   test('an unclassified refusal is retried a bounded number of times, alarmed, '
       'and persists nothing — and a relaunch gets a fresh budget', () async {
     final (a, faults) = await phone(label: 'A', fileBacked: true);

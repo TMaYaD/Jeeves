@@ -157,6 +157,8 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   RegisterShellChannel();
+  sprint_indicator_ = std::make_unique<SprintIndicator>(
+      GetHandle(), flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -219,6 +221,8 @@ void FlutterWindow::BringToFront() {
 }
 
 void FlutterWindow::OnDestroy() {
+  // Before the window goes, or a dead icon stays in the tray.
+  sprint_indicator_ = nullptr;
   shell_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -236,6 +240,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     std::optional<LRESULT> result =
         flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
                                                       lparam);
+    if (result) {
+      return *result;
+    }
+  }
+
+  if (sprint_indicator_) {
+    const std::optional<LRESULT> result =
+        sprint_indicator_->HandleMessage(message, wparam, lparam);
     if (result) {
       return *result;
     }

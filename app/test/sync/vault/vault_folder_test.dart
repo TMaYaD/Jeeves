@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/vault/vault_folder_io.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   late Directory root;
@@ -102,5 +103,26 @@ void main() {
     Link('${root.path}/Outcomes/a.md').createSync(secret.path);
 
     await expectLater(folder.read('Outcomes/a.md'), throwsArgumentError);
+  });
+
+  test('a root that ends in a separator writes, lists and reads', () async {
+    // A folder picker hands the path over with the separator on the end.
+    final picked = DirectoryVaultFolder(
+        Directory('${root.path}${Platform.pathSeparator}'));
+
+    await picked.writeAtomically('Outcomes/a.md', 'a');
+
+    expect(await picked.listMarkdownFiles('Outcomes'), ['Outcomes/a.md']);
+    expect(await picked.read('Outcomes/a.md'), 'a');
+  });
+
+  test('the root of a drive can be the vault folder', () async {
+    final page = File(p.join(root.path, 'a.md'))..writeAsStringSync('a');
+    final drive = p.rootPrefix(page.path);
+    final folder = DirectoryVaultFolder(Directory(drive));
+
+    expect(
+        await folder.read(p.split(p.relative(page.path, from: drive)).join('/')),
+        'a');
   });
 }
