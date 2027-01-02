@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'capture/linux_share_intake.dart';
 import 'capture/share_inbox_host.dart';
 import 'database/store_refusal_error.dart';
 import 'database/store_schema.dart';
@@ -68,6 +70,13 @@ Future<void> main() async {
 /// registered, which is where a background callback the plugin cannot resolve
 /// stops the app from starting at all.
 Future<LocalStoreVersions> prepareStartup() async {
+  // What other Linux apps sent, this launch's included, goes to the share
+  // queue first: an item sent to a build that cannot open the stores still
+  // waits there. Not awaited, so the first frame does not wait on files.
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
+    unawaited(LinuxShareIntake.instance.start());
+  }
+
   // Seed onboarding dismissal state before the first frame.
   await initOnboardingCompletion();
   await removeLegacySprintPrefs();

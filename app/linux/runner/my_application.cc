@@ -11,11 +11,13 @@
 #include <cstring>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "shared_items.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
   FlMethodChannel* shell_channel;
+  SharedItems* shared_items;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -147,7 +149,48 @@ static void my_application_activate(GApplication* application) {
   fl_method_channel_set_method_call_handler(
       self->shell_channel, shell_method_call_cb, window, nullptr);
 
+  self->shared_items = shared_items_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)));
+  shared_items_accept_drops(self->shared_items, GTK_WIDGET(view));
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
+}
+
+// Takes the addresses a launch of Jeeves was given, this one's or a later
+// one's: a later launch sends them over D-Bus to the copy that is open.
+static void share_activate_cb(GSimpleAction* action, GVariant* parameter,
+                              gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  // Creates the window, or brings it forward.
+  g_application_activate(G_APPLICATION(self));
+  g_autofree const gchar** uris = g_variant_get_strv(parameter, nullptr);
+  shared_items_add_uris(self->shared_items, uris);
+}
+
+// What the command line asks Jeeves to take in, as addresses. A path is made
+// one here, because a relative path means this process's folder.
+static GPtrArray* addresses_from(const gchar* const* arguments) {
+  GPtrArray* addresses = g_ptr_array_new_with_free_func(g_free);
+  for (; *arguments != nullptr; arguments++) {
+    const gchar* argument = *arguments;
+    if (argument[0] == '\0' || argument[0] == '-') continue;
+    g_autofree gchar* scheme = g_uri_parse_scheme(argument);
+    gchar* address = nullptr;
+    if (scheme != nullptr) {
+      // Kept as it came: GFile may rewrite a link.
+      address = g_strdup(argument);
+    } else {
+      g_autoptr(GFile) file = g_file_new_for_commandline_arg(argument);
+      address = g_file_get_uri(file);
+    }
+    // D-Bus carries UTF-8 only.
+    if (g_utf8_validate(address, -1, nullptr)) {
+      g_ptr_array_add(addresses, address);
+    } else {
+      g_free(address);
+    }
+  }
+  return addresses;
 }
 
 // Implements GApplication::local_command_line.
@@ -165,7 +208,17 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
-  g_application_activate(application);
+  g_autoptr(GPtrArray) addresses =
+      addresses_from(self->dart_entrypoint_arguments);
+  if (addresses->len > 0) {
+    g_action_group_activate_action(
+        G_ACTION_GROUP(application), "share",
+        g_variant_new_strv(
+            reinterpret_cast<const gchar* const*>(addresses->pdata),
+            addresses->len));
+  } else {
+    g_application_activate(application);
+  }
   *exit_status = 0;
 
   return TRUE;
@@ -173,11 +226,13 @@ static gboolean my_application_local_command_line(GApplication* application,
 
 // Implements GApplication::startup.
 static void my_application_startup(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+
+  g_autoptr(GSimpleAction) share =
+      g_simple_action_new("share", G_VARIANT_TYPE_STRING_ARRAY);
+  g_signal_connect(share, "activate", G_CALLBACK(share_activate_cb),
+                   application);
+  g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(share));
 }
 
 // Implements GApplication::shutdown.
@@ -194,6 +249,7 @@ static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   g_clear_object(&self->shell_channel);
+  g_clear_pointer(&self->shared_items, shared_items_free);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

@@ -44,7 +44,7 @@ trap 'rm -f "$temporary"' EXIT
 {
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
-      Exec=*) printf 'Exec="%s/jeeves"\n' "$folder" ;;
+      Exec=*) printf 'Exec="%s/jeeves" %%U\n' "$folder" ;;
       Icon=*) printf 'Icon=%s/jeeves.png\n' "$folder" ;;
       *)      printf '%s\n' "$line" ;;
     esac
@@ -57,3 +57,10 @@ printf '%s\n' \
   "Wrote ${entry}." \
   "Jeeves is in your application launcher." \
   "If you move the jeeves folder, run this script again so the launcher finds it."
+
+# File managers list Jeeves under "Open With" from the cache this writes.
+if ! command -v update-desktop-database >/dev/null 2>&1 ||
+  ! update-desktop-database "$applications_dir" >/dev/null 2>&1; then
+  printf '%s\n' \
+    "\"Open With\" may not list Jeeves: that needs the desktop-file-utils package. Install it, then run this script again."
+fi

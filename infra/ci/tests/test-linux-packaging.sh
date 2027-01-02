@@ -69,6 +69,7 @@ entry_value() { # entry_value <entry> <key>
   local value
   value=$(grep "^$2=" "$1")
   value=${value#*=}
+  value=${value% %U}
   value=${value#\"}
   value=${value%\"}
   printf '%s' "$value"
@@ -98,10 +99,10 @@ check_entry_paths() { # check_entry_paths <entry> <folder>
   else
     bad "Icon names the icon in this folder, unquoted, and it exists; got ${icon_path}"
   fi
-  if [ "$(grep '^Exec=' "$1")" = "Exec=\"$2/jeeves\"" ]; then
-    ok "Exec is quoted, so a path with a space still works"
+  if [ "$(grep '^Exec=' "$1")" = "Exec=\"$2/jeeves\" %U" ]; then
+    ok "Exec is quoted, so a path with a space still works, and takes what is opened"
   else
-    bad "Exec is quoted, so a path with a space still works"
+    bad "Exec is quoted, so a path with a space still works, and takes what is opened"
   fi
   if desktop-file-validate "$1" > "${WORK}/validate.log" 2>&1; then
     ok "the entry passes desktop-file-validate"
@@ -272,13 +273,41 @@ fi
 check_entry_paths "${ENTRY}" "${FOLDER}"
 
 expected_entry=$(sed \
-  -e "s|^Exec=.*|Exec=\"${FOLDER}/jeeves\"|" \
+  -e "s|^Exec=.*|Exec=\"${FOLDER}/jeeves\" %U|" \
   -e "s|^Icon=.*|Icon=${FOLDER}/jeeves.png|" \
   "${ENTRY_TEMPLATE}")
 if [ "$(cat "${ENTRY}")" = "${expected_entry}" ]; then
   ok "the rest of the entry is the one shipped with the app"
 else
   bad "the rest of the entry is the one shipped with the app"
+fi
+
+if grep -q '^image/png=.*loonyb\.in\.jeeves\.desktop' \
+  "${HOME_DIR}/.local/share/applications/mimeinfo.cache" 2>/dev/null; then
+  ok "Jeeves is listed as an app that opens PNG images"
+else
+  bad "Jeeves is listed as an app that opens PNG images"
+fi
+
+# -----------------------------------------------------------------------------
+start_case "without update-desktop-database the entry is written and the script says what is missing"
+# -----------------------------------------------------------------------------
+# Only what the script itself runs.
+BARE_BIN="${WORK}/bare-bin"
+mkdir -p "${BARE_BIN}"
+for tool in dirname mkdir mv rm; do
+  ln -s "$(command -v "${tool}")" "${BARE_BIN}/${tool}"
+done
+BARE_HOME="${WORK}/bare-home"
+env -u XDG_DATA_HOME HOME="${BARE_HOME}" PATH="${BARE_BIN}" \
+  "${FOLDER}/add-to-launcher.sh" > "${WORK}/launcher.log" 2>&1
+bare_status=$?
+if [ "${bare_status}" -eq 0 ] &&
+  [ -f "${BARE_HOME}/.local/share/applications/loonyb.in.jeeves.desktop" ] &&
+  grep -q 'desktop-file-utils' "${WORK}/launcher.log"; then
+  ok "succeeded, wrote the entry and named desktop-file-utils"
+else
+  bad "succeeded, wrote the entry and named desktop-file-utils (exit ${bare_status}: $(cat "${WORK}/launcher.log"))"
 fi
 
 # -----------------------------------------------------------------------------
@@ -289,7 +318,7 @@ mv "${UNPACKED}" "${MOVED}"
 
 run_launcher "${MOVED}/jeeves/add-to-launcher.sh" "${HOME_DIR}"
 moved_status=$?
-entry_count=$(find "${HOME_DIR}/.local/share/applications" -type f 2>/dev/null | wc -l | tr -d ' ')
+entry_count=$(find "${HOME_DIR}/.local/share/applications" -type f -name '*.desktop' 2>/dev/null | wc -l | tr -d ' ')
 if [ "${moved_status}" -eq 0 ] && [ "${entry_count}" = "1" ]; then
   ok "there is still exactly one entry"
 else
