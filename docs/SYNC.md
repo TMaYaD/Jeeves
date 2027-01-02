@@ -139,8 +139,8 @@ enrolment. A removal stamped under the device node id is published at its own
 clock, whole, as a class-4 op, so later writes still win the merge. A change
 stamped under a member id that is then never authored (a write made before session
 restore answered "signed out") has its clock handed back to the device node id, so
-the three paths cover it, except a removal re-asserted at a member's link clock,
-whose clock is kept whole: the upload will not find it. A rebuild from the log
+the three paths cover it, except a removal or moved link at a member's link
+clock, which is kept whole: the upload will not find it. A rebuild from the log
 keeps whatever no op names, whichever device stamped it; where an op does, the
 replay decides. A change merged under a
 member id is kept in the sync store until the op-log bridge has authored it,
@@ -212,6 +212,8 @@ representable and folded, not prevented
 **One stored value for Label.** Label is `type='context'`; the reconciler
 retypes any `'label'` Tag to it before folding.
 
+**A merged Tag names its survivor.** The tombstone of a merged or folded Tag carries `merged_into_tag_id` at its own clock; the rehome pass follows it, else `(name, type)`, moving Folder and Sublist links at their original clocks, in class-4 ops.
+
 **One Folder and one Sublist per Outcome.** A Sublist is a Tag of type
 `'sublist'`. Each Outcome–Folder or Outcome–Sublist link is its own entity:
 two Devices filing different ones leave two live links last-write-wins never
@@ -279,5 +281,5 @@ Decisions are recorded; bytes are kept.
 - **Projection**: `app/test/sync/projector_view_notify_test.dart` (a reduced-in row reaches the watching queries) and `domain_rebuild_test.dart` (a domain store rebuilt from the log, tombstones included).
 - **One refusal, one row**: `app/test/sync/quarantine_once_test.dart` — a refused op fetched twice files one row; two ops at one seq stay two rows.
 - **Refused ops heal**: `app/test/sync/unchained_refusal_release_test.dart` — one refused as `member_not_chained_to_root` is re-received once the author's key is known; an unapplied one stays refused unless pruned or displaced; a key Root never vouched for stays refused; `app/test/sync/control_chain_break_release_test.dart` — a control op refused as `control_chain_break` applies once its predecessor does; one naming no real predecessor or served below its predecessor stays refused; one refused for another reason releases its break row, the new refusal unreleased; one whose new refusal a fault lost has it filed, the break row retired, the op unapplied; a lost accusation raised, an answered one left alone; an answered break has its replacement filed, its accusation raised; an applied change offers no decision (`app/test/sync/sync_health_detail_test.dart`, `app/test/providers/sync_health_detail_provider_test.dart`); a lost epoch key is fetched again, less often each time (`app/test/sync/key_wrap_fetch_wait_test.dart`).
-- **A removal reaches the peer**: `app/test/sync/dao_capture_contract_test.dart` (the task detail's four removal paths each describe their drop, in the deletion's own transaction) and `app/test/sync/tag_convergence_test.dart` (a context, a person, the delegate set and the Folder removed on one device are each gone on the other).
+- **A removal reaches the peer**: `app/test/sync/dao_capture_contract_test.dart` and `app/test/sync/tag_convergence_test.dart`.
 - **The vault**: `app/test/sync/vault/` — two devices sharing a folder (`vault_plugin_journey_test.dart`), the plugin's behaviour (`vault_plugin_behaviour_test.dart`), the page codec (`page_codec_test.dart`) and the store's upgrade path (`vault_migration_test.dart`); app-route journeys: `app/test/integration/vault_sync_journey_test.dart` and `app/test/integration/vault_sync_slow_folder_journey_test.dart`. Derived ids are pinned in `app/test/sync/ids_vectors_test.dart`.

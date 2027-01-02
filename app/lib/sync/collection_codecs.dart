@@ -49,6 +49,15 @@ library;
 const String todosCollection = 'todos';
 const String actionsCollection = 'actions';
 const String tagsCollection = 'tags';
+
+/// The `tags` field that names the Tag which took a merged or folded Tag's
+/// links.
+///
+/// Carried only by the tombstone of such a Tag, at the tombstone's clock. It
+/// lives only in merge state, not in the `tags` table, so it is not in the
+/// codec's `columns`.
+const String tagMergedIntoField = 'merged_into_tag_id';
+
 const String capturesCollection = 'captures';
 const String timeLogsCollection = 'time_logs';
 const String sprintsCollection = 'sprints';

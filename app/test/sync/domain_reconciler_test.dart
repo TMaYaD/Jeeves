@@ -303,6 +303,8 @@ void main() {
       expect(tagOps.single.entityId, _large);
       expect(tagOps.single.tombstone, isTrue,
           reason: 'the loser is tombstoned, never merely absent');
+      expect(tagOps.single.fields, {tagMergedIntoField: _small},
+          reason: 'the deletion names the Tag that took the loser\'s links');
 
       final junctionOps = capture.forCollection(todoTagsCollection);
       expect(
@@ -406,6 +408,96 @@ void main() {
       await recordReducedField(sync, tagsCollection, id, 'name', '"$name"');
       await recordReducedField(sync, tagsCollection, id, 'type', '"$type"');
     }
+
+    /// A merged Tag: its row is gone, its last `(name, type)` is on record, and
+    /// its tombstone names the Tag [into] at the tombstone's own clock.
+    ///
+    /// [deletedAtWallMs] later than [recordedAtWallMs] is a Tag that was
+    /// deleted outright after the merge.
+    Future<void> recordMergedTag(
+      String id, {
+      required String into,
+      String name = 'Alice',
+      int recordedAtWallMs = 1800000000000,
+      int? deletedAtWallMs,
+    }) async {
+      await recordDeadTag(id, name: name);
+      await recordReducedField(
+          sync, tagsCollection, id, tagMergedIntoField, '"$into"',
+          withClock: true, wallMs: recordedAtWallMs);
+      await sync.customStatement(
+        'INSERT OR REPLACE INTO row_tombstones '
+        '(collection, entity_id, wall_ms, counter, member_id_hex) '
+        'VALUES (?, ?, ?, 0, ?)',
+        [tagsCollection, id, deletedAtWallMs ?? recordedAtWallMs, 'aa' * 16],
+      );
+    }
+
+    /// An Outcome linked to [_large], which has no row in `tags`.
+    Future<void> seedDanglingLink() async {
+      await seedOutcome('o1');
+      await db.customInsert(
+        'INSERT INTO "todo_tags" ("id", "todo_id", "tag_id", "user_id") '
+        'VALUES (?, ?, ?, ?)',
+        variables: [
+          Variable<String>(todoTagIdFor('o1', _large)),
+          const Variable<String>('o1'),
+          const Variable<String>(_large),
+          const Variable<String>(_userId),
+        ],
+      );
+      capture.clear();
+    }
+
+    Future<String> linkedTagId() async =>
+        (await db.select(db.todoTags).get()).single.tagId;
+
+    test('follows two merges in a row', () async {
+      await projectTagRow(_small, name: 'Yard');
+      await seedDanglingLink();
+      await recordMergedTag(_large, into: _third, name: 'Garden');
+      await recordMergedTag(_third, into: _small, name: 'Lawn');
+
+      await reconciler.reconcile({todoTagsCollection});
+
+      expect(await linkedTagId(), _small);
+    });
+
+    test('the merge record wins over a live Tag with the dead Tag\'s name',
+        () async {
+      await projectTagRow(_small);
+      await projectTagRow(_third, name: 'Yard');
+      await seedDanglingLink();
+      await recordMergedTag(_large, into: _third);
+
+      await reconciler.reconcile({todoTagsCollection});
+
+      expect(await linkedTagId(), _third);
+    });
+
+    test('ignores the merge record of a Tag deleted again later', () async {
+      await projectTagRow(_small, name: 'Yard');
+      await seedDanglingLink();
+      await recordMergedTag(_large,
+          into: _small, deletedAtWallMs: 1800000000001);
+
+      await reconciler.reconcile({todoTagsCollection});
+
+      expect(await linkedTagId(), _large);
+      expect(capture.recorded, isEmpty);
+    });
+
+    test('ends on two merge records that name each other', () async {
+      await projectTagRow(_small, name: 'Yard');
+      await seedDanglingLink();
+      await recordMergedTag(_large, into: _third);
+      await recordMergedTag(_third, into: _large);
+
+      await reconciler.reconcile({todoTagsCollection});
+
+      expect(await linkedTagId(), _large);
+      expect(capture.recorded, isEmpty);
+    });
 
     test('repoints a junction whose tag_id has no row in tags', () async {
       // The durable condition. This is the state a three-device X<Y<Z fold lands

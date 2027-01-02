@@ -1026,6 +1026,8 @@ void main() {
         for (final op in capture.recorded) '${op.collection}/${op.entityId}': op,
       };
       expect(byKey['$tagsCollection/$source']!.tombstone, isTrue);
+      expect(byKey['$tagsCollection/$source']!.fields,
+          {tagMergedIntoField: target});
       expect(
         byKey['$todoTagsCollection/${todoTagIdFor(outcome, source)}']!.tombstone,
         isTrue,
@@ -1068,6 +1070,9 @@ void main() {
           '${op.collection}/${op.entityId}': op.tombstone,
       };
       expect(byKey['$tagsCollection/$tag'], isTrue);
+      expect(
+          capture.forCollection(tagsCollection).single.fields, isEmpty,
+          reason: 'an outright delete names no surviving Tag');
       expect(byKey['$todoTagsCollection/${todoTagIdFor(outcome, tag)}'], isTrue);
       expect(
           byKey['$captureTagsCollection/${captureTagIdFor('c1', tag)}'], isTrue);

@@ -122,4 +122,37 @@ void main() {
         {'notes': 'Written after the delete'});
     expect(await view.readEntity('deleted'), isNull);
   });
+
+  test('a field is written by the deletion only at the deletion\'s own clock',
+      () async {
+    await writeField('written', 'note', '"By the delete"', wallMs: 20);
+    await writeTombstone('written', wallMs: 20);
+    await writeField('deleted-later', 'note', '"Before"', wallMs: 10);
+    await writeTombstone('deleted-later', wallMs: 20);
+    await writeField('revived', 'note', '"After"', wallMs: 30);
+    await writeTombstone('revived', wallMs: 20);
+    await writeField('live', 'note', '"Never deleted"', wallMs: 20);
+    // The whole clock is compared, not the wall time alone.
+    await writeField('other-counter', 'note', '"Counter"',
+        wallMs: 20, counter: 1);
+    await writeTombstone('other-counter', wallMs: 20);
+    await writeField('other-member', 'note', '"Member"',
+        wallMs: 20, memberIdHex: _memberB);
+    await writeTombstone('other-member', wallMs: 20);
+
+    expect(await view.readFieldWrittenByDeletion('written', 'note'),
+        'By the delete');
+    for (final entityId in [
+      'deleted-later',
+      'revived',
+      'live',
+      'other-counter',
+      'other-member',
+      'never-written',
+    ]) {
+      expect(await view.readFieldWrittenByDeletion(entityId, 'note'), isNull,
+          reason: 'entity "$entityId"');
+    }
+    expect(await view.readFieldWrittenByDeletion('written', 'other'), isNull);
+  });
 }

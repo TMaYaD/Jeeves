@@ -75,6 +75,12 @@ class CapturedOp {
   /// removal — that one is about the removal, not about an earlier link.
   Hlc? reassertedTombstoneClock;
 
+  /// The clock these fields were first asserted at, for a write that carries an
+  /// earlier assertion over to this entity. The fields keep it whole, member
+  /// included, and the op's own fresh clock says when the write was carried
+  /// over. Null for every other effect.
+  Hlc? assertedAt;
+
   @override
   String toString() => tombstone
       ? 'CapturedOp($collection/$entityId, tombstone)'
@@ -151,10 +157,15 @@ class CaptureScope {
 abstract interface class DomainOpCapture {
   /// Assert [fields] on `(collection, entityId)`: snake_case column names,
   /// values already encoded per `collection_codecs.dart`.
+  ///
+  /// [assertedAt] is for a write that carries an earlier assertion over to
+  /// another entity: it is ordered as made then, not now, so a choice made
+  /// since and not yet delivered here still wins. Null for every other write.
   void write({
     required String collection,
     required String entityId,
     required Map<String, Object?> fields,
+    Hlc? assertedAt,
   });
 
   /// Delete `(collection, entityId)` — a tombstone op, never row absence.
@@ -243,6 +254,7 @@ class NoopDomainOpCapture implements DomainOpCapture {
     required String collection,
     required String entityId,
     required Map<String, Object?> fields,
+    Hlc? assertedAt,
   }) {}
 
   @override
@@ -360,8 +372,10 @@ abstract class BufferedDomainOpCapture implements DomainOpCapture {
     required String collection,
     required String entityId,
     required Map<String, Object?> fields,
+    Hlc? assertedAt,
   }) {
     final slot = _slotFor(collection, entityId);
+    slot.assertedAt = assertedAt;
     slot.tombstone = false;
     slot.fields.addAll(fields);
     // A write revives the link, so the net effect is no longer the removal —
@@ -378,6 +392,7 @@ abstract class BufferedDomainOpCapture implements DomainOpCapture {
   }) {
     final slot = _slotFor(collection, entityId);
     slot.tombstone = true;
+    slot.assertedAt = null;
     slot.fields
       ..clear()
       ..addAll(identityFields);
@@ -418,6 +433,7 @@ abstract class BufferedDomainOpCapture implements DomainOpCapture {
         if (!_hasEffect(op)) continue;
         final slot = _slotIn(parent, op.collection, op.entityId);
         slot.tombstone = op.tombstone;
+        slot.assertedAt = op.assertedAt;
         if (op.tombstone) {
           slot.fields
             ..clear()
@@ -461,14 +477,25 @@ class SyncOpCapture extends BufferedDomainOpCapture {
 
   @override
   Future<void> emit(CapturedOp op) async {
+    // An earlier clock, of a removal or of the fields, needs the op class that
+    // can carry it beside the op's own — a class-1 op has no room for it.
     final reassertAt = op.reassertedTombstoneClock;
     if (reassertAt != null) {
-      // A removal re-asserted at an earlier clock needs the op class that can
-      // carry that clock beside the op's own — a class-1 op has no room for it.
       await client.captureReassertedTombstone(
         collection: op.collection,
         entityId: op.entityId,
         tombstoneClock: reassertAt,
+        fields: op.fields,
+        clock: op.clock,
+      );
+      return;
+    }
+    final assertedAt = op.assertedAt;
+    if (assertedAt != null) {
+      await client.captureReassertedFields(
+        collection: op.collection,
+        entityId: op.entityId,
+        fieldClock: assertedAt,
         fields: op.fields,
         clock: op.clock,
       );
@@ -751,6 +778,16 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
           fields: op.fields,
           clock: hostClock != null && reassertAt < hostClock ? hostClock : null,
         );
+      } else if (op.assertedAt case final assertedAt?) {
+        // Fields carried over keep their own clock, beside the op's, and the
+        // host's stamp is named on the same terms as for a removal.
+        await client.captureReassertedFields(
+          collection: op.collection,
+          entityId: op.entityId,
+          fieldClock: assertedAt,
+          fields: op.fields,
+          clock: hostClock != null && assertedAt < hostClock ? hostClock : null,
+        );
       } else {
         await client.capture(
           collection: op.collection,
@@ -805,11 +842,15 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
         ..tombstone = change.tombstone != null
         ..clock = change.authorClock;
       if (change.stampedAt != null) {
-        // The change carries a stamp of its own, so it carries a clock older
-        // than that stamp: a removal re-asserted at the clock of the link it
-        // removes. The tombstone is that clock, and the stamp is when this
-        // device made the removal.
-        op.reassertedTombstoneClock = change.tombstone;
+        // The change carries a stamp of its own, so what it says is older than
+        // that stamp, which is when this device wrote it: a removal re-asserted
+        // at the clock of the link it removes, or a link's fields carried over
+        // at the clock they were asserted at.
+        if (change.tombstone != null) {
+          op.reassertedTombstoneClock = change.tombstone;
+        } else {
+          op.assertedAt = change.highestClock;
+        }
       }
       for (final entry in change.fields.entries) {
         op.fields[entry.key] = entry.value.value;

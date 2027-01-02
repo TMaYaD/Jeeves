@@ -34,6 +34,7 @@ import '../collection_codecs.dart'
     show
         capturesCollection,
         collectionCodecs,
+        tagMergedIntoField,
         tagsCollection,
         todoTagsCollection,
         userPreferencesCollection,
@@ -404,7 +405,8 @@ class SyncHostService implements SyncHost, OutboxDrainer, HeldClockReader {
   /// the link's clock as its tombstone, and that clock names the device that
   /// made the *link* — so keying on it would record the change under another
   /// author's member id, and a link made before this device enrolled would be
-  /// skipped as "node-stamped" and never authored at all.
+  /// skipped as "node-stamped" and never authored at all. The same holds for a
+  /// moved link, whose fields keep the clock the link was chosen at.
   Future<void> _recordUnauthored(
     Change change,
     String changeId,
@@ -503,6 +505,20 @@ class SyncHostService implements SyncHost, OutboxDrainer, HeldClockReader {
     }
   }
 
+  /// Whether a field is the record a merged Tag's deletion wrote: it names the
+  /// surviving Tag, and without it a receiver cannot move its links.
+  ///
+  /// The only hidden field of a deleted Tag that may leave the device.
+  static bool _isMergeRecord(
+    String collection,
+    String field,
+    Hlc clock,
+    Hlc? tombstone,
+  ) =>
+      collection == tagsCollection &&
+      field == tagMergedIntoField &&
+      clock == tombstone;
+
   @override
   Stream<Change> uploadSnapshot() async* {
     // A local write still waiting to be merged is part of what this device
@@ -516,10 +532,14 @@ class SyncHostService implements SyncHost, OutboxDrainer, HeldClockReader {
         collection: entity.collection,
         entityId: entity.entityId,
         // The merge core's rule: a field is live only if its clock is newer than
-        // the deletion's.
+        // the deletion's. A merge record is the one hidden field that goes too.
         fields: {
           for (final field in state.fields.entries)
-            if (tombstone == null || field.value.hlc > tombstone) field.key: field.value,
+            if (tombstone == null ||
+                field.value.hlc > tombstone ||
+                _isMergeRecord(
+                    entity.collection, field.key, field.value.hlc, tombstone))
+              field.key: field.value,
         },
         tombstone: tombstone,
       );
@@ -809,6 +829,10 @@ class SyncHostService implements SyncHost, OutboxDrainer, HeldClockReader {
   /// is left alone. The value, the wall time and the counter do not change, so
   /// nothing is projected.
   ///
+  /// A moved link's fields keep the clock the link was chosen at: the clock
+  /// handed back is the change's stamp, which no field carries, so only the
+  /// record goes.
+  ///
   /// A removal re-asserted at an earlier clock keeps that clock whole. The
   /// removal and the link it removes are two views of one clock, and the
   /// member id is the tie-breaker between them: the link's own field clocks
@@ -903,7 +927,8 @@ class SyncHostService implements SyncHost, OutboxDrainer, HeldClockReader {
   /// after that carries a newer clock, which wins against the removal it hides.
   ///
   /// A preference removal is offered with the fields that carry its clock: they
-  /// are hidden, but they are what says whose setting was cleared.
+  /// are hidden, but they are what says whose setting was cleared. A merged
+  /// Tag's removal is offered with the field that names its survivor.
   Future<List<Change>> visibleChangesStampedByDeviceAfter(
     int afterWallMs, {
     Set<String> excludedCollections = const {},
@@ -923,6 +948,9 @@ class SyncHostService implements SyncHost, OutboxDrainer, HeldClockReader {
         for (final field in change.fields.entries)
           if ((change.collection == userPreferencesCollection &&
                   field.value.hlc == tombstone) ||
+              (tombstone == winningTombstone &&
+                  _isMergeRecord(change.collection, field.key, field.value.hlc,
+                      tombstone)) ||
               (field.value.hlc.wallMs > afterWallMs &&
                   (winningTombstone == null ||
                       field.value.hlc > winningTombstone)))

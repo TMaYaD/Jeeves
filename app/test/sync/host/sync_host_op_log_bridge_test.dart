@@ -315,6 +315,83 @@ void main() {
           reason: 'the op\'s own clock is when the removal happened');
     });
 
+    test('a moved link is authored by this member, its fields at the clock it '
+        'was chosen at', () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+      await phone.domain.tagDao.upsertTag(const TagsCompanion(
+        id: Value(_ownTagId),
+        name: Value('Other Folder'),
+        type: Value('project'),
+        userId: Value(_userId),
+      ));
+
+      // Another member chose it; the op still has to name this one.
+      final chosen =
+          Hlc(link.wallMs, link.counter, 'f' * link.memberIdHex.length);
+      clock.advance(1000);
+      await phone.domain.tagDao.repointTagReferences(
+        from: _tagId,
+        to: _ownTagId,
+        linkClocks: {_outcomeAfterEnrolment: chosen},
+      );
+      await phone.stack.defaultClient.flushOutbox();
+
+      final movedId = todoTagIdFor(_outcomeAfterEnrolment, _ownTagId);
+      expect(await linkClock(phone, movedId), chosen);
+      final authored = [
+        for (final op in server.storedOps)
+          if (op.header?.opClass == opClassCompaction)
+            await payloadOf(phone, op),
+      ].singleWhere((payload) => payload.entityId == movedId);
+      expect(authored.hlc.memberIdHex, link.memberIdHex);
+      expect(authored.hlc > chosen, isTrue);
+      expect(authored.tombstone, isFalse);
+      for (final field in authored.fields.keys) {
+        expect(authored.clockFor(field), chosen, reason: field);
+      }
+      expect(await tombstoneClock(phone, junctionId), chosen);
+
+      // The log gets the op when it is pulled back, not when it is pushed.
+      await phone.stack.defaultClient.pull();
+      final affected = await phone.stack.defaultClient.rebuildFromOpLog();
+      await phone.host!.projector.project(affected);
+      expect(await linkClock(phone, movedId), chosen,
+          reason: 'the log holds the moved link at the clock it was chosen at');
+    });
+
+    test('a removal made after a link moved still removes it', () async {
+      final phone = await enrolledPhone();
+      final junctionId = await linkedPhone(phone);
+      final link = await linkClock(phone, junctionId);
+      await phone.domain.tagDao.upsertTag(const TagsCompanion(
+        id: Value(_ownTagId),
+        name: Value('Other Folder'),
+        type: Value('project'),
+        userId: Value(_userId),
+      ));
+
+      // Chosen by a Device whose clock is ahead of this one's.
+      final chosen = Hlc(
+          link.wallMs + 60000, 0, 'f' * link.memberIdHex.length);
+      await phone.domain.tagDao.repointTagReferences(
+        from: _tagId,
+        to: _ownTagId,
+        linkClocks: {_outcomeAfterEnrolment: chosen},
+      );
+      await phone.domain.capturing(() => phone.domain.tagDao
+          .unassignTag(_outcomeAfterEnrolment, _ownTagId));
+      await phone.stack.defaultClient.flushOutbox();
+
+      final movedId = todoTagIdFor(_outcomeAfterEnrolment, _ownTagId);
+      expect(
+        (await tombstoneClock(phone, movedId))! >
+            await linkClock(phone, movedId),
+        isTrue,
+      );
+    });
+
     test('leaves no record behind once it has been authored', () async {
       final phone = await enrolledPhone();
       final junctionId = await linkedPhone(phone);

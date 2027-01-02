@@ -10,7 +10,12 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/sync/collection_codecs.dart'
-    show todosCollection, userPreferencesCollection, vaultOutcomePageNamesCollection;
+    show
+        tagMergedIntoField,
+        tagsCollection,
+        todosCollection,
+        userPreferencesCollection,
+        vaultOutcomePageNamesCollection;
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/host/sync_host.dart';
@@ -22,6 +27,21 @@ import 'host_harness.dart';
 /// projector has no typed row to make of it, so the test is about the host's
 /// merge alone.
 const String _probeCollection = 'host_probe';
+
+/// Runs [afterFirstRead] between the two reads the signed-out upload makes.
+class _BetweenReadsHost extends SyncHostService {
+  _BetweenReadsHost(HostDevice device)
+      : super(sync: device.sync, domain: device.domain, clock: device.clock);
+
+  Future<void> Function()? afterFirstRead;
+
+  @override
+  Future<List<Change>> changesStampedBy(String nodeIdHex) async {
+    final changes = await super.changesStampedBy(nodeIdHex);
+    await afterFirstRead?.call();
+    return changes;
+  }
+}
 
 void main() {
   test('an entity with a tombstone and no newer field is deleted', () async {
@@ -235,6 +255,78 @@ void main() {
     final merged = await host.mergedEntity(_probeCollection, 'edited-after');
     expect(merged.tombstone, isNull, reason: 'the merged entity is unchanged');
     expect(merged.fields.keys.toSet(), {'title', 'notes', 'at-the-deletion'});
+  });
+
+  test('the upload read of a merged Tag names its survivor and nothing else it '
+      'held', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = await device.startHost();
+    final written = host.mintClock();
+    final merged = host.mintClock();
+    final deletedAgain = host.mintClock();
+    Change tag(String id) => Change(
+          collection: tagsCollection,
+          entityId: id,
+          fields: {'name': ClockedValue('Garden', written)},
+        );
+    Change merge(String id) => Change(
+          collection: tagsCollection,
+          entityId: id,
+          fields: {tagMergedIntoField: ClockedValue('yard', merged)},
+          tombstone: merged,
+        );
+
+    await host.applyRemote('peer', [
+      tag('merged'),
+      merge('merged'),
+      tag('merged-then-deleted'),
+      merge('merged-then-deleted'),
+      Change(
+        collection: tagsCollection,
+        entityId: 'merged-then-deleted',
+        tombstone: deletedAgain,
+      ),
+    ]);
+
+    final upload = {
+      for (final change in await host.uploadSnapshot().toList())
+        change.entityId: change,
+    };
+
+    expect(upload['merged']!.fields.keys, [tagMergedIntoField]);
+    expect(upload['merged']!.tombstone, merged);
+    expect(upload['merged-then-deleted']!.fields, isEmpty,
+        reason: 'a later deletion is not the merge the record belongs to');
+  });
+
+  test('a deletion landing during the signed-out upload read takes the merge '
+      'record with it', () async {
+    final device = HostDevice.open('a');
+    addTearDown(device.close);
+    final host = _BetweenReadsHost(device);
+    await host.start();
+    device.capture.attach(host);
+    final merged = Hlc(device.wall.nowMs, 0, host.deviceNodeId);
+    await host.applyRemote('peer', [
+      Change(
+        collection: tagsCollection,
+        entityId: 'garden',
+        fields: {tagMergedIntoField: ClockedValue('yard', merged)},
+        tombstone: merged,
+      ),
+    ]);
+    host.afterFirstRead = () => host.applyRemote('peer', [
+          Change(
+            collection: tagsCollection,
+            entityId: 'garden',
+            tombstone: Hlc(device.wall.nowMs + 1, 0, 'f' * 32),
+          ),
+        ]);
+
+    final changes = await host.visibleChangesStampedByDeviceAfter(0);
+
+    expect([for (final change in changes) ...change.fields.keys], isEmpty);
   });
 
   group('what the device holds now for a set of changes', () {

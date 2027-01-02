@@ -19,6 +19,8 @@ library;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jeeves/database/daos/habit_dao.dart'
+    show defaultNewHabitCommitment;
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/providers/task_detail_provider.dart';
 import 'package:jeeves/sync/domain_reconciler.dart';
@@ -548,6 +550,99 @@ void main() {
       await expectConverged([a, b], 'capture_tags');
       await expectReducedStateAgrees([a, b]);
     });
+
+    /// Both devices hold the Labels "Garden" and "Yard". B, offline, then uses
+    /// "Garden" on an Outcome, a Capture hint and a Habit, so A has never seen
+    /// any of those links when it removes "Garden" with [removeGarden]. Then
+    /// both devices settle.
+    Future<
+        ({
+          SimDevice a,
+          SimDevice b,
+          String garden,
+          String yard,
+        })> removeGardenUnseen(
+      Future<void> Function(SimDevice a, String garden, String yard)
+          removeGarden,
+    ) async {
+      final workspace = await SimWorkspace.create();
+      addTearDown(workspace.close);
+      final a = workspace.a;
+      final b = workspace.b;
+      await workspace.syncAll();
+
+      final garden = _id('unseen-garden');
+      final yard = _id('unseen-yard');
+      await tagWithId(a, garden, name: 'Garden', type: 'context');
+      await tagWithId(a, yard, name: 'Yard', type: 'context');
+      await settle([a, b]);
+
+      b.goOffline();
+      final outcome = await outcomeOn(b, 'unseen-outcome');
+      await b.domain.tagDao.assignTag(outcome, garden, _userId);
+      final captureId = _id('unseen-capture');
+      await b.domain.captureDao.insertCapture(CapturesCompanion(
+        id: Value(captureId),
+        title: const Value('A thought'),
+        captureSource: const Value('manual'),
+        userId: const Value(_userId),
+        createdAt: Value(b.clock.asDateTime),
+        updatedAt: Value(b.clock.asDateTime),
+      ));
+      await b.domain.captureDao.assignTagHint(captureId, garden, _userId);
+      final habitId = await b.domain.habitDao.createHabit(
+        userId: _userId,
+        title: 'Water the plants',
+        today: '2026-12-30',
+        now: b.clock.asDateTime,
+        firstCommitment: defaultNewHabitCommitment,
+      );
+      await b.domain.habitDao
+          .assignLabel(habitId: habitId, userId: _userId, tagId: garden);
+
+      a.clock.advance(1000);
+      await removeGarden(a, garden, yard);
+      b.goOnline();
+      await settle([a, b]);
+      return (a: a, b: b, garden: garden, yard: yard);
+    }
+
+    Future<List<Object?>> linkedTagIds(SimDevice device, String table) async => [
+          for (final row in await domainRows(device.domain, table))
+            row['tag_id'],
+        ];
+
+    test(
+        'a merge into a differently named Tag moves links the merging device '
+        'never saw', () async {
+      final (:a, :b, garden: _, :yard) = await removeGardenUnseen(
+          (a, garden, yard) => a.domain.tagDao.merge(garden, yard));
+
+      for (final table in ['todo_tags', 'capture_tags', 'habit_tags']) {
+        expect(await linkedTagIds(b, table), [yard], reason: table);
+      }
+      await expectConverged([a, b], 'todo_tags');
+      await expectConverged([a, b], 'capture_tags');
+      await expectReducedStateAgrees([a, b]);
+    });
+
+    test('an outright delete does not move links to a live Tag', () async {
+      final (:a, :b, :garden, yard: _) = await removeGardenUnseen(
+          (a, garden, yard) => a.domain.tagDao.deleteTag(garden));
+
+      for (final device in [a, b]) {
+        final live = [
+          for (final row in await domainRows(device.domain, 'tags')) row['id'],
+        ];
+        expect(live, isNot(contains(garden)));
+        for (final table in ['todo_tags', 'capture_tags', 'habit_tags']) {
+          for (final tagId in await linkedTagIds(device, table)) {
+            expect(live, isNot(contains(tagId)),
+                reason: '$table on ${device.label}');
+          }
+        }
+      }
+    });
   });
 
   group('three devices, three duplicates', () {
@@ -725,6 +820,54 @@ void main() {
       await expectOneProject([a, b], winner: projectOne);
     });
 
+    /// Add a third Folder that every device holds. B must be online.
+    Future<String> thirdFolder() async {
+      final id = _id('project-three');
+      await tagWithId(a, id, name: 'Project Three', type: 'project');
+      await settle([a, b]);
+      return id;
+    }
+
+    Future<void> expectOnlyFolder(String winner) async {
+      final links = await expectConverged([a, b], 'todo_tags');
+      expect(
+        [
+          for (final row in links)
+            if (row['todo_id'] == outcome) row['tag_id'],
+        ],
+        [winner],
+      );
+      await expectReducedStateAgrees([a, b]);
+    }
+
+    test('a moved link does not beat a Folder chosen after it', () async {
+      final projectThree = await thirdFolder();
+      b.goOffline();
+      await assignProject(b, projectOne);
+      workspace.clock.advance(60000);
+      await assignProject(a, projectThree);
+      await a.domain.tagDao.merge(projectOne, projectTwo);
+
+      b.goOnline();
+      await settle([a, b]);
+
+      await expectOnlyFolder(projectThree);
+    });
+
+    test('a moved link beats a Folder chosen before it', () async {
+      final projectThree = await thirdFolder();
+      b.goOffline();
+      await assignProject(a, projectThree);
+      workspace.clock.advance(60000);
+      await assignProject(b, projectOne);
+      await a.domain.tagDao.merge(projectOne, projectTwo);
+
+      b.goOnline();
+      await settle([a, b]);
+
+      await expectOnlyFolder(projectTwo);
+    });
+
     test('a further sync authors nothing', () async {
       b.goOffline();
       await assignProject(a, projectOne);
@@ -777,6 +920,296 @@ void main() {
       );
       await expectReducedStateAgrees([x, y, z]);
     });
+  });
+
+  /// [devices] in the order a tie between their clocks is broken.
+  List<SimDevice> byMemberId(List<SimDevice> devices) => [...devices]
+    ..sort((x, y) => x.client.identity.memberIdHex
+        .compareTo(y.client.identity.memberIdHex));
+
+  // A repair moves a link before every Device has delivered its own choice, so
+  // the moved link must keep the place in time it was chosen at.
+  group('a choice delivered after a merged link moved', () {
+    for (final type in ['project', 'sublist']) {
+      /// Three devices that hold one Outcome and three tags of [type].
+      Future<
+          ({
+            SimWorkspace workspace,
+            List<SimDevice> devices,
+            String outcome,
+            String merged,
+            String survivor,
+            String other,
+          })> threeDevices({int deviceCount = 3}) async {
+        final workspace =
+            await SimWorkspace.create(deviceCount: deviceCount);
+        addTearDown(workspace.close);
+        final devices = workspace.devices;
+        final outcome = await outcomeOn(devices.first, 'late-outcome');
+        final merged = _id('late-merged');
+        final survivor = _id('late-survivor');
+        final other = _id('late-other');
+        await tagWithId(devices.first, merged, name: 'Garden', type: type);
+        await tagWithId(devices.first, survivor, name: 'Yard', type: type);
+        await tagWithId(devices.first, other, name: 'Shed', type: type);
+        await workspace.syncAll();
+        await settle(devices);
+        return (
+          workspace: workspace,
+          devices: devices,
+          outcome: outcome,
+          merged: merged,
+          survivor: survivor,
+          other: other,
+        );
+      }
+
+      Future<void> expectOnly(
+        List<SimDevice> devices,
+        String outcome,
+        String winner,
+      ) async {
+        final links = await expectConverged(devices, 'todo_tags');
+        expect(
+          [
+            for (final row in links)
+              if (row['todo_id'] == outcome) row['tag_id'],
+          ],
+          [winner],
+        );
+        await expectReducedStateAgrees(devices);
+      }
+
+      Future<void> expectFiledOnce(
+        SimDevice device,
+        String outcome,
+        String tagId,
+      ) async {
+        final rows = await device.domain.customSelect(
+          'SELECT tag_id FROM todo_tags WHERE todo_id = ?',
+          variables: [Variable<String>(outcome)],
+        ).get();
+        expect([for (final row in rows) row.read<String>('tag_id')], [tagId]);
+      }
+
+      test('a later $type choice still wins', () async {
+        final (:workspace, :devices, :outcome, :merged, :survivor, :other) =
+            await threeDevices();
+        final [a, b, c] = devices;
+        b.goOffline();
+        c.goOffline();
+        await b.domain.tagDao.assignTag(outcome, merged, _userId);
+        workspace.clock.advance(60000);
+        await c.domain.tagDao.assignTag(outcome, other, _userId);
+        workspace.clock.advance(60000);
+        await a.domain.tagDao.merge(merged, survivor);
+
+        b.goOnline();
+        await settle([a, b]);
+        await expectOnly([a, b], outcome, survivor);
+        c.goOnline();
+        await settle(devices);
+
+        await expectOnly(devices, outcome, other);
+      });
+
+      test('a later choice of the merged $type itself still moves', () async {
+        final (:workspace, :devices, :outcome, :merged, :survivor, :other) =
+            await threeDevices();
+        final [a, b, c] = devices;
+        b.goOffline();
+        c.goOffline();
+        await b.domain.tagDao.assignTag(outcome, merged, _userId);
+        workspace.clock.advance(60000);
+        await a.domain.tagDao.assignTag(outcome, other, _userId);
+        workspace.clock.advance(60000);
+        await c.domain.tagDao.assignTag(outcome, merged, _userId);
+        await a.domain.tagDao.merge(merged, survivor);
+
+        b.goOnline();
+        await settle([a, b]);
+        await expectOnly([a, b], outcome, other);
+        c.goOnline();
+        await settle(devices);
+
+        await expectOnly(devices, outcome, survivor);
+      });
+
+      // Two choices made at one wall millisecond and counter are ordered by the
+      // member id that made them. The Device that moves a link authors the op,
+      // and must not lend the choice its own place in that order.
+      for (final movedTwice in [false, true]) {
+        test(
+            'a tied $type choice still wins after a third device moved the '
+            'other one${movedTwice ? ' twice' : ''}', () async {
+          final (:workspace, :devices, :outcome, :merged, :survivor, :other) =
+              await threeDevices();
+          // By member id: the chooser that loses the tie, the one that wins it,
+          // and the repairer above both.
+          final [loser, winner, repairer] = [...devices]..sort((x, y) => x
+              .client.identity.memberIdHex
+              .compareTo(y.client.identity.memberIdHex));
+          final third = _id('late-third');
+          await tagWithId(repairer, third, name: 'Pond', type: type);
+          await settle(devices);
+
+          loser.goOffline();
+          winner.goOffline();
+          workspace.clock.advance(60000);
+          await loser.domain.tagDao.assignTag(outcome, merged, _userId);
+          await winner.domain.tagDao.assignTag(outcome, other, _userId);
+          workspace.clock.advance(60000);
+          await repairer.domain.tagDao.merge(merged, survivor);
+
+          // Sent but nothing pulled, so the loser does not repair its own link.
+          loser.goOnline();
+          await loser.client.flushOutbox();
+          loser.goOffline();
+          await repairer.sync();
+          await expectFiledOnce(repairer, outcome, survivor);
+
+          if (movedTwice) {
+            // The winner has not seen the move, so its merge leaves the link to
+            // be moved a second time.
+            workspace.clock.advance(60000);
+            await winner.domain.tagDao.merge(survivor, third);
+          }
+          loser.goOnline();
+          winner.goOnline();
+          await settle([repairer, winner, loser]);
+
+          await expectOnly(devices, outcome, other);
+        });
+      }
+
+      // One Device repairs both of two tied choices of the merged tag: the
+      // second move lands on the link the exclusive pass removed after the
+      // first, and has to bring it back.
+      test(
+          'a higher tied $type choice delivered after the lower one lost '
+          'brings the moved link back', () async {
+        final (:workspace, :devices, :outcome, :merged, :survivor, :other) =
+            await threeDevices(deviceCount: 4);
+        final [lower, middle, higher, repairer] = byMemberId(devices);
+        lower.goOffline();
+        middle.goOffline();
+        higher.goOffline();
+        workspace.clock.advance(60000);
+        await lower.domain.tagDao.assignTag(outcome, merged, _userId);
+        await middle.domain.tagDao.assignTag(outcome, other, _userId);
+        await higher.domain.tagDao.assignTag(outcome, merged, _userId);
+        workspace.clock.advance(60000);
+        await repairer.domain.tagDao.merge(merged, survivor);
+
+        // Sent but nothing pulled, so neither chooser repairs its own link.
+        for (final device in [lower, middle]) {
+          device.goOnline();
+          await device.client.flushOutbox();
+          device.goOffline();
+        }
+        await settle([repairer]);
+        await expectFiledOnce(repairer, outcome, other);
+
+        higher.goOnline();
+        await higher.client.flushOutbox();
+        higher.goOffline();
+        await settle([repairer]);
+        await expectFiledOnce(repairer, outcome, survivor);
+
+        for (final device in [lower, middle, higher]) {
+          device.goOnline();
+        }
+        await settle(devices);
+
+        await expectOnly(devices, outcome, survivor);
+      });
+
+      // The survivor itself is chosen directly, after the moved link was
+      // removed in favour of another. The direct choice has the higher counter
+      // at one wall millisecond, so it is the later one.
+      test(
+          'a later direct $type choice of the survivor at the same millisecond '
+          'brings it back', () async {
+        final (:workspace, :devices, :outcome, :merged, :survivor, :other) =
+            await threeDevices(deviceCount: 4);
+        // By member id: the other choice has to beat the moved one on their tie.
+        final [first, second, third, repairer] = byMemberId(devices);
+        first.goOffline();
+        second.goOffline();
+        third.goOffline();
+        workspace.clock.advance(60000);
+        await first.domain.tagDao.assignTag(outcome, merged, _userId);
+        await second.domain.tagDao.assignTag(outcome, other, _userId);
+        third.client.clock.send();
+        await third.domain.tagDao.assignTag(outcome, survivor, _userId);
+        workspace.clock.advance(60000);
+        await repairer.domain.tagDao.merge(merged, survivor);
+
+        for (final device in [first, second]) {
+          device.goOnline();
+          await device.client.flushOutbox();
+          device.goOffline();
+        }
+        await settle([repairer]);
+        await expectFiledOnce(repairer, outcome, other);
+
+        third.goOnline();
+        await third.client.flushOutbox();
+        third.goOffline();
+        await settle([repairer]);
+        await expectFiledOnce(repairer, outcome, survivor);
+
+        for (final device in [first, second, third]) {
+          device.goOnline();
+        }
+        await settle(devices);
+
+        await expectOnly(devices, outcome, survivor);
+      });
+
+      // Two Devices repair two tied choices without seeing each other's move.
+      // Whichever authors the move, the higher choice has to stay on record.
+      test(
+          'a tied $type choice keeps its place when two devices moved the '
+          'merged one at once', () async {
+        final (:workspace, :devices, :outcome, :merged, :survivor, :other) =
+            await threeDevices(deviceCount: 5);
+        // The repairer that sorts higher moves the lower choice, so the order
+        // of the authors runs against the order of the choices.
+        final [lower, middle, higher, second, first] = byMemberId(devices);
+        lower.goOffline();
+        middle.goOffline();
+        higher.goOffline();
+        workspace.clock.advance(60000);
+        await lower.domain.tagDao.assignTag(outcome, merged, _userId);
+        await middle.domain.tagDao.assignTag(outcome, other, _userId);
+        await higher.domain.tagDao.assignTag(outcome, merged, _userId);
+        workspace.clock.advance(60000);
+        await first.domain.tagDao.merge(merged, survivor);
+        await settle([first, second]);
+
+        lower.goOnline();
+        await lower.client.flushOutbox();
+        lower.goOffline();
+        // Pulls and repairs, and holds its move in the outbox.
+        await first.sync();
+        await expectFiledOnce(first, outcome, survivor);
+        first.goOffline();
+
+        higher.goOnline();
+        await higher.client.flushOutbox();
+        higher.goOffline();
+        await second.sync();
+        await expectFiledOnce(second, outcome, survivor);
+
+        for (final device in [lower, middle, higher, first]) {
+          device.goOnline();
+        }
+        await settle(devices);
+
+        await expectOnly(devices, outcome, survivor);
+      });
+    }
   });
 
   // #782: a removal the user makes on one device has to reach the other one.
