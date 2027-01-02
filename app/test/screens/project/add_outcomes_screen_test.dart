@@ -373,6 +373,22 @@ void main() {
     await leave(tester);
   });
 
+  testWidgets('keeps clear of a cutout at either side', (tester) async {
+    await seedAll();
+    tester.view.padding = const FakeViewPadding(left: 48, right: 48);
+    await pump(tester, size: const Size(800, 390));
+
+    for (final finder in [
+      find.byKey(const Key('add_outcomes_search')),
+      find.byKey(const Key('add_outcomes_row_parcel')),
+    ]) {
+      final rect = tester.getRect(finder);
+      expect(rect.left, greaterThanOrEqualTo(48));
+      expect(rect.right, lessThanOrEqualTo(800 - 48));
+    }
+    await leave(tester);
+  });
+
   testWidgets('fits 320 dp with text at 130%', (tester) async {
     await seedAll();
     await outcome('long', 'A very long Outcome title ' * 6,

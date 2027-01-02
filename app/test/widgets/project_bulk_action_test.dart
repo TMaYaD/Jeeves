@@ -24,9 +24,22 @@ import '../test_helpers.dart';
 const _userId = 'local';
 final _ts = DateTime.utc(2026, 12, 30, 9);
 
-/// Fails the next write of an Outcome, then lets writes through.
+/// Fails the next write of an Outcome, or the next read that matches
+/// [failSelect], then lets them through.
 class _FailOnce extends QueryInterceptor {
   bool armed = false;
+  String? failSelect;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+      QueryExecutor executor, String statement, List<Object?> args) {
+    final failing = failSelect;
+    if (failing != null && statement.contains(failing)) {
+      failSelect = null;
+      throw StateError('the store refused');
+    }
+    return super.runSelect(executor, statement, args);
+  }
 
   @override
   Future<int> runUpdate(
@@ -322,6 +335,55 @@ void main() {
     expect(await stored(tester), {'quotes': 'house', 'pack': 'house'});
     expect(find.text('2 Outcomes in Move house'), findsOneWidget);
     expect(selected.value, isEmpty);
+    await leave(tester);
+  });
+
+  testWidgets('a failed read before the sheet says so, and Try again opens it',
+      (tester) async {
+    await seedBoth();
+    await pump(tester);
+
+    fail.failSelect = 'todos';
+    await openSheet(tester);
+
+    expect(find.byKey(const Key('project_picker_field')), findsNothing);
+    expect(find.text(projectNotSavedMessage), findsOneWidget);
+    expect(selected.value, {'quotes', 'pack'});
+
+    await tap(tester, find.text('Try again'));
+
+    expect(find.byKey(const Key('project_picker_field')), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('two taps during the read open one sheet', (tester) async {
+    await seedBoth();
+    await pump(tester);
+
+    await tester.tap(find.text('Project'));
+    await tester.tap(find.text('Project'));
+    await drainRealAsync(tester);
+
+    expect(find.byKey(const Key('project_picker_field')), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('a take out whose Project name cannot be read keeps its Undo',
+      (tester) async {
+    await seedBoth(quotesIn: 'house', packIn: 'house');
+    await pump(tester);
+
+    await openSheet(tester);
+    fail.failSelect = 'FROM "projects" WHERE "id"';
+    await tap(tester, find.byKey(const Key('project_picker_take_out')));
+
+    expect(fail.failSelect, isNull, reason: 'the name was read');
+    expect(find.text('2 Outcomes taken out of their Projects'), findsOneWidget);
+    expect(find.text(projectNotSavedMessage), findsNothing);
+
+    await tap(tester, find.text('Undo'));
+
+    expect(await stored(tester), {'quotes': 'house', 'pack': 'house'});
     await leave(tester);
   });
 

@@ -88,10 +88,18 @@ class ProjectBatchChange {
     );
   }
 
-  /// The one Project the Outcomes left, or null when they left several.
+  /// The one Project the Outcomes left; null when they left several, or when
+  /// its name cannot be read. The change is written by now, so a failed read
+  /// must not be said as a failed change, which would take its Undo away.
   Future<String?> _nameLeft(BatchPlacement result) async {
     final left = {for (final c in result.changes) c.previousProjectId!};
-    return left.length == 1 ? actions.nameOf(left.single) : null;
+    if (left.length != 1) return null;
+    try {
+      return await actions.nameOf(left.single);
+    } catch (error, stackTrace) {
+      debugPrint('Reading a Project name failed: $error\n$stackTrace');
+      return null;
+    }
   }
 
   Future<void> _undo(BatchPlacement change) async {

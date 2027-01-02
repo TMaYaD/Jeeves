@@ -27,6 +27,7 @@ import 'outcome_row.dart';
 import 'person_tag_picker.dart' show PersonPickerResult;
 import 'folder_picker.dart';
 import 'project_batch_change.dart';
+import 'project_messages.dart';
 import 'project_picker_sheet.dart';
 import 'routing_destination_style.dart';
 import 'select_all_checkbox.dart';
@@ -196,7 +197,7 @@ class OutcomeSelectionBar extends ConsumerWidget {
 
 /// The bulk action that puts the selected Outcomes in one Project, or takes
 /// them out of theirs.
-class ProjectBulkAction extends ConsumerWidget {
+class ProjectBulkAction extends ConsumerStatefulWidget {
   const ProjectBulkAction({
     super.key,
     required this.selectedIds,
@@ -209,11 +210,19 @@ class ProjectBulkAction extends ConsumerWidget {
   final VoidCallback onChanged;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProjectBulkAction> createState() => _ProjectBulkActionState();
+}
+
+class _ProjectBulkActionState extends ConsumerState<ProjectBulkAction> {
+  /// A tap is still reading the selection; another would open a second sheet.
+  bool _reading = false;
+
+  @override
+  Widget build(BuildContext context) {
     return SelectionBarAction(
       icon: Icons.account_tree_outlined,
       label: 'Project',
-      onTap: () => unawaited(_pick(context, ref)),
+      onTap: () => unawaited(_pick()),
     );
   }
 
@@ -221,17 +230,29 @@ class ProjectBulkAction extends ConsumerWidget {
   ///
   /// Everything is read before the first `await`: sync can drop the last
   /// selected Outcome, and the bar with it, while the sheet is open.
-  Future<void> _pick(BuildContext context, WidgetRef ref) {
+  Future<void> _pick() {
     final actions = ref.read(projectActionsProvider);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final navigator = Navigator.of(context, rootNavigator: true);
     final router = GoRouter.maybeOf(context);
     final box = context.findRenderObject()! as RenderBox;
     final buttonRect = box.localToGlobal(Offset.zero) & box.size;
-    final ids = selectedIds.toList();
+    final ids = widget.selectedIds.toList();
+    final onChanged = widget.onChanged;
 
     Future<void> pick() async {
-      final chosen = await actions.outcomesForPlacement(ids);
+      if (_reading) return;
+      _reading = true;
+      final List<ChosenOutcome> chosen;
+      try {
+        chosen = await actions.outcomesForPlacement(ids);
+      } catch (error, stackTrace) {
+        debugPrint('Reading the selection failed: $error\n$stackTrace');
+        sayProjectNotSaved(messenger, () => unawaited(pick()));
+        return;
+      } finally {
+        _reading = false;
+      }
       // Every one of them has closed or gone: there is nothing to place.
       if (chosen.isEmpty || !navigator.mounted) return;
       final choice = await showProjectPickerSheet(

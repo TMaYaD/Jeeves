@@ -93,7 +93,8 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
           Expanded(
             child: outcomes == null
                 ? const SizedBox.shrink()
-                : _body(outcomes),
+                // The sides only: the foot keeps clear of the bottom inset.
+                : SafeArea(top: false, bottom: false, child: _body(outcomes)),
           ),
           if (name != null) _foot(),
         ],

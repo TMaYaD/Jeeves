@@ -104,22 +104,33 @@ class _AddOutcomesScreenState extends ConsumerState<AddOutcomesScreen> {
             leading: AppTitleBarLeading.close,
             onLeadingPressed: _leave,
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: TextField(
-              key: const Key('add_outcomes_search'),
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText: 'Search your open Outcomes',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
-                isDense: true,
+          Expanded(
+            // The sides only: the foot keeps clear of the bottom inset.
+            child: SafeArea(
+              top: false,
+              bottom: false,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    child: TextField(
+                      key: const Key('add_outcomes_search'),
+                      controller: _search,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        hintText: 'Search your open Outcomes',
+                        prefixIcon: Icon(Icons.search),
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: all == null ? const SizedBox.shrink() : _list(all),
+                  ),
+                ],
               ),
             ),
-          ),
-          Expanded(
-            child: all == null ? const SizedBox.shrink() : _list(all),
           ),
           _foot(name, chosenIds),
         ],

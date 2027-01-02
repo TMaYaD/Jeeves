@@ -400,6 +400,23 @@ void main() {
     await leave(tester);
   });
 
+  testWidgets('keeps clear of a cutout at either side', (tester) async {
+    await outcome('a', 'Chase the solicitor');
+    tester.view.padding = const FakeViewPadding(left: 48, right: 48);
+    await pump(tester, size: const Size(800, 390));
+
+    final rect = tester.getRect(find.text('Chase the solicitor'));
+    expect(rect.left, greaterThanOrEqualTo(48 + 16));
+    final row = tester.getRect(find
+        .ancestor(
+            of: find.text('Chase the solicitor'),
+            matching: find.byType(InkWell))
+        .first);
+    expect(row.left, greaterThanOrEqualTo(48));
+    expect(row.right, lessThanOrEqualTo(800 - 48));
+    await leave(tester);
+  });
+
   testWidgets('fits 320 dp at 130% text', (tester) async {
     await outcome('a', 'Chase the solicitor about the deeds of the house');
     await outcome('b', 'Survey report', person: 'Mr Glossop');
