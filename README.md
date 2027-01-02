@@ -136,7 +136,14 @@ installed app uses the live server. Copy both files to the other PC, then:
 2. Open `Jeeves.msix`.
 
 Trust a certificate only from someone you know: the PC will accept any app signed
-with it. Remove it when you no longer need it.
+with it.
+
+Uninstalling Jeeves does not remove the certificate. When you no longer need it,
+run this in PowerShell as administrator:
+
+```powershell
+Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=loonyb.in' | Remove-Item
+```
 
 **Uninstalling deletes everything Jeeves keeps on that PC.** Sign in and let it
 sync first; work that has not synced is lost.
