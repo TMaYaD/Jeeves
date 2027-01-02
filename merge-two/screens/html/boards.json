@@ -1,0 +1,470 @@
+[
+ {
+  "name": "Main",
+  "title": "“Merge with…” in the menu of an Outcome",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Find-All",
+  "title": "Before you type: every other Outcome, newest first",
+  "x": 440,
+  "y": 0
+ },
+ {
+  "name": "Find-Typed",
+  "title": "Typing finds it. Done Outcomes come last, under their own heading",
+  "x": 880,
+  "y": 0
+ },
+ {
+  "name": "Merge-One",
+  "title": "The usual merge: only the time estimate differs",
+  "x": 1320,
+  "y": 0
+ },
+ {
+  "name": "Confirm",
+  "title": "It always asks: the one that goes, by name, and “This cannot be undone.”",
+  "x": 1760,
+  "y": 0
+ },
+ {
+  "name": "Result",
+  "title": "Merged: the Outcome that stays, and what became of the other",
+  "x": 2200,
+  "y": 0
+ },
+ {
+  "name": "Merge-Try",
+  "title": "Try it: choose the other one, and the rest follows",
+  "x": 0,
+  "y": 1220
+ },
+ {
+  "name": "Merge-Few",
+  "title": "Some things differ. What only one of them has is one line each, under “Also kept”",
+  "x": 440,
+  "y": 1220
+ },
+ {
+  "name": "Merge-All",
+  "title": "Everything differs: the same page, longer",
+  "x": 880,
+  "y": 1220
+ },
+ {
+  "name": "Find-Same",
+  "title": "Two with the same title: the list, the Folder and the date tell them apart",
+  "x": 0,
+  "y": 3716
+ },
+ {
+  "name": "Find-None",
+  "title": "Nothing found",
+  "x": 440,
+  "y": 3716
+ },
+ {
+  "name": "Find-Only",
+  "title": "The only Outcome in Jeeves",
+  "x": 880,
+  "y": 3716
+ },
+ {
+  "name": "Merge-Nothing",
+  "title": "Nothing differs: the page still asks which one stays",
+  "x": 0,
+  "y": 4936
+ },
+ {
+  "name": "Merge-Same",
+  "title": "Two with the same title",
+  "x": 440,
+  "y": 4936
+ },
+ {
+  "name": "Confirm-Same",
+  "title": "The same title: the confirmation adds the list and the date",
+  "x": 880,
+  "y": 4936
+ },
+ {
+  "name": "Merge-Done",
+  "title": "One open, one done: Open is selected first",
+  "x": 1320,
+  "y": 4936
+ },
+ {
+  "name": "Merge-Done-Focus",
+  "title": "Done is chosen while a Focus runs on one of them",
+  "x": 1760,
+  "y": 4936
+ },
+ {
+  "name": "Merge-Ties",
+  "title": "Both in one Project: the ties that go are named first",
+  "x": 2200,
+  "y": 4936
+ },
+ {
+  "name": "Merge-Focus",
+  "title": "A Focus is running on one of them",
+  "x": 2640,
+  "y": 4936
+ },
+ {
+  "name": "Merge-Long",
+  "title": "Two long titles: in full, never cut",
+  "x": 3080,
+  "y": 4936
+ },
+ {
+  "name": "Confirm-Long",
+  "title": "The confirmation names them in full as well",
+  "x": 3520,
+  "y": 4936
+ },
+ {
+  "name": "Merge-Keyboard",
+  "title": "Two long notes with the keyboard open: the field grows to the space there is, then scrolls",
+  "x": 3960,
+  "y": 4936
+ },
+ {
+  "name": "Merge-Changed",
+  "title": "A value was changed on another device while the page was open",
+  "x": 0,
+  "y": 6156
+ },
+ {
+  "name": "Merge-Gone",
+  "title": "One of them is gone: the page closes, and nothing is merged",
+  "x": 440,
+  "y": 6156
+ },
+ {
+  "name": "Merge-Error",
+  "title": "The merge could not be saved",
+  "x": 880,
+  "y": 6156
+ },
+ {
+  "name": "Series-Select",
+  "title": "Three selected in Next: Merge is the last word in the bar",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Series-First",
+  "title": "The first two in the order of the list, and what comes after them",
+  "x": 440,
+  "y": 0
+ },
+ {
+  "name": "Series-Confirm",
+  "title": "Each merge has its own confirmation",
+  "x": 880,
+  "y": 0
+ },
+ {
+  "name": "Series-Second",
+  "title": "The second page: one side is the result of the first",
+  "x": 1320,
+  "y": 0
+ },
+ {
+  "name": "Series-End",
+  "title": "All three are one: back on the list",
+  "x": 1760,
+  "y": 0
+ },
+ {
+  "name": "Series-Stop",
+  "title": "Stopped after the first: back on the list, and what stayed as it was",
+  "x": 0,
+  "y": 1220
+ },
+ {
+  "name": "Series-One",
+  "title": "One selected: there is no Merge, as it takes two",
+  "x": 440,
+  "y": 1220
+ },
+ {
+  "name": "Capture-Menu",
+  "title": "“Merge with…” in the menu of a Capture",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Capture-Find",
+  "title": "Only Captures in the Inbox are offered",
+  "x": 440,
+  "y": 0
+ },
+ {
+  "name": "Capture-Merge",
+  "title": "The usual merge of two Captures: only the title to settle",
+  "x": 880,
+  "y": 0
+ },
+ {
+  "name": "Capture-Confirm",
+  "title": "It says what goes, and that its text stays",
+  "x": 1320,
+  "y": 0
+ },
+ {
+  "name": "Capture-Result",
+  "title": "Merged: the Capture that stays, with both texts",
+  "x": 1760,
+  "y": 0
+ },
+ {
+  "name": "Capture-Card",
+  "title": "After Clarify: the card has both texts, each with its own “Edit text”",
+  "x": 2200,
+  "y": 0
+ },
+ {
+  "name": "Capture-Inbox",
+  "title": "In the Inbox they are one row, with the earlier date",
+  "x": 2640,
+  "y": 0
+ },
+ {
+  "name": "Capture-All-Menu",
+  "title": "In Clarify all: the same menu, on the Capture in front of you",
+  "x": 0,
+  "y": 1220
+ },
+ {
+  "name": "Capture-All",
+  "title": "Merged in Clarify all: one fewer to clarify, and the same question again",
+  "x": 440,
+  "y": 1220
+ },
+ {
+  "name": "Capture-Outcome",
+  "title": "Clarified: the Outcome shows both under “Captured from 2 captures”",
+  "x": 880,
+  "y": 1220
+ },
+ {
+  "name": "Capture-Merge-All",
+  "title": "Both have a Folder and an Area, and they differ",
+  "x": 0,
+  "y": 2440
+ },
+ {
+  "name": "Capture-Titled",
+  "title": "A new title was typed: it stands first, and both texts stay as they were",
+  "x": 440,
+  "y": 2440
+ },
+ {
+  "name": "Capture-Gone",
+  "title": "Clarified on another device meanwhile: the page closes",
+  "x": 880,
+  "y": 2440
+ },
+ {
+  "name": "Capture-Only",
+  "title": "The only Capture in the Inbox",
+  "x": 1320,
+  "y": 2440
+ },
+ {
+  "name": "Habit-Menu",
+  "title": "“Merge with…” in the menu of a Habit",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Habit-Find",
+  "title": "Every other Habit, newest first. Archived ones come last",
+  "x": 440,
+  "y": 0
+ },
+ {
+  "name": "Habit-Merge",
+  "title": "The usual merge of two Habits: the repeat rule, and the streak said first",
+  "x": 880,
+  "y": 0
+ },
+ {
+  "name": "Habit-Confirm",
+  "title": "The same confirmation",
+  "x": 1320,
+  "y": 0
+ },
+ {
+  "name": "Habit-Result",
+  "title": "Merged: the Habit that stays, with the new streak",
+  "x": 1760,
+  "y": 0
+ },
+ {
+  "name": "Habit-Paused",
+  "title": "One active, one paused: Active is selected first",
+  "x": 0,
+  "y": 1220
+ },
+ {
+  "name": "Habit-Measured",
+  "title": "Done-or-not into measured: those Check-ins wait for an amount",
+  "x": 440,
+  "y": 1220
+ },
+ {
+  "name": "Habit-Waiting",
+  "title": "Merged, with Check-ins that wait for an amount",
+  "x": 880,
+  "y": 1220
+ },
+ {
+  "name": "Habit-Units",
+  "title": "Two units: one never becomes the other",
+  "x": 1320,
+  "y": 1220
+ },
+ {
+  "name": "Habit-Anchors",
+  "title": "A circle of anchors: the one that goes is named first",
+  "x": 1760,
+  "y": 1220
+ },
+ {
+  "name": "Habit-All",
+  "title": "Everything differs",
+  "x": 2200,
+  "y": 1220
+ },
+ {
+  "name": "Wide-Menu",
+  "title": "In a row’s menu, after Labels…, and with no key of its own",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Wide-Find",
+  "title": "The picker opens beside the row. Type, ↑ ↓ and Enter",
+  "x": 1520,
+  "y": 0
+ },
+ {
+  "name": "Wide-Merge",
+  "title": "The page beside the list, where the Outcome was",
+  "x": 3040,
+  "y": 0
+ },
+ {
+  "name": "Wide-Confirm",
+  "title": "The confirmation over the window. Cancel has the keyboard first",
+  "x": 4560,
+  "y": 0
+ },
+ {
+  "name": "Wide-Result",
+  "title": "Merged: the one that stays, open beside the list",
+  "x": 6080,
+  "y": 0
+ },
+ {
+  "name": "Merge-1200",
+  "title": "1200: the sidebar and two panes",
+  "x": 0,
+  "y": 1320
+ },
+ {
+  "name": "Merge-840",
+  "title": "840 with the sidebar folded: the list and the page",
+  "x": 1280,
+  "y": 1320
+ },
+ {
+  "name": "Merge-840-Open",
+  "title": "840 with the sidebar open: the page takes the list’s place",
+  "x": 2200,
+  "y": 1320
+ },
+ {
+  "name": "Wide-Select",
+  "title": "Three ticked: Merge is last in the bar under the list",
+  "x": 0,
+  "y": 2640
+ },
+ {
+  "name": "Wide-Series",
+  "title": "A selection in a wide window: the count, and the list still ticked beside it",
+  "x": 1520,
+  "y": 2640
+ },
+ {
+  "name": "Wide-Capture-Menu",
+  "title": "A Capture’s menu beside the Inbox",
+  "x": 0,
+  "y": 3960
+ },
+ {
+  "name": "Wide-Capture",
+  "title": "A Capture: the page beside the Inbox",
+  "x": 1520,
+  "y": 3960
+ },
+ {
+  "name": "Wide-Capture-Result",
+  "title": "Merged: the Capture beside the Inbox, with both texts",
+  "x": 3040,
+  "y": 3960
+ },
+ {
+  "name": "Wide-Ritual",
+  "title": "In the Weekly Review: the merged Capture, and one fewer to clarify",
+  "x": 4560,
+  "y": 3960
+ },
+ {
+  "name": "Wide-Habit",
+  "title": "A Habit: the page beside the list",
+  "x": 6080,
+  "y": 3960
+ },
+ {
+  "name": "Small-Find",
+  "title": "Finding the other one",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Small-Merge",
+  "title": "The page: short values go one below the other when they no longer fit side by side",
+  "x": 400,
+  "y": 0
+ },
+ {
+  "name": "Small-Confirm",
+  "title": "The confirmation",
+  "x": 800,
+  "y": 0
+ },
+ {
+  "name": "Small-Select",
+  "title": "The selection bar: the words go on a line of their own",
+  "x": 1200,
+  "y": 0
+ },
+ {
+  "name": "Small-Capture",
+  "title": "Two texts in the card",
+  "x": 1600,
+  "y": 0
+ },
+ {
+  "name": "Small-Habit",
+  "title": "Two Habits",
+  "x": 2000,
+  "y": 0
+ }
+]
