@@ -259,7 +259,7 @@ Rules and words that no screen shows, by the same pattern: notes only one of the
 | [#1819](https://github.com/TMaYaD/Jeeves/issues/1819): Check-ins that wait for an amount | A merge can make some, and links to the calendar (H4) |
 | [#1829](https://github.com/TMaYaD/Jeeves/issues/1829): "Edit text" | A merged Capture has one for each text, and its page has each text to change in place (T2) |
 
-Changed in the same pull request: [Wide windows and the keyboard](../wide-windows/README.md) L7, L9 and I1 with four pictures, [Projects](../projects/README.md) C6 with five, and [Guided clarify](../guided-clarify/README.md) F2, D6 and D8 with sixteen.
+Changed in the same pull request: [Wide windows and the keyboard](../wide-windows/README.md) L7, L9 and I1 with four pictures, [Projects](../projects/README.md) C6 with five, and [Guided clarify](../guided-clarify/README.md) F2 and D8 with sixteen.
 
 On `main`:
 
