@@ -6,8 +6,10 @@ import 'package:go_router/go_router.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/intent.dart';
+import 'package:jeeves/models/project_placement.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/screens/folder/folder_screen.dart';
+import 'package:jeeves/widgets/project_group_frame.dart';
 import '../helpers/record_surface_test_helpers.dart';
 import '../helpers/settle.dart';
 import '../test_helpers.dart';
@@ -75,6 +77,45 @@ void main() {
       expect(find.text('Trashed outcome'), findsNothing);
       expect(find.text('Untagged outcome'), findsNothing);
       expect(find.text('Other folder outcome'), findsNothing);
+
+      await disposeScreen(tester);
+    });
+
+    testWidgets("a Project's Outcomes stand together on the Folder's page",
+        (tester) async {
+      // One Outcome is on Next and one waits for a Person: the Folder's page
+      // shows both, and the Project has to hold them together (#1342).
+      await insertClarifiedTodo(db, id: 'n', title: 'Next outcome');
+      await _tag(db, 'n', 'proj');
+      await insertClarifiedTodo(db, id: 'w', title: 'Waiting outcome');
+      await _tag(db, 'w', 'proj');
+      await _tag(db, 'w', 'alice', type: 'person');
+      await insertClarifiedTodo(db, id: 'o', title: 'Loose outcome');
+      await _tag(db, 'o', 'proj');
+
+      final made = await db.projectDao.putOutcomeInNewProject(
+        outcomeId: 'n',
+        name: 'Move house',
+        userId: 'local',
+      );
+      final projectId = (made as Placed).change.projectId!;
+      await db.projectDao.putOutcomeInProject(
+        outcomeId: 'w',
+        projectId: projectId,
+      );
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Move house'), findsOneWidget);
+      final next = tester.getTopLeft(find.text('Next outcome'));
+      final waiting = tester.getTopLeft(find.text('Waiting outcome'));
+      final loose = tester.getTopLeft(find.text('Loose outcome'));
+      expect(next.dy, lessThan(waiting.dy));
+      expect(waiting.dy, lessThan(loose.dy));
+      // The rule parts the Project from the Outcome with no Project.
+      expect(find.byKey(projectGroupRuleKey), findsOneWidget);
 
       await disposeScreen(tester);
     });

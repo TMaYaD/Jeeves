@@ -4,9 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../database/gtd_database.dart';
+import '../../models/project_groups.dart';
 import '../../providers/place_gate_provider.dart';
+import '../../providers/projects_provider.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
+import '../../widgets/project_group_frame.dart';
 
 /// Shared list screen for all GTD views (Next, Someday/Maybe, Folder, etc.).
 ///
@@ -22,6 +25,7 @@ class GtdListScreen extends ConsumerStatefulWidget {
     this.emptySubtitle,
     this.selectable = true,
     this.showPlaceName = false,
+    this.groupByProject = false,
     this.header,
     this.emptyBuilder,
     this.selectionActions,
@@ -39,6 +43,14 @@ class GtdListScreen extends ConsumerStatefulWidget {
   /// Whether each row names the Place its Outcome is at (issue #55). Only the
   /// Next list does: the other lists are unchanged by a Place.
   final bool showPlaceName;
+
+  /// Whether the Outcomes of a Project stand together under its name, before
+  /// the Outcomes with no Project (issue #1342).
+  ///
+  /// The list arrives filtered and sorted already, so grouping moves rows
+  /// into Projects and leaves every other order alone. Off by default: only
+  /// the lists the story names group.
+  final bool groupByProject;
 
   /// A line above the list — the Next list's calm note about not knowing
   /// where the user is (issue #55).
@@ -94,6 +106,11 @@ class _GtdListScreenState extends ConsumerState<GtdListScreen> {
         ? ref.watch(currentPlaceNamesProvider)
         : const <String, String>{};
     final visibleIds = {for (final t in items) t.id};
+    // Null while the Project names are still on their way: the rows cannot be
+    // grouped without them, and a list drawn half-grouped would jump.
+    final projectNames = widget.groupByProject
+        ? projectNamesFor(ref, items)
+        : const <String, String>{};
     // An Outcome that left the list (status change, filter, sync delete) drops
     // out of the selection; an empty selection is "not in the mode".
     _selectedIds = _selectedIds.intersection(visibleIds);
@@ -121,28 +138,51 @@ class _GtdListScreenState extends ConsumerState<GtdListScreen> {
               if (widget.header != null) widget.header!,
               Expanded(
                 child: AsyncList<Todo>(
-                  asyncValue: asyncItems,
+                  asyncValue: projectNames == null
+                      ? const AsyncLoading<List<Todo>>()
+                      : asyncItems,
                   emptyIcon: widget.emptyIcon,
                   emptyTitle: widget.emptyTitle,
                   emptySubtitle: widget.emptySubtitle,
                   emptyBuilder: widget.emptyBuilder,
-                  dataBuilder: (context, items) => ListView.builder(
-                    padding: const EdgeInsets.only(top: 8, bottom: 24),
-                    itemCount: items.length,
-                    itemBuilder: (_, i) {
-                      final todo = items[i];
-                      return selectableOutcomeRow(
-                        todo: todo,
-                        selectionActive: selectionActive,
-                        selected: _selectedIds.contains(todo.id),
-                        placeName: placeNames[todo.id],
-                        onOpen: () => context.push('/task/${todo.id}'),
-                        onToggle: () => _toggle(todo.id),
-                        onEnterSelection:
-                            widget.selectable ? () => _toggle(todo.id) : null,
-                      );
-                    },
-                  ),
+                  dataBuilder: (context, items) {
+                    final rows = widget.groupByProject
+                        ? groupedByProject(
+                            items,
+                            outcomeOf: (todo) => todo,
+                            projectNames: projectNames!,
+                          )
+                        : null;
+                    return ListView.builder(
+                      padding: const EdgeInsets.only(top: 8, bottom: 24),
+                      itemCount: rows?.length ?? items.length,
+                      itemBuilder: (_, i) {
+                        final row = rows?[i];
+                        final todo = row?.item ?? items[i];
+                        final outcomeRow = selectableOutcomeRow(
+                          todo: todo,
+                          selectionActive: selectionActive,
+                          selected: _selectedIds.contains(todo.id),
+                          placeName: placeNames[todo.id],
+                          projectName: row?.projectName,
+                          showsProjectName: row?.isFirstOfProject ?? false,
+                          onOpen: () => context.push('/task/${todo.id}'),
+                          onToggle: () => _toggle(todo.id),
+                          onEnterSelection: widget.selectable
+                              ? () => _toggle(todo.id)
+                              : null,
+                        );
+                        if (row == null) return outcomeRow;
+                        return ProjectGroupFrame(
+                          isInProject: row.projectName != null,
+                          isFirstOfProject: row.isFirstOfProject,
+                          isLastOfProject: row.isLastOfProject,
+                          showsRule: row.startsNoProject,
+                          child: outcomeRow,
+                        );
+                      },
+                    );
+                  },
                 ),
               ),
             ],

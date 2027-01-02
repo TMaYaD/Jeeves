@@ -11,10 +11,13 @@ import 'package:go_router/go_router.dart';
 import 'package:jeeves/providers/inbox_provider.dart';
 import 'package:jeeves/providers/place_gate_provider.dart';
 import 'package:jeeves/providers/place_hours_provider.dart';
+import 'package:jeeves/providers/projects_provider.dart';
 import 'package:jeeves/screens/common/gtd_list_screen.dart';
 import 'package:jeeves/providers/gtd_lists_provider.dart';
 import 'package:jeeves/screens/next/next_screen.dart';
 import 'package:jeeves/screens/someday_maybe/someday_maybe_screen.dart';
+import 'package:jeeves/widgets/project_group_frame.dart';
+import 'package:jeeves/widgets/state_surfaces.dart';
 import '../test_helpers.dart';
 
 // ---------------------------------------------------------------------------
@@ -34,13 +37,43 @@ Widget _buildScreen(Stream<List<Todo>> stream) {
   );
 }
 
-Todo _todo(String id, String title) => Todo(
+/// The same, with the screen grouping by Project or not, and the Project
+/// names it groups with.
+Widget _buildGroupingScreen(
+  Stream<List<Todo>> stream, {
+  required bool groupByProject,
+  required Stream<Map<String, String>> projectNames,
+}) {
+  final provider = StreamProvider<List<Todo>>((_) => stream);
+  return ProviderScope(
+    overrides: [
+      inboxItemsProvider.overrideWith((_) => Stream.value([])),
+      projectNamesProvider.overrideWith((_) => projectNames),
+    ],
+    child: MaterialApp(
+      home: GtdListScreen(provider: provider, groupByProject: groupByProject),
+    ),
+  );
+}
+
+/// The titles of the rows, top to bottom as drawn.
+List<String> _rowTitles(WidgetTester tester) {
+  final rows = find.byType(OutcomeRow);
+  final drawn = <(double, String)>[
+    for (var i = 0; i < rows.evaluate().length; i++)
+      (tester.getTopLeft(rows.at(i)).dy, tester.widget<OutcomeRow>(rows.at(i)).title),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  return [for (final row in drawn) row.$2];
+}
+
+Todo _todo(String id, String title, {String? projectId}) => Todo(
       id: id,
       title: title,
       doneAt: null,
       createdAt: DateTime(2024, 1, 1),
       intent: 'next',
       userId: kLocalUserId,
+      projectId: projectId,
     );
 
 void main() {
@@ -168,6 +201,117 @@ void main() {
       // The selection is still there: a list that is reloading still holds
       // the rows it had.
       expect(find.byType(OutcomeSelectionBar), findsOneWidget);
+    });
+  });
+
+  group('GtdListScreen grouping by Project', () {
+    const projectNames = {'p1': 'Move house', 'p2': 'Garden'};
+    final items = [
+      _todo('a1', 'Pack', projectId: 'p1'),
+      _todo('b1', 'Mow', projectId: 'p2'),
+      _todo('a2', 'Lift', projectId: 'p1'),
+      _todo('n1', 'Buy coffee'),
+    ];
+
+    testWidgets('names the Project, keeps its rows together, then the rule', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _buildGroupingScreen(
+          Stream.value(items),
+          groupByProject: true,
+          projectNames: Stream.value(projectNames),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Each name is drawn once, on its Project's first row.
+      expect(find.text('Move house'), findsOneWidget);
+      expect(find.text('Garden'), findsOneWidget);
+      // The rows of a Project stand together, in the order the list had, and
+      // the Projects stand in the order of their first row.
+      expect(_rowTitles(tester), ['Pack', 'Lift', 'Mow', 'Buy coffee']);
+      // The rule parts the Projects from the Outcomes with no Project.
+      expect(find.byKey(projectGroupRuleKey), findsOneWidget);
+      // The line ties Lift to Pack: each of the Project's rows draws its part
+      // of it. Mow is a Project of one row, so it has none.
+      expect(find.byKey(projectGroupLineKey), findsNWidgets(2));
+    });
+
+    testWidgets("a list that does not group shows today's order", (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _buildGroupingScreen(
+          Stream.value(items),
+          groupByProject: false,
+          projectNames: Stream.value(projectNames),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Move house'), findsNothing);
+      expect(find.byKey(projectGroupRuleKey), findsNothing);
+      expect(find.byKey(projectGroupLineKey), findsNothing);
+      expect(_rowTitles(tester), ['Pack', 'Mow', 'Lift', 'Buy coffee']);
+    });
+
+    testWidgets('the list waits for the Project names', (tester) async {
+      final names = StreamController<Map<String, String>>();
+      addTearDown(names.close);
+      await tester.pumpWidget(
+        _buildGroupingScreen(
+          Stream.value(items),
+          groupByProject: true,
+          projectNames: names.stream,
+        ),
+      );
+      await tester.pump();
+
+      // Rows cannot be grouped without the names, and a half-grouped list
+      // would jump.
+      expect(find.byType(LoadingSurface), findsOneWidget);
+      expect(find.text('Pack'), findsNothing);
+
+      names.add(projectNames);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoadingSurface), findsNothing);
+      expect(find.text('Pack'), findsOneWidget);
+    });
+
+    testWidgets('Select all and a checkbox work on grouped rows', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _buildGroupingScreen(
+          Stream.value(items),
+          groupByProject: true,
+          projectNames: Stream.value(projectNames),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.text('Pack'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OutcomeSelectionBar), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('selection_bar_select_all')));
+      await tester.pumpAndSettle();
+      expect(find.text('4 selected'), findsOneWidget);
+      final rowCheckboxes = find.descendant(
+        of: find.byType(OutcomeRow),
+        matching: find.byType(Checkbox),
+      );
+      expect(rowCheckboxes, findsNWidgets(4));
+      expect(
+        tester.widgetList<Checkbox>(rowCheckboxes).every((box) => box.value!),
+        isTrue,
+      );
+
+      await tester.tap(rowCheckboxes.first);
+      await tester.pumpAndSettle();
+      expect(find.text('3 selected'), findsOneWidget);
     });
   });
 }
