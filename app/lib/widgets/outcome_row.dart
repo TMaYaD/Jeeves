@@ -26,6 +26,8 @@ class OutcomeRow extends StatelessWidget {
     this.titleStyle,
     this.backgroundColor,
     this.borderColor,
+    this.projectName,
+    this.showsProjectName = true,
     this.onTap,
     this.onLongPress,
   });
@@ -49,6 +51,19 @@ class OutcomeRow extends StatelessWidget {
 
   /// The name of the Place the Outcome is at, when the surface shows it.
   final String? placeName;
+
+  /// The name of the Outcome's Project, when the list keeps Projects together.
+  ///
+  /// Null draws the row exactly as it was: most lists show no Project.
+  final String? projectName;
+
+  /// Whether [projectName] is drawn above the title, or only said after it.
+  ///
+  /// The Project's first row in a list draws it, so that a filter can never
+  /// leave the name without an Outcome under it. Its later rows draw nothing —
+  /// the line ties them to the first — and say the name after the title, so a
+  /// screen reader is told what the line shows.
+  final bool showsProjectName;
   final bool muted;
   final bool struck;
   final bool framed;
@@ -100,7 +115,17 @@ class OutcomeRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: titleTextStyle),
+                    if (projectName != null && showsProjectName) ...[
+                      _projectNameLine(),
+                      const SizedBox(height: 2),
+                    ],
+                    Text(
+                      title,
+                      style: titleTextStyle,
+                      semanticsLabel: projectName != null && !showsProjectName
+                          ? '$title, Project $projectName'
+                          : null,
+                    ),
                     if (secondary != null) ...[
                       const SizedBox(height: 4),
                       secondary!,
@@ -175,4 +200,32 @@ class OutcomeRow extends StatelessWidget {
       child: content,
     );
   }
+
+  /// The Project's mark and name, directly above the title.
+  ///
+  /// The mark leads the name, four pixels away, and the name takes the rest
+  /// of the line so a long name still wraps. Both stand where the title
+  /// stands, inside the title's own column, clear of the rule that joins a
+  /// Project's rows — that rule stands in the row's own margin.
+  Widget _projectNameLine() => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Icon(
+        Icons.account_tree_outlined,
+        size: 14,
+        color: Color(0xFF4A5568),
+      ),
+      const SizedBox(width: 4),
+      Expanded(
+        child: Text(
+          projectName!,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF4A5568),
+          ),
+        ),
+      ),
+    ],
+  );
 }

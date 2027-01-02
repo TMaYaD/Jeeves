@@ -16,6 +16,7 @@ import 'package:jeeves/database/daos/habit_dao.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/habit_commitment.dart';
 import 'package:jeeves/models/place_area.dart';
+import 'package:jeeves/models/project_placement.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
@@ -28,6 +29,7 @@ import 'package:jeeves/screens/place_page/place_page_screen.dart';
 import 'package:jeeves/services/location_source.dart';
 import 'package:jeeves/services/notification_service.dart';
 import 'package:jeeves/widgets/outcome_multi_select.dart';
+import 'package:jeeves/widgets/project_group_frame.dart';
 
 import '../helpers/fake_location_source.dart';
 import '../test_helpers.dart';
@@ -774,6 +776,65 @@ void main() {
     }
   }, timeout: const Timeout(Duration(seconds: 120)));
 
+  testWidgets('a Place asked for again opens at its section, not where the '
+      'user left off', (tester) async {
+    final placeIds = await _seedPlaces(db);
+    // Enough Outcomes below the Place the page opens at, for the list to
+    // scroll past it.
+    for (var i = 0; i < 20; i++) {
+      final actionId = await _insertOutcome(db, 'below-$i');
+      await db.actionDao.setNamedPlace(actionId, placeIds['Charlie']!);
+    }
+    makeContainer();
+
+    final router = GoRouter(
+      initialLocation: '/places',
+      routes: [
+        GoRoute(path: '/places', builder: PlacePageScreen.buildRoute),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container!,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    try {
+      await _settle(tester);
+
+      // The page opens at Bravo, the second of the five Places.
+      router.go('/places?place=${placeIds['Bravo']}');
+      await _settle(tester);
+      expect(_atTop(tester, 'Bravo'), isTrue);
+
+      // The user reads on from there.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -380));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await _settle(tester);
+      expect(_atTop(tester, 'Bravo'), isFalse);
+
+      // Another Place, and this one again.
+      router.go('/places?place=${placeIds['Alpha']}');
+      await _settle(tester);
+      expect(_atTop(tester, 'Alpha'), isTrue);
+
+      router.go('/places?place=${placeIds['Bravo']}');
+      await _settle(tester);
+
+      // The page opens at that Place's section: it does not come back where
+      // the user left off.
+      expect(_atTop(tester, 'Bravo'), isTrue);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      // The Habit list holds the day-rollover timer; it goes with the
+      // container, inside the body, or the test fails its timer check.
+      container?.dispose();
+      container = null;
+      await tester.pumpAndSettle();
+    }
+  }, timeout: const Timeout(Duration(seconds: 120)));
+
   testWidgets('the rows of a Place above the focused one keep their order',
       (tester) async {
     final placeIds = await _seedPlaces(db);
@@ -871,6 +932,198 @@ void main() {
       await tester.pumpAndSettle();
     }
   }, timeout: const Timeout(Duration(seconds: 120)));
+
+  group('Projects on the page (issue #1342)', () {
+    /// Two Places 50 km apart. Home holds three Outcomes — two of one Project
+    /// and one with no Project — and the Office holds one Outcome of the same
+    /// Project.
+    Future<({String homeId, String officeId, String projectId})> seed() async {
+      final homeId = (await db.placeDao.createNamedPlace(
+        name: 'Home',
+        latitudeDegrees: _home.latitudeDegrees,
+        longitudeDegrees: _home.longitudeDegrees,
+        radiusMeters: 150,
+        userId: _userId,
+      ))!;
+      final officeId = (await db.placeDao.createNamedPlace(
+        name: 'Office',
+        latitudeDegrees: _elsewhere.latitudeDegrees,
+        longitudeDegrees: _elsewhere.longitudeDegrees,
+        radiusMeters: 150,
+        userId: _userId,
+      ))!;
+      for (final id in ['home-1', 'home-loose', 'home-2']) {
+        final action = await _insertOutcome(db, id);
+        await db.actionDao.setNamedPlace(action, homeId);
+      }
+      final officeAction = await _insertOutcome(db, 'office-1');
+      await db.actionDao.setNamedPlace(officeAction, officeId);
+
+      final made = await db.projectDao.putOutcomeInNewProject(
+        outcomeId: 'home-1',
+        name: 'Move house',
+        userId: _userId,
+      );
+      expect(made, isA<Placed>());
+      final projectId = (made as Placed).change.projectId!;
+      await db.projectDao.putOutcomeInProject(
+          outcomeId: 'home-2', projectId: projectId);
+      await db.projectDao.putOutcomeInProject(
+          outcomeId: 'office-1', projectId: projectId);
+      return (homeId: homeId, officeId: officeId, projectId: projectId);
+    }
+
+    /// Home's rows as the page lists them: the Project's, and those with no
+    /// Project.
+    Future<({List<String> project, List<String> loose})> homeRows(
+      String projectId,
+    ) async {
+      final listed = await groups(
+        ready: (groups) =>
+            groups.expand((group) => group.places).length == 2,
+      );
+      final home = listed
+          .expand((group) => group.places)
+          .firstWhere((place) => place.label == 'Home');
+      return (
+        project: [
+          for (final row in home.rows)
+            if (row.todo.projectId == projectId) row.todo.id,
+        ],
+        loose: [
+          for (final row in home.rows)
+            if (row.todo.projectId == null) row.todo.id,
+        ],
+      );
+    }
+
+    /// Checks that Home's section reads, top to bottom: the Project's name
+    /// over the title of its first row, the Project's rows together in the
+    /// order the page lists them, the rule, then the row with no Project.
+    void expectHomeReadsInOrder(
+      WidgetTester tester, {
+      required List<String> project,
+      required List<String> loose,
+    }) {
+      double topOfRow(String id) =>
+          tester.getTopLeft(find.byKey(Key('place_page_row_$id'))).dy;
+      expect(project, hasLength(2));
+      expect(loose, hasLength(1));
+
+      final firstRow = find.byKey(Key('place_page_row_${project.first}'));
+      final name = find.text('Move house').first;
+      expect(tester.getRect(firstRow).contains(tester.getRect(name).topLeft),
+          isTrue,
+          reason: 'the name is drawn on the Project\'s first row');
+      expect(tester.getTopLeft(name).dy,
+          lessThan(tester.getTopLeft(find.text('Outcome ${project.first}')).dy),
+          reason: 'the name stands over the title');
+
+      expect(topOfRow(project.first), lessThan(topOfRow(project.last)));
+      final ruleTop = tester.getTopLeft(find.byKey(projectGroupRuleKey)).dy;
+      expect(topOfRow(project.last), lessThan(ruleTop));
+      expect(ruleTop, lessThan(topOfRow(loose.single)));
+      // The line ties the two rows of the Project together: each draws its
+      // part of it.
+      expect(find.byKey(projectGroupLineKey), findsNWidgets(2));
+    }
+
+    Future<void> tearDownTree(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      // The Habit list holds the day-rollover timer; it goes with the
+      // container, inside the body, or the test fails its timer check.
+      container?.dispose();
+      container = null;
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a Project stands together under each of its Places',
+        (tester) async {
+      // A tall window, so both sections are drawn without scrolling.
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final seeded = await seed();
+      makeContainer();
+      final router = GoRouter(
+        initialLocation: '/places',
+        routes: [
+          GoRoute(path: '/places', builder: PlacePageScreen.buildRoute),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container!,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      try {
+        await _settle(tester);
+        await _settle(tester);
+
+        final rows = await homeRows(seeded.projectId);
+        expectHomeReadsInOrder(tester,
+            project: rows.project, loose: rows.loose);
+
+        // The same Project is named again under the Office, over its own row
+        // there.
+        expect(find.text('Move house'), findsNWidgets(2));
+        final officeRow = find.byKey(const Key('place_page_row_office-1'));
+        expect(
+            tester
+                .getRect(officeRow)
+                .contains(tester.getRect(find.text('Move house').last).topLeft),
+            isTrue);
+      } finally {
+        await tearDownTree(tester);
+      }
+    }, timeout: const Timeout(Duration(seconds: 120)));
+
+    testWidgets('a Place above the focused one still reads the right way up',
+        (tester) async {
+      final seeded = await seed();
+      makeContainer();
+      final router = GoRouter(
+        // The page opens at the Office, so Home is above the centre and is
+        // laid out in the opposite direction.
+        initialLocation: '/places?place=${seeded.officeId}',
+        routes: [
+          GoRoute(path: '/places', builder: PlacePageScreen.buildRoute),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container!,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      try {
+        await _settle(tester);
+        await _settle(tester);
+
+        final rows = await homeRows(seeded.projectId);
+
+        // Scroll up until Home's whole section is on the screen.
+        for (var i = 0; i < 10; i++) {
+          if (_onScreen(
+              tester, find.byKey(const Key('place_page_row_home-loose')))) {
+            break;
+          }
+          await tester.drag(find.byType(CustomScrollView), const Offset(0, 300));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+        await _settle(tester);
+
+        expectHomeReadsInOrder(tester,
+            project: rows.project, loose: rows.loose);
+      } finally {
+        await tearDownTree(tester);
+      }
+    }, timeout: const Timeout(Duration(seconds: 120)));
+  });
 
   group('Habits on the page', () {
     /// Pumps the page, with a stand-in for the Habit's detail route.

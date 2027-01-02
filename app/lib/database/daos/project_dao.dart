@@ -90,6 +90,17 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
       (select(projects)..where((p) => p.id.equals(projectId)))
           .watchSingleOrNull();
 
+  /// Every Project's id and name, and nothing else.
+  ///
+  /// The lists that group by Project read the names from here rather than
+  /// from [watchProjects]: that one counts Outcomes, so it answers again on
+  /// every change to an Outcome and would redraw a list whose rows did not
+  /// change.
+  Stream<Map<String, String>> watchProjectNames() =>
+      select(projects).watch().map(
+            (rows) => {for (final project in rows) project.id: project.name},
+          );
+
   /// The Outcomes of [projectId] in their groups. An open Outcome with any
   /// Person waits; every other open one can start now. A trashed Outcome that
   /// was also done counts as trashed.

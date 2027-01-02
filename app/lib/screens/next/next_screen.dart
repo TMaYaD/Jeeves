@@ -19,6 +19,8 @@ class NextScreen extends StatelessWidget {
       // Each row names the Place its Outcome is at, and the list says so
       // when Jeeves does not know where the user is (issue #55).
       showPlaceName: true,
+      // The Outcomes of a Project stand together under its name (#1342).
+      groupByProject: true,
       header: const LocationUnknownLine(),
     );
   }

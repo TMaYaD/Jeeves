@@ -20,10 +20,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../database/daos/habit_dao.dart' show HabitState;
+import '../../models/project_groups.dart';
 import '../../providers/place_page_provider.dart';
+import '../../providers/projects_provider.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
 import '../../widgets/outcome_row.dart';
+import '../../widgets/project_group_frame.dart';
 import '../habits/habit_routes.dart';
 import 'navigate_sheet.dart';
 
@@ -120,14 +123,22 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
   @override
   Widget build(BuildContext context) {
     final groups = ref.watch(placePageGroupsProvider);
+    final visibleGroups = groups.value ?? const <PlacePageGroup>[];
     final visibleIds = {
-      for (final group in groups.value ?? const <PlacePageGroup>[])
+      for (final group in visibleGroups)
         for (final place in group.places)
           for (final row in place.rows)
             row.todo.id,
     };
     _selectedIds = _selectedIds.intersection(visibleIds);
     final selectionActive = _selectedIds.isNotEmpty;
+    // Null while the Project names are still on their way: the rows cannot be
+    // grouped without them, and a list drawn half-grouped would jump.
+    final projectNames = projectNamesFor(ref, [
+      for (final group in visibleGroups)
+        for (final place in group.places)
+          for (final row in place.rows) row.todo,
+    ]);
 
     return PopScope(
       canPop: !selectionActive,
@@ -159,7 +170,9 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
                 ),
               Expanded(
                 child: AsyncList<PlacePageGroup>(
-                  asyncValue: groups,
+                  asyncValue: projectNames == null
+                      ? const AsyncLoading<List<PlacePageGroup>>()
+                      : groups,
                   emptyIcon: Icons.place_outlined,
                   emptyTitle: 'Nothing at a place',
                   emptySubtitle:
@@ -193,31 +206,8 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
                               placeId: place.placeId,
                             ),
                           ),
-                          SliverList(
-                            delegate: SliverChildBuilderDelegate(
-                              (_, i) {
-                                final row = place.rows[_rowIndex(
-                                  place.rows.length, i,
-                                  aboveCentre: _isAboveTheCentre(
-                                    entries,
-                                    place.placeId,
-                                  ),
-                                )];
-                                return selectableOutcomeRow(
-                                  key: Key('place_page_row_${row.todo.id}'),
-                                  todo: row.todo,
-                                  selectionActive: selectionActive,
-                                  selected: _selectedIds.contains(row.todo.id),
-                                  onOpen: () =>
-                                      context.push('/task/${row.todo.id}'),
-                                  onToggle: () => _toggle(row.todo.id),
-                                  onEnterSelection: () => _toggle(row.todo.id),
-                                  secondary: PlaceMarker(isOnNext: row.isOnNext),
-                                );
-                              },
-                              childCount: place.rows.length,
-                            ),
-                          ),
+                          _outcomeRowsSliver(place, entries, projectNames!,
+                              selectionActive: selectionActive),
                           if (place.habits.isNotEmpty)
                             SliverList(
                               delegate: SliverChildBuilderDelegate(
@@ -266,6 +256,55 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// The Outcome rows of one Place, with the Outcomes of a Project together
+  /// (issue #1342).
+  ///
+  /// The rows are the Place's own rows, grouped once before the delegate is
+  /// made and counted the same way as before: a section above the centre is
+  /// drawn the other way up, and keeps the order the page lists it in. Habits
+  /// are not Outcomes, so they are listed after these rows as they always
+  /// were, with no rule.
+  SliverList _outcomeRowsSliver(
+    PlacePageSection place,
+    List<PlacePageGroup> groups,
+    Map<String, String> projectNames, {
+    required bool selectionActive,
+  }) {
+    final rows = groupedByProject(
+      place.rows,
+      outcomeOf: (row) => row.todo,
+      projectNames: projectNames,
+    );
+    final aboveCentre = _isAboveTheCentre(groups, place.placeId);
+    return SliverList(
+      delegate: SliverChildBuilderDelegate(
+        (_, i) {
+          final row = rows[_rowIndex(rows.length, i, aboveCentre: aboveCentre)];
+          final todo = row.item.todo;
+          return ProjectGroupFrame(
+            isInProject: row.projectName != null,
+            isFirstOfProject: row.isFirstOfProject,
+            isLastOfProject: row.isLastOfProject,
+            showsRule: row.startsNoProject,
+            child: selectableOutcomeRow(
+              key: Key('place_page_row_${todo.id}'),
+              todo: todo,
+              selectionActive: selectionActive,
+              selected: _selectedIds.contains(todo.id),
+              projectName: row.projectName,
+              showsProjectName: row.isFirstOfProject,
+              onOpen: () => context.push('/task/${todo.id}'),
+              onToggle: () => _toggle(todo.id),
+              onEnterSelection: () => _toggle(todo.id),
+              secondary: PlaceMarker(isOnNext: row.item.isOnNext),
+            ),
+          );
+        },
+        childCount: rows.length,
       ),
     );
   }
@@ -345,8 +384,8 @@ class _SectionHeader extends StatelessWidget {
         key: Key('place_page_place_$placeId'),
         style: const TextStyle(
           fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: Color(0xFF9CA3AF),
+          fontWeight: FontWeight.w700,
+          color: Color(0xFF374151),
           letterSpacing: 0.5,
         ),
       ),

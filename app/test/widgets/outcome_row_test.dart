@@ -218,4 +218,102 @@ void main() {
       expect(find.byType(PriorityLabel), findsNothing);
     }
   });
+
+  testWidgets('a Project icon and name sit above the title and start where it does', (
+    tester,
+  ) async {
+    // With a leading widget the title moves right; the name has to follow it,
+    // so it belongs in the title's own column.
+    for (final leading in <Widget?>[null, const Icon(Icons.check)]) {
+      await tester.pumpWidget(
+        _host(
+          OutcomeRow(
+            title: 'Pack',
+            priority: null,
+            leading: leading,
+            projectName: 'Move house',
+          ),
+        ),
+      );
+
+      final name = find.text('Move house');
+      final title = find.text('Pack');
+      final icon = find.byIcon(Icons.account_tree_outlined);
+      expect(name, findsOneWidget);
+      expect(icon, findsOneWidget);
+      expect(
+        tester.getBottomLeft(name).dy,
+        lessThanOrEqualTo(tester.getTopLeft(title).dy),
+      );
+      // The icon starts where the title starts, so the Project's name and
+      // mark stand with the title and never reach into the row's margin.
+      expect(
+        tester.getTopLeft(icon).dx,
+        moreOrLessEquals(tester.getTopLeft(title).dx),
+      );
+      // The name follows the icon.
+      expect(
+        tester.getTopLeft(name).dx,
+        moreOrLessEquals(tester.getTopRight(icon).dx + 4),
+      );
+    }
+  });
+
+  testWidgets('a row without a Project is unchanged', (tester) async {
+    await tester.pumpWidget(
+      _host(OutcomeRow(title: 'Pack', priority: null)),
+    );
+
+    expect(find.byIcon(Icons.account_tree_outlined), findsNothing);
+    expect(find.bySemanticsLabel('Pack'), findsOneWidget);
+  });
+
+  testWidgets('the screen reader hears the Project before the title, then after it', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        OutcomeRow(
+          title: 'Pack',
+          priority: null,
+          projectName: 'Move house',
+        ),
+      ),
+    );
+    // The Project's first row: the name is read before the title.
+    expect(find.bySemanticsLabel('Move house'), findsOneWidget);
+    expect(find.bySemanticsLabel('Pack'), findsOneWidget);
+
+    await tester.pumpWidget(
+      _host(
+        OutcomeRow(
+          title: 'Pack',
+          priority: null,
+          projectName: 'Move house',
+          showsProjectName: false,
+        ),
+      ),
+    );
+    // A later row of the same Project: nothing is drawn, so the name is said
+    // after the title, in words.
+    expect(find.text('Move house'), findsNothing);
+    expect(find.bySemanticsLabel('Pack, Project Move house'), findsOneWidget);
+  });
+
+  testWidgets('a tap on the Project name opens the Outcome', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      _host(
+        OutcomeRow(
+          title: 'Pack',
+          priority: null,
+          projectName: 'Move house',
+          onTap: () => taps++,
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Move house'));
+    expect(taps, 1);
+  });
 }

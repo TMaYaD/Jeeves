@@ -50,6 +50,8 @@ Widget selectableOutcomeRow({
   required VoidCallback? onEnterSelection,
   String? placeName,
   Widget? secondary,
+  String? projectName,
+  bool showsProjectName = true,
   bool enabled = true,
 }) {
   return OutcomeRow(
@@ -61,6 +63,8 @@ Widget selectableOutcomeRow({
     timeEstimateMinutes: todo.timeEstimate,
     dueDate: todo.dueDate,
     placeName: placeName,
+    projectName: projectName,
+    showsProjectName: showsProjectName,
     leading: selectionActive
         ? Checkbox(value: selected, onChanged: enabled ? (_) => onToggle() : null)
         : null,
