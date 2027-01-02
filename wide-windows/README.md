@@ -125,12 +125,12 @@ More screens: [Nothing chosen: the list has the whole page](screens/Next-Closed.
 
 ## I Inbox
 
-<img src="screens/Inbox-Open.png" width="560" alt="Inbox with a Capture open: the clarify questions beside the list, each answer on a number key"> <img src="screens/Inbox-Left.png" width="560" alt="Answered: the Capture leaves the list and says what it became. Enter opens the next one">
+<img src="screens/Inbox-Open.png" width="560" alt="Inbox with a Capture open beside the list. Clarify starts its questions"> <img src="screens/Inbox-Left.png" width="560" alt="Answered: the Capture leaves the list and says what it became. Enter opens the next one">
 
-More screens: [Nothing chosen: the list has the page](screens/Inbox-Closed.png) · [840 with the sidebar folded: the list and the questions](screens/Inbox-Mid.png) · [An empty Inbox still takes a Capture](screens/Inbox-Empty.png) · [A long Capture and very many: it wraps in full in both panes. Over 50, the Banner says so](screens/Inbox-Long.png).
+More screens: [Nothing chosen: the list has the page](screens/Inbox-Closed.png) · [840 with the sidebar folded: the list and the Capture](screens/Inbox-Mid.png) · [An empty Inbox still takes a Capture](screens/Inbox-Empty.png) · [A long Capture and very many: in full in the list, three lines in its title. Over 50, the Banner says so](screens/Inbox-Long.png) · [After "Clarify": the questions, each answer on a number key](../guided-clarify/screens/Inbox-Wide-Clarify.png) · [the same at 840](../guided-clarify/screens/Inbox-Mid-Clarify.png).
 
-- **I1** The field "What's on your mind?" and "Add" stay at the top of the list. A Capture opens beside the list with its questions, in the words of [Guided clarify](../guided-clarify/README.md), at most 520 wide.
-- **I2** Answered, the Capture leaves the list and says what it became: "Clarified. Ring Tuppy is on Next." / Undo, with "Open Ring Tuppy". Enter opens the next Capture.
+- **I1** The field "What's on your mind?" and "Add" stay at the top of the list. A Capture opens beside the list as its own page, edited in place, with "Clarify" in its title bar. That starts its questions in the same pane, at most 520 wide, and Back or Esc returns to the Capture. The page and the words are in [Guided clarify](../guided-clarify/README.md), D and S.
+- **I2** Answered, the Capture leaves the list and says what it became: "Clarified. Ring Tuppy is on Next." / Undo, with "Open Ring Tuppy". Enter opens the next Capture, on its page.
 - **I3** "Clarify all" is in the list's title bar and starts the approved flow, one Capture at a time.
 - **I4** Empty: "A clear slate, sir." / "The moment anything surfaces, do let me know." The field is still there.
 
@@ -179,7 +179,7 @@ More screens: [A Break: the ring turns green and says Break, and its button skip
 More screens: [The same step at 840: the list is narrower, and still there](screens/Ritual-Mid.png) · [Narrowed below 840 in the middle of a step: the list goes, a count takes its place, and the question has not moved on](screens/Ritual-Narrow.png) · [Process Inbox: every Capture on the left. A long one wraps, and the list scrolls to keep the current one in view](screens/Ritual-Clarify.png) · [Back to one you have answered: the answer is marked, and another one replaces it](screens/Ritual-Changed.png) · [The start of a ritual: one centred column, as there is nothing to list yet](screens/Ritual-Intro.png) · [Daily Planning, one question for the whole step: one centred column](screens/Ritual-Form.png) · [A step that only shows a list: one column of readable width, nothing beside it](screens/Ritual-List.png) · [The end of a ritual: centred, one button, which has the keyboard](screens/Ritual-End.png).
 
 - **R1** Rituals have no sidebar. Building Today's Plan keeps its approved layout.
-- **R2 A step that deals with several Outcomes or Captures** lists them all on the left from 840 (304 wide; 440 from 1200), under a count: "2 of 8 settled". Each row says what was decided, or "Skipped". Choosing one goes to it. Back and Skip stay.
+- **R2 A step that deals with several Outcomes or Captures** lists them all on the left from 840 (304 wide; 440 from 1200), under a count: "2 of 8 settled". Each row says what was decided, or "Skipped". Choosing one goes to it. Back and Skip stay. In Process Inbox the Capture's card has "Edit text" ([Guided clarify](../guided-clarify/README.md), E), and a correction shows in the list too.
 - **R3 Changing an answer.** One that is answered opens with its answer marked: "You chose this. Choose another to change it."
 - **R4 When the step is finished** the list stays, so that anything can still be changed, and "Next step" has the keyboard: "That is Next, sir." / "Seven settled, one skipped. Anything on the left can still be changed."
 - **R5** The intro, a step that is one form or one summary, and the end are one centred column.
@@ -221,6 +221,8 @@ More screens: [On Now the list opens with what Now adds](screens/Keys-Now.png) �
 | | A | Starts after… |
 | | Delete | Trash |
 | | . or ⇧F10 | Its menu |
+| On a Capture that is open | E | Edit the title |
+| | ⌘Enter | Clarify |
 | On Now, as well | S | Start or Resume |
 | | W | Set the time |
 | | + | Add to Today's Plan |
@@ -239,6 +241,7 @@ More screens: [On Now the list opens with what Now adds](screens/Keys-Now.png) �
 | A question in a ritual, and the clarify questions | 1 to 9 | Choose that answer |
 | | ↑ ↓, Enter | Move in the answers, choose |
 | | S, Backspace | Skip, Back |
+| | E | Edit the text of the Capture, while its card shows it |
 | | ← → | To the list, or the answers |
 | | ⌘Enter | Next step |
 | Building Today's Plan | The keys of a list | In the Plan, in Up Next and on the timeline |
@@ -321,6 +324,8 @@ On a phone or a tablet these rows are not shown.
 - Statistics and Settings are one column, 640 wide at most (W3).
 - If the Capture key is taken when Jeeves starts, Settings carries a 1 and nothing interrupts (C5).
 
+**2027-01-02,** by the board, for [#1829](https://github.com/TMaYaD/Jeeves/issues/1829): a single Capture opens its own page, and its questions start from there (I1). The rest is in [Guided clarify](../guided-clarify/README.md), D and E.
+
 The brief's open questions: 1 is K6, 2 and 3 are M1 and M2, 4 is N3, 5 is C1, 6 is F2, and 7 is the order under "Who builds what".
 
 ## What this changes in the issues
@@ -350,6 +355,7 @@ On `main`:
 
 ## Not decided
 
+- **What is in the ⋮ menu of a Capture** (I1). See [Guided clarify](../guided-clarify/README.md#not-decided).
 - **Whether ⌃⌘J and Ctrl+Alt+J are free on a new installation of each system.** On some keyboards Ctrl+Alt also types characters. Suggested: try both on each system before building C; if one is taken, choose another with J.
 - **`jeeves --capture` does not exist yet.** Suggested: build it with C. Without it, the Linux row says only "This desktop does not let Jeeves listen for keys."
 - **Two Outcomes finished within minutes of each other, early,** could overlap on the schedule (N4). Suggested: each tile is as long as the time logged on it, at least as high as a name, and they stand side by side where they overlap.
@@ -362,4 +368,4 @@ On `main`:
 - The other parts of #85: the home-screen widget, email and messaging.
 - The running Sprint in the menu bar or tray, which is built.
 - Several Jeeves windows at once.
-- Correcting a Capture's text ([#1829](https://github.com/TMaYaD/Jeeves/issues/1829)).
+- Correcting a Capture's text ([#1829](https://github.com/TMaYaD/Jeeves/issues/1829)): it is in [Guided clarify](../guided-clarify/README.md), D and E.

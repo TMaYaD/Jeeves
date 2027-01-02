@@ -1,0 +1,96 @@
+/* Jeeves: the Capture's card and its editor. Sizes take --s, the text scale. */
+.cp{--s:1;--ctl:#A9B2C0;--mut:#5B6472;position:relative;display:flex;flex-direction:column;background:#fff;color:var(--ink);font-family:var(--font-sans);overflow:hidden;line-height:1.35}
+.cp *,.ec *,.ecd *{box-sizing:border-box}
+.cp button,.ec button,.ecd button{font-family:var(--font-sans);cursor:pointer}
+.cp .jv-icon,.ec .jv-icon,.ecd .jv-icon{flex:none}
+.cp-hd{padding:16px 20px 12px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid var(--gray-100);flex:none}
+.cp-hd>div:first-child{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.cp-hd b{font-size:calc(18px*var(--s));font-weight:700}.cp-hd span{font-size:calc(13px*var(--s));color:#5B6472}
+.cp-tb{display:flex;align-items:center;min-height:56px;padding:4px;flex:none}
+.cp-tb b{flex:1;font-size:calc(20px*var(--s));font-weight:700}
+.cp-ib{width:48px;height:48px;border:0;background:none;color:var(--gray-700);display:flex;align-items:center;justify-content:center;border-radius:2px}
+.cp-main{flex:1;min-height:0;overflow:hidden;padding:20px;display:flex;flex-direction:column;gap:12px}
+.cp-h{margin:0;font:500 calc(22px*var(--s))/1.3 var(--font-sans);color:var(--ink)}
+.cp-c{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 14px;text-align:left;background:#fff;border:1px solid var(--gray-200);border-radius:6px;font-weight:600;font-size:calc(15px*var(--s));line-height:1.3;color:var(--ink);flex:none}
+.cp-c.on{border-color:var(--jeeves-primary);background:var(--jeeves-primary-soft)}
+.cp-eb,.ec-eb{font-size:calc(11px*var(--s));font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#5B6472}
+.cp-ft{display:flex;justify-content:space-between;padding:8px 16px 16px;border-top:1px solid var(--gray-100);flex:none;background:#fff}
+.cp-t{min-height:48px;padding:0 8px;border:0;background:none;color:var(--gray-600);font-weight:600;font-size:calc(14px*var(--s));display:inline-flex;align-items:center;gap:6px}
+.cp-t.b{color:var(--jeeves-primary)}
+/* The Capture's card: the same one on every clarify screen. */
+.ec{margin:12px 20px 0;padding:2px 4px 14px 14px;background:var(--gray-50);border:1px solid var(--gray-200);border-radius:6px;flex:none;color:var(--ink);font-family:var(--font-sans);line-height:1.35}
+.ec-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px}
+.ec-ed{min-height:48px;padding:0 10px;border:0;border-radius:2px;background:none;color:var(--jeeves-primary);font-weight:700;font-size:calc(14px*var(--s,1));display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.ec-tt{padding-right:10px;font-size:calc(17px*var(--s,1));font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.ec-nt{padding-right:10px;margin-top:4px;font-size:calc(14px*var(--s,1));line-height:1.45;color:var(--gray-600);white-space:pre-line;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.ec-eb{font-size:calc(11px*var(--s,1))}
+/* The editor: a sheet on a phone, a box beside the Capture in a wide window. */
+.ec-scrim{position:absolute;inset:0;background:rgba(17,24,39,.45);z-index:30}
+.ecd{position:absolute;z-index:31;background:#fff;color:var(--ink);font-family:var(--font-sans);line-height:1.35;display:flex;flex-direction:column}
+.ecd.sh{left:0;right:0;border-radius:6px 6px 0 0}
+.ecd.bx{border:1px solid #C7CED8;border-radius:6px;box-shadow:0 12px 32px rgba(17,24,39,.18)}
+.ecd h2{margin:0;padding:18px 20px 14px;font-size:calc(18px*var(--s,1));font-weight:700;flex:none}
+.ecd-b{padding:0 20px 12px;display:flex;flex-direction:column;gap:14px;min-height:0;overflow:hidden;flex:0 1 auto}
+.ecd label{display:block;font-size:calc(13px*var(--s,1));font-weight:600;color:var(--gray-700);margin-bottom:6px}
+.ecd .f{border:1px solid #A9B2C0;border-radius:4px;padding:11px 12px;font-size:calc(16px*var(--s,1));line-height:1.4;min-height:48px;overflow-wrap:anywhere;white-space:pre-line;width:100%;background:#fff;color:var(--ink)}
+.ecd textarea.f{display:block;font-family:var(--font-sans);resize:none}
+.ecd .f.at{border:2px solid var(--jeeves-primary);padding:10px 11px}
+.ecd .f.nt{min-height:calc(23px*var(--s,1)*3 + 24px)}
+.ecd .cur{display:inline-block;width:2px;height:1.15em;background:var(--jeeves-primary);vertical-align:-.2em;margin-left:1px}
+.ecd-f{display:flex;justify-content:flex-end;gap:8px;padding:10px 20px 12px;border-top:1px solid var(--gray-200);flex:none}
+.ecd-f button{min-height:48px;padding:0 18px;border:0;border-radius:2px;background:none;color:var(--jeeves-primary);font-weight:700;font-size:calc(15px*var(--s,1))}
+.ecd-f button.p{background:var(--jeeves-primary);color:#fff;min-width:96px}
+.ecd-f .kb{margin-left:8px;font-size:11.5px;font-weight:700;border-radius:4px;padding:1px 5px;border:1px solid #C7CED8;color:#5B6472;background:#fff}
+/* The phone's own keyboard, only to show the room it leaves. */
+.kyb{position:absolute;left:0;right:0;bottom:0;z-index:32;background:#DDE1E7;padding:8px 4px;display:flex;flex-direction:column;gap:8px}
+.kyb div{display:flex;gap:5px;justify-content:center;flex:1}
+.kyb i{flex:1;max-width:34px;background:#fff;border-radius:4px;display:flex;align-items:center;justify-content:center;font:500 17px var(--font-sans);color:var(--ink)}
+.kyb i.w{max-width:none;flex:1.5;background:#C3C9D3;font-size:13px}.kyb i.sp{max-width:none;flex:5}
+/* All on one screen. */
+.cf{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.cf .ec{margin:8px 16px 0}
+.cf-in{padding:16px 16px 0;display:flex;flex-direction:column;gap:12px;flex:none}
+.cf-q{display:flex;align-items:center;gap:8px;padding:12px;background:#EFF6FF;border:1px solid #DBEAFE;border-radius:6px;font-size:calc(14px*var(--s));font-weight:600;color:#1D4ED8}
+.cf-f{position:relative;border:1px solid #A9B2C0;border-radius:4px;padding:13px 12px;font-size:calc(16px*var(--s));min-height:48px;margin-top:6px}
+.cf-f>span{position:absolute;left:8px;top:-9px;padding:0 4px;background:#fff;font-size:calc(12px*var(--s));font-weight:500;color:var(--mut);line-height:18px}
+.cf-f.n{min-height:76px}
+.cf-f .ph{color:#6B7280}
+.cf-k{display:flex;flex-wrap:wrap;gap:8px;margin-top:-4px}
+.cf-k i{font:500 calc(13px*var(--s))/1.3 var(--font-sans);color:var(--gray-600);border:1px solid #D1D5DB;border-radius:4px;padding:8px 14px}
+.cf-k.e{flex-wrap:nowrap;gap:6px}.cf-k.e i{flex:1;padding:8px 0;text-align:center}
+.cf .cp-eb{margin-top:8px}
+/* The Capture's own page, edited in place like an Outcome. */
+.cg-bar{display:flex;align-items:flex-start;padding:8px 4px;min-height:64px;flex:none}
+.cg-h{flex:1;min-width:0;padding:4px 8px 0 4px}
+.cg-ov{font-size:calc(12px*var(--s,1));font-weight:600;letter-spacing:.8px;color:#5B6472;text-transform:uppercase;line-height:16px}
+.cg-t{margin:0;font-size:calc(20px*var(--s,1));line-height:1.25;font-weight:700;overflow-wrap:anywhere;cursor:text}
+.cg-t.at,.cg-n.at{position:relative}
+.cg-t.at::after,.cg-n.at::after{content:"";position:absolute;left:0;right:0;bottom:-5px;height:2px;background:var(--jeeves-primary,#2667B7)}
+.cg .cur,.pane .cur{display:inline-block;width:2px;height:1.1em;background:var(--jeeves-primary,#2667B7);vertical-align:-.18em;margin-left:1px}
+.cg-b{flex:1;min-height:0;overflow:hidden;padding:12px 20px 0}
+.cg-n{margin:8px 0 0;font-size:calc(16px*var(--s,1));line-height:1.5;color:var(--gray-700);white-space:pre-line;overflow-wrap:anywhere;cursor:text}
+.cg-f{padding:12px 20px 20px;flex:none;background:#fff}
+.cg-f button{width:100%;min-height:52px;border:0;border-radius:2px;background:var(--jeeves-primary);color:#fff;font-weight:700;font-size:calc(16px*var(--s,1))}
+/* Lines that say what happened, and the long, unavailable and small states. */
+.ec-say{display:flex;align-items:center;gap:10px;margin:4px 16px 8px;min-height:56px;padding:6px 4px 6px 14px;border:1px solid #BFD4F5;background:var(--jeeves-primary-soft,#EFF6FF);border-radius:6px;font-size:calc(14.5px*var(--s,1));font-weight:600;line-height:1.4;color:var(--ink);flex:none}
+.ec-say>span:nth-child(2){flex:1;min-width:0}
+.ec-say.bad{border-color:#F0A9A9;background:#FEF2F2}.ec-say.bad>:first-child{color:#B91C1C}
+.ec-say button{min-height:48px;padding:0 12px;border:0;border-radius:2px;background:none;color:var(--jeeves-primary,#2667B7);font:700 calc(14px*var(--s,1)) var(--font-sans)}
+.ecd .ec-say{margin:0 0 2px}
+.ecd-er{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:calc(13px*var(--s,1));font-weight:600;color:#B91C1C}
+.ecd .f.bad{border:2px solid #B91C1C;padding:10px 11px}
+.ecd-f button.p.no{background:var(--gray-200);color:#5B6472}
+.ecd .f em,.cg-n em,.cg-t em{font-style:normal;color:#6B7280;font-weight:inherit}
+.ecd .lng{max-height:calc(22.4px*var(--s,1)*3 + 24px);overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;position:relative}
+.ecd .lng::before,.cg-t.lng::before{content:"";position:absolute;right:3px;bottom:5px;width:4px;height:34px;border-radius:2px;background:#A9B2C0}
+.ec-all{min-height:48px;margin:0 0 -14px -8px;padding:0 8px;border:0;border-radius:2px;background:none;color:var(--jeeves-primary,#2667B7);font:700 calc(14px*var(--s,1)) var(--font-sans);display:block;text-align:left}
+.cg .ec-all{margin:0 0 0 -8px}
+.ec.all .ec-tt,.ec.all .ec-nt{display:block;overflow:visible}
+.cg-t.cut{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.ec-src{display:flex;gap:10px;align-items:flex-start;min-height:48px;padding:6px 0;margin-bottom:10px;font-size:calc(13px*var(--s,1));line-height:1.4;font-weight:600;color:#5B6472}
+.ec-src u{display:block;text-decoration:none;font-weight:500;color:#1D4ED8;overflow-wrap:anywhere}
+.busy .ec-ed,.busy .cp-c,.busy .cp-t{color:#6B7280;background:none}.busy .cp-c{border-color:var(--gray-200)}.busy .cp-c .jv-icon{color:#9CA3AF!important}
+.busy .cp-c.on{background:var(--jeeves-primary-soft);border-color:var(--jeeves-primary);color:var(--ink)}
+.cg-f button.o{background:#fff;color:var(--ink);border:1px solid #A9B2C0}
+.ec-ed.here{outline:3px solid var(--ink);outline-offset:-3px;border-radius:4px}
+.wf{padding:20px 20px 0 52px}.wf .cf-in{padding:0;max-width:520px}.wf .cf-k i{font-size:14px;padding:10px 14px}
