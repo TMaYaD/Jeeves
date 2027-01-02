@@ -37,6 +37,11 @@ void main() {
     );
   });
 
+  test('the installer needs a Windows that hands a share to a desktop app', () {
+    // Version 2004. An older one could offer Jeeves and lose what is shared.
+    expect(_installerSetting('os_min_version'), '10.0.19041.0');
+  });
+
   test('the packaging tool signs nothing and offers no certificate', () {
     // Its own certificate has a public private key.
     expect(_installerSetting('sign_msix'), 'false');

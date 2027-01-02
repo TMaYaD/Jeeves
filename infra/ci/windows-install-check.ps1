@@ -1,15 +1,23 @@
 # Check the Windows installer as its user meets it (#1476): the package will not
 # install until its certificate is trusted, installs without anything a
-# developer's PC would add, is in Start and opens from there, keeps its data in
-# its package folder, and uninstalling leaves nothing behind.
+# developer's PC would add, is offered as a share target, is in Start and opens
+# from there, keeps its data in its package folder, and uninstalling leaves
+# nothing behind.
 #
 # It trusts a certificate machine-wide and empties the app's data, so it runs in
 # CI only. The certificate stays trusted for the steps that follow.
 #
-# Usage, in Windows PowerShell: infra/ci/windows-install-check.ps1 <folder>
-#   <folder>  what `make windows-installer` wrote: Jeeves.msix and Jeeves.cer
+# While the app is installed it also shares into it (windows-share-check.ps1).
+#
+# Usage, in Windows PowerShell:
+#   infra/ci/windows-install-check.ps1 <folder> -ShareCheck <share_check.exe>
+#   <folder>      what `make windows-installer` wrote: Jeeves.msix and Jeeves.cer
+#   <ShareCheck>  the built share_check program, outside the build folder
 
-param([Parameter(Mandatory = $true)][string]$Folder)
+param(
+    [Parameter(Mandatory = $true)][string]$Folder,
+    [Parameter(Mandatory = $true)][string]$ShareCheck
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -65,6 +73,19 @@ try {
     $location = $package.InstallLocation
     $packageData = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)"
     Write-Host "Installed $($package.PackageFullName) in $location"
+
+    # Offered when another app shares, and still found by a notification.
+    $extensions = @((Get-AppxPackageManifest -Package $package.PackageFullName).Package.Applications.Application.Extensions.Extension)
+    $shareTargets = @($extensions | Where-Object { $_.Category -ceq 'windows.shareTarget' })
+    if ($shareTargets.Count -ne 1) { throw "The manifest has $($shareTargets.Count) share targets, not one." }
+    $formats = @($shareTargets[0].ShareTarget.DataFormat)
+    if (($formats -join ',') -cne 'Text,WebLink,Uri,Bitmap') { throw "The share target takes '$($formats -join ',')'." }
+    if (@($shareTargets[0].ShareTarget.SupportedFileTypes.FileType) -cnotcontains '.png') {
+        throw 'The share target does not take .png files.'
+    }
+    if (@($extensions | Where-Object { $_.Category -ceq 'windows.toastNotificationActivation' }).Count -ne 1) {
+        throw 'The manifest has lost the notification entry.'
+    }
 
     # 4. Everything a program loads is in the package or part of Windows. The
     # runner has the Visual C++ runtime; a user's PC may not.
@@ -138,7 +159,11 @@ try {
         throw "The stores changed on reopening:`n$($storesAfter -join "`n")"
     }
 
-    # 8. Uninstalling leaves nothing.
+    # 8. What other apps share reaches it.
+    & (Join-Path $PSScriptRoot 'windows-share-check.ps1') `
+        -PackageFamilyName $package.PackageFamilyName -StartId $startId -ShareCheck $ShareCheck
+
+    # 9. Uninstalling leaves nothing.
     Remove-AppxPackage -Package $package.PackageFullName
     Wait-For { -not (Get-AppxPackage -Name $name) } 30 'The package is still installed.'
     Wait-For { -not (Get-StartApps | Where-Object { $_.Name -ceq 'Jeeves' }) } 30 'Start still lists Jeeves.'

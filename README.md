@@ -86,7 +86,7 @@ On any main list screen, ⌘K or `/` opens Search and ⌘N opens Capture, and th
 
 You need:
 
-- 64-bit Windows 10, version 1903 or later;
+- 64-bit Windows 10, version 2004 or later;
 - Visual Studio 2022 with the "Desktop development with C++" workload **and** its
   "C++ ATL" component;
 - Git for Windows and GNU Make;
@@ -134,6 +134,10 @@ installed app uses the live server. Copy both files to the other PC, then:
    ```
 
 2. Open `Jeeves.msix`.
+
+To add something from another app, choose its **Share** button, then **Jeeves**.
+Text, a link or an image goes to the Inbox, and Jeeves does not open. This needs
+the installed app and Windows 10 version 2004 or later.
 
 Trust a certificate only from someone you know: the PC will accept any app signed
 with it.

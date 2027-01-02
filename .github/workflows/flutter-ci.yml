@@ -43,6 +43,7 @@ on:
       - "infra/ci/windows-choose-folder.ps1"
       - "infra/ci/windows-hold-file.ps1"
       - "infra/ci/windows-install-check.ps1"
+      - "infra/ci/windows-share-check.ps1"
       - "tools/windows_installer.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
@@ -90,6 +91,7 @@ on:
       - "infra/ci/windows-choose-folder.ps1"
       - "infra/ci/windows-hold-file.ps1"
       - "infra/ci/windows-install-check.ps1"
+      - "infra/ci/windows-share-check.ps1"
       - "tools/windows_installer.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
@@ -266,6 +268,7 @@ jobs:
               - 'infra/ci/windows-app-check.ps1'
               - 'infra/ci/windows-choose-file.ps1'
               - 'infra/ci/windows-install-check.ps1'
+              - 'infra/ci/windows-share-check.ps1'
               - 'tools/windows_installer.ps1'
               - 'infra/ci/windows-single-copy-check.sh'
               - 'infra/ci/windows-sync-check.sh'
@@ -971,6 +974,18 @@ jobs:
       - run: make windows-installer
         shell: bash
 
+      # What jeeves.exe does with a share, against a real DataPackage. The
+      # program is copied away because the install check deletes the build.
+      - name: Read and queue shares
+        run: |
+          cmake --build app/build/windows/x64 --config Release --target share_check
+          if ($LASTEXITCODE -ne 0) { throw 'share_check did not build.' }
+          $check = 'app/build/windows/x64/share_check/Release/share_check.exe'
+          & $check
+          if ($LASTEXITCODE -ne 0) { throw 'share_check failed.' }
+          Copy-Item $check $env:RUNNER_TEMP
+        shell: powershell
+
       - name: Note which certificate signed it
         run: |
           $signer = (Get-PfxCertificate app/build/windows/installer/Jeeves.cer).Thumbprint
@@ -979,8 +994,8 @@ jobs:
         shell: powershell
 
       # Windows PowerShell, which has the package cmdlets.
-      - name: Install, open and uninstall it
-        run: ./infra/ci/windows-install-check.ps1 app/build/windows/installer
+      - name: Install, open, share into and uninstall it
+        run: ./infra/ci/windows-install-check.ps1 app/build/windows/installer -ShareCheck "$env:RUNNER_TEMP/share_check.exe"
         shell: powershell
 
       # The real backend, over Postgres on the runner, and two devices without a

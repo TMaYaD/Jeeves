@@ -162,7 +162,8 @@ msix_config:
   identity_name: loonyb.in.jeeves
   publisher: CN=loonyb.in
   logo_path: assets/brand/icon-source-1024.png
-  os_min_version: 10.0.18362.0
+  # Version 2004, the first that hands a share to a desktop app.
+  os_min_version: 10.0.19041.0
   # tools/windows_installer.ps1 signs. Unsigned, msix would use a certificate
   # whose private key is public.
   sign_msix: false

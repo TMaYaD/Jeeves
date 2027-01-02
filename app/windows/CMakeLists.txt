@@ -49,6 +49,9 @@ endfunction()
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
 
+# What the app does with a share from another app; the runner links it.
+add_subdirectory("share_target")
+
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 

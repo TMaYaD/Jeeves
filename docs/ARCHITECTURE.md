@@ -38,6 +38,10 @@ In place of the ongoing Focus notification, a computer shows the running Sprint
 in the menu bar, on the taskbar or in the tray, through
 [`sprint_indicator_surface.dart`](../app/lib/services/sprint_indicator_surface.dart).
 
+On Windows, a share to the installed app starts `jeeves.exe`, which queues it in
+the app's own folder and exits before Flutter starts
+([`share_activation.cpp`](../app/windows/share_target/share_activation.cpp)).
+
 The Mac's Share extension (`app/macos/ShareExtension/`) queues what is shared in
 `~/Library/Application Support/loonyb.in.jeeves.shared/`, and the app moves it
 into its own folder for the same drain Android uses

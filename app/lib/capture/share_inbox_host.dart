@@ -16,14 +16,17 @@ import 'shared_items_folder.dart';
 
 /// What the platform's app is wrapped in so shared items reach the Inbox.
 ///
-/// Android's share receiver queues straight into the app's own folder. A Mac's
-/// Share extension cannot, so there the host also collects from the shared
-/// folder. On Linux [LinuxShareIntake] queues what the runner was sent, and the
-/// host also says how that went. Nothing queues shares anywhere else.
+/// Android's share receiver queues straight into the app's own folder, and so
+/// does `jeeves.exe` when Windows starts it with a share. A Mac's Share
+/// extension cannot, so there the host also collects from the shared folder. On
+/// Linux [LinuxShareIntake] queues what the runner was sent, and the host also
+/// says how that went. Nothing queues shares anywhere else.
 Widget shareInboxHostFor({required Widget child}) {
   if (kIsWeb) return child;
   return switch (defaultTargetPlatform) {
-    TargetPlatform.android => ShareInboxHost(child: child),
+    TargetPlatform.android ||
+    TargetPlatform.windows =>
+      ShareInboxHost(child: child),
     TargetPlatform.macOS => ShareInboxHost(
         sharedItemsFolderLoader: macSharedItemsFolder,
         child: child,
