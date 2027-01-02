@@ -3851,7 +3851,6 @@ class SyncClient {
         ));
       }
       if (releasedAny) await _settleAuthorAlarms(authorMemberId, _now());
-      // After the settlement, which would otherwise close a fork at once.
       for (final row in rows) {
         final stored = await _storedAtAuthorSeq(authorMemberId, row.authorSeq!);
         if (stored == null) {
@@ -7117,7 +7116,9 @@ class SyncClient {
         IntegrityAlarmKind.authorChainFork,
         author,
       );
-      if (fork != null) {
+      // A fork over a dropped change is the only notice of it, so it waits
+      // for the User, whichever pull or answer is settling.
+      if (fork != null && (await _droppedChanges(author)).isEmpty) {
         await _settleWhenNothingUndecided(
           alarm: fork,
           kind: IntegrityAlarmKind.authorChainFork,
@@ -7129,6 +7130,27 @@ class SyncClient {
         );
       }
     });
+  }
+
+  /// The changes of [author] taken upstream that were released unmerged
+  /// because the log holds another change at their position, and that the User
+  /// has not yet refused. Rejecting the fork is what refuses them.
+  Future<List<QuarantineRow>> _droppedChanges(String? author) async {
+    if (author == null) return const [];
+    final rows = await (_db.select(_db.quarantinedOps)
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.authorMemberId.equals(author) &
+              row.resolution.equals(AlarmResolution.tookUpstream.code) &
+              row.releasedAt.isNotNull() &
+              row.resolutionProjectedAt.isNull()))
+        .get();
+    return [
+      for (final row in rows)
+        if (await _storedAtAuthorSeq(author, row.authorSeq!) case final stored?
+            when !sameBytes(stored.envelope, row.envelope))
+          row,
+    ];
   }
 
   /// Keep this device's own writes: mark them unsent again, so the next flush
@@ -7319,7 +7341,11 @@ class SyncClient {
       }
       // The snapshot is taken inside the transaction, so the rows it stamps and
       // the rows the settlement asks about are the same rows.
-      final covered = await _rowsCoveredByAlarm(current, kind);
+      final covered = [
+        ...await _rowsCoveredByAlarm(current, kind),
+        if (kind == IntegrityAlarmKind.authorChainFork)
+          ...await _droppedChanges(current.authorMemberId),
+      ];
       for (final row in covered) {
         await (_db.update(_db.quarantinedOps)
               ..where((r) => r.id.equals(row.id)))
