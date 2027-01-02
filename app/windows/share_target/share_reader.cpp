@@ -37,16 +37,24 @@ std::optional<std::wstring> NonBlank(std::wstring_view value) {
   return std::wstring(value);
 }
 
+// A sender can offer a format and then hand over nothing. Calling a method on
+// that null object is an access violation, which no `catch` stops, so every
+// object read from the sender is checked and a null one counts as absent.
+
 // The link as the sender wrote it, so that one already in the text is found.
 std::optional<std::wstring> ReadLink(const transfer::DataPackageView& view) {
   if (view.Contains(transfer::StandardDataFormats::WebLink())) {
-    return NonBlank(view.GetWebLinkAsync().get().RawUri());
+    if (const auto link = view.GetWebLinkAsync().get()) {
+      return NonBlank(link.RawUri());
+    }
   }
 // Windows calls this format old, but older apps still share links in it.
 #pragma warning(push)
 #pragma warning(disable : 4996)
   if (view.Contains(transfer::StandardDataFormats::Uri())) {
-    return NonBlank(view.GetUriAsync().get().RawUri());
+    if (const auto link = view.GetUriAsync().get()) {
+      return NonBlank(link.RawUri());
+    }
   }
 #pragma warning(pop)
   return std::nullopt;
@@ -74,22 +82,29 @@ std::vector<uint8_t> ReadBytes(
 // The first shared file that is an image, or else the shared bitmap.
 std::optional<SharedImage> ReadImage(const transfer::DataPackageView& view) {
   if (view.Contains(transfer::StandardDataFormats::StorageItems())) {
-    for (const auto& entry : view.GetStorageItemsAsync().get()) {
-      const auto file = entry.try_as<storage::StorageFile>();
-      if (!file) {
-        continue;
+    if (const auto entries = view.GetStorageItemsAsync().get()) {
+      for (const auto& entry : entries) {
+        const auto file = entry.try_as<storage::StorageFile>();
+        if (!file) {
+          continue;
+        }
+        const winrt::hstring type = file.ContentType();
+        if (::_wcsnicmp(type.c_str(), L"image/", 6) != 0) {
+          continue;
+        }
+        if (const auto stream = file.OpenReadAsync().get()) {
+          return SharedImage{ReadBytes(stream), std::wstring(type)};
+        }
       }
-      const winrt::hstring type = file.ContentType();
-      if (::_wcsnicmp(type.c_str(), L"image/", 6) != 0) {
-        continue;
-      }
-      return SharedImage{ReadBytes(file.OpenReadAsync().get()),
-                         std::wstring(type)};
     }
   }
   if (view.Contains(transfer::StandardDataFormats::Bitmap())) {
-    const auto source = view.GetBitmapAsync().get().OpenReadAsync().get();
-    return SharedImage{ReadBytes(source), std::wstring(source.ContentType())};
+    if (const auto bitmap = view.GetBitmapAsync().get()) {
+      if (const auto stream = bitmap.OpenReadAsync().get()) {
+        return SharedImage{ReadBytes(stream),
+                           std::wstring(stream.ContentType())};
+      }
+    }
   }
   return std::nullopt;
 }

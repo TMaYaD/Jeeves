@@ -90,6 +90,8 @@ void WriteToDisk(const std::filesystem::path& path, const void* data,
     DWORD written = 0;
     winrt::check_bool(
         ::WriteFile(file.get(), bytes, chunk, &written, nullptr));
+    // A write that takes nothing would otherwise be retried for ever.
+    winrt::check_bool(written > 0);
     bytes += written;
     size -= written;
   }
