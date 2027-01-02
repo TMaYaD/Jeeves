@@ -16,6 +16,7 @@
 #   make linux-release      the same, a release build against the live server
 #   make linux-bundle       package the Linux release build as a tarball
 #   make windows            run the Windows desktop build
+#   make windows-installer  build the signed Windows installer (Jeeves.msix)
 #   make emulator-android   just boot the Android emulator
 #   make emulator-ios       just boot the iOS Simulator
 
@@ -48,7 +49,7 @@ WEB_PORT   ?= 8787
 #   make linux-bundle FLUTTER_BUILD_FLAGS="--build-name=1.2.3 --build-number=42"
 FLUTTER_BUILD_FLAGS ?=
 
-.PHONY: help setup backend backend-down macos-release windows-release linux-release \
+.PHONY: help setup backend backend-down macos-release windows-release linux-release windows-installer \
         android seeker web macos iphone ios windows linux linux-bundle \
         emulator-android emulator-ios \
         detect-chromium \
@@ -204,6 +205,10 @@ windows: setup ## Run app as a Windows desktop build, against a server on localh
 
 windows-release: setup ## Run the Windows release build, against the live server
 	cd $(APP_DIR) && flutter run -d windows --release
+
+# Signed with a test certificate made on this PC; docs/RELEASES.md says more.
+windows-installer: setup ## Build the signed Windows installer (Jeeves.msix)
+	powershell -NoProfile -ExecutionPolicy Bypass -File tools/windows_installer.ps1
 
 # -----------------------------------------------------------------------------
 # Housekeeping

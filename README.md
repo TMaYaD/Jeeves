@@ -110,9 +110,53 @@ account or sign in with email and password; an account made with a Solana wallet
 cannot sign in on Windows. Jeeves can also sync through a folder of pages, such
 as an Obsidian vault. Reminders appear as Windows notifications. A running
 Sprint shows its minutes left on the taskbar button and in the tray (drag the tray
-icon out of the hidden ones to keep it in view). Import and export are not
-supported on Windows yet. Jeeves cannot show your calendar on Windows
+icon out of the hidden ones to keep it in view). Importing a Nirvana JSON file works; CSV import and export are not tested
+on Windows yet ([#1448](https://github.com/TMaYaD/Jeeves/issues/1448)). Jeeves
+cannot show your calendar on Windows
 ([why](https://github.com/TMaYaD/Jeeves/issues/1497)).
+
+### Install Jeeves on Windows
+
+An installer puts Jeeves on a PC that has no developer tools. On a PC set up as
+above, run:
+
+```sh
+make windows-installer
+```
+
+It writes `Jeeves.msix` and `Jeeves.cer` to `app/build/windows/installer`. The
+installed app uses the live server. Copy both files to the other PC, then:
+
+1. In PowerShell **as administrator**, trust the certificate:
+
+   ```powershell
+   Import-Certificate -FilePath Jeeves.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+   ```
+
+2. Open `Jeeves.msix`.
+
+Trust a certificate only from someone you know: the PC will accept any app signed
+with it.
+
+Uninstalling Jeeves does not remove the certificate. When you no longer need it,
+run this in PowerShell as administrator:
+
+```powershell
+Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=loonyb.in' | Remove-Item
+```
+
+**Uninstalling deletes everything Jeeves keeps on that PC.** Sign in and let it
+sync first; work that has not synced is lost.
+
+**If you ran `make windows` or `make windows-release` on that PC**, before
+installing: sync, close Jeeves, then delete the folder
+`%APPDATA%\loonyb.in\Jeeves` and the registry key
+`HKCU\Software\Classes\CLSID\{2630b2a3-8c95-4417-bb03-ae57f6d1e3c6}`. Otherwise
+the installed app opens the old copy's data. Never use the installed app and a
+copy run by either command on one PC: they can damage each other's data.
+
+How the installer is signed is in
+[`docs/RELEASES.md`](docs/RELEASES.md#windows-app-a-distributable-build).
 
 ## Running on Linux
 

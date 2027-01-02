@@ -62,6 +62,9 @@ make windows          # either: debug build, against a server on localhost
 make windows-release  # or: release build, against the live server
 ```
 
+`make windows-installer` builds an installer instead: see
+[Install Jeeves on Windows](../README.md#install-jeeves-on-windows).
+
 On Linux, run `make linux` from the repository root. See
 [what it needs](../README.md#running-on-linux).
 

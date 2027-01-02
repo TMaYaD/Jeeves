@@ -1,6 +1,6 @@
 /// The desktop app syncing with other devices, against a real server: the runs
 /// the Mac (issue #1440), Windows (issue #1473) and Linux (issue #1466) checks
-/// share. Each platform's
+/// share. Mac and Windows also share `notify` and `import`. Each platform's
 /// journey is built once as an app of its own and opened once per run by its
 /// script, which says which run an opening is through `JEEVES_SYNC_RUN`.
 ///
@@ -10,6 +10,10 @@
 /// - `online`: the server is back. The other device sees that work, and what it
 ///   makes appears here while the app stays open.
 /// - `join`: on an empty device again, join with the passphrase, then sign out.
+/// - `notify`: without starting the app, the system delivers a Daily Planning
+///   notification.
+/// - `import`: on an empty device, import a Nirvana export through the real
+///   open dialog, which the script answers.
 ///
 /// A run reports through [say] and then keeps the app open, for the script to
 /// end it the way a user does.
@@ -18,16 +22,31 @@ library;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jeeves/models/ritual.dart';
 import 'package:jeeves/providers/sync_status_provider.dart';
 import 'package:jeeves/screens/app_shell.dart';
+import 'package:jeeves/services/notification_service.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test/live_server/app_journey.dart';
 import 'desktop_app.dart';
 
-final Map<String, String> syncEnvironment = Platform.environment;
+Map<String, String> syncEnvironment = Platform.environment;
+
+/// Adds the settings in the file at [path], one `NAME=value` a line: for a
+/// script that cannot count on handing them over in the environment.
+void readSyncSettings(String path) {
+  syncEnvironment = {
+    ...Platform.environment,
+    for (final line in File(path).readAsLinesSync())
+      if (line.contains('='))
+        line.substring(0, line.indexOf('=')):
+            line.substring(line.indexOf('=') + 1),
+  };
+}
 
 String _given(String name) =>
     syncEnvironment[name] ?? (throw StateError('$name is not set'));
@@ -35,16 +54,17 @@ String _given(String name) =>
 /// How long founding, joining or a first sync may take.
 const Duration _serverWork = Duration(minutes: 3);
 
-/// Writes [line] for the script: to stdout, and to the file named by
-/// `JEEVES_SYNC_OUTPUT`, for a platform whose app has no stdout to read.
+/// Writes [line] for the script: to the file named by `JEEVES_SYNC_OUTPUT`, or
+/// else to stdout. A packaged Windows app may have no stdout to write to.
 Future<void> say(String line) async {
-  stdout.writeln(line);
-  await stdout.flush();
   final output = syncEnvironment['JEEVES_SYNC_OUTPUT'];
   if (output != null) {
     File(output)
         .writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
+    return;
   }
+  stdout.writeln(line);
+  await stdout.flush();
 }
 
 /// Makes this a new device: no stores, no preferences and no credentials. A PC
@@ -255,6 +275,74 @@ Future<void> _join(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 100));
   }
   await _scrollToSettingsRow(tester, 'sign_in_to_sync_tile');
+}
+
+/// On an empty device, imports a Nirvana export through the real open dialog,
+/// which the script answers.
+Future<void> importThroughDialog(WidgetTester tester) async {
+  await tapWhenReady(tester, find.text('Start fresh'));
+  await openFromDrawer(tester, 'Settings');
+  await openImport(tester);
+  await tapWhenReady(tester, find.text('Choose file'));
+  // The script now chooses the file in the dialog.
+  await say('SYNC-RUN-CHOOSE');
+  await waitFor(
+    tester,
+    find.textContaining('nirvana_small.json', skipOffstage: false),
+    timeout: const Duration(minutes: 2),
+  );
+  await tapWhenReady(tester, find.text('Import', skipOffstage: false));
+  await waitFor(tester, find.text('Import complete', skipOffstage: false));
+  await goBack(tester);
+  // What the JSON export holds.
+  await expectImportedOnce(
+    tester,
+    inbox: ['Call the plumber'],
+    next: ['Buy a tap washer'],
+  );
+}
+
+/// Schedules a Daily Planning notification and waits for the system to deliver
+/// it. The app is not started: this is about what the system takes from a
+/// release build.
+Future<void> _notify(WidgetTester tester) async {
+  requireDisposableStore();
+  await NotificationService.initialize();
+  final service = NotificationService.instance;
+  if (Platform.isMacOS) await allowProvisionalNotifications();
+
+  const id = 900;
+  final fireAt = DateTime.now().add(const Duration(seconds: 10));
+  await service.scheduleRitualNotification(
+    id: id,
+    ritual: RitualId.dailyPlanning,
+    fireAt: fireAt,
+    payload: ritualNotificationPayload(
+      RitualId.dailyPlanning,
+      edge: fireAt,
+      snoozeMinutes: 10,
+      fireAt: fireAt,
+    ),
+  );
+  await waitUntil(
+    () async => (await FlutterLocalNotificationsPlugin()
+            .getActiveNotifications())
+        .any((shown) => shown.id == id),
+    reason: 'the Daily Planning notification was never delivered',
+    timeout: const Duration(seconds: 60),
+  );
+  await service.cancelReminder(id);
+}
+
+/// Declares the run [run] as the `notify` one, which starts no app, and says
+/// whether it did.
+bool declaredNotifyRun(String? run) {
+  if (run != 'notify') return false;
+  testOnDesktop(
+    'is notified by a release build',
+    (tester) => reported(tester, run, () => _notify(tester)),
+  );
+  return true;
 }
 
 /// The runs that sync, each over the started app.

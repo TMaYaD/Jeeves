@@ -1,36 +1,40 @@
 #!/usr/bin/env bash
-# Prove that the real Windows app syncs with other devices (#1473): it founds an
-# account, keeps working while the server is gone, catches up when it returns,
-# joins again from nothing and signs out, with a second device without a screen
-# looking on. No session token, Device key or recovery passphrase may be
-# readable in AppData.
+# Prove that the installed Windows app syncs with other devices (#1473, #1476):
+# it founds an account, keeps working while the server is gone, catches up when
+# it returns, joins again from nothing and signs out, with a second device
+# without a screen looking on. It also delivers a Daily Planning notification and
+# imports a Nirvana export through the open dialog. The credentials must be in
+# the package's data and nowhere in ordinary AppData, and no session token, Device
+# key or recovery passphrase may be readable in either.
 #
 # Then, signed out, it keeps a vault folder picked through the real folder
 # dialog (#1471): taking in an edit while another program holds the page open,
 # across a restart, and after the folder is moved.
 #
-# The app is built once from app/integration_test/windows_sync_journey.dart,
-# whose runs are in sync_journey.dart and vault_journey.dart. Each run is one opening of that app, ended
-# by asking its window to close. A release build has no console to read, so the
-# app writes its lines to the file named by JEEVES_SYNC_OUTPUT.
+# The app is a package built once from
+# app/integration_test/windows_sync_journey.dart, whose runs are in
+# sync_journey.dart and vault_journey.dart. Each run is one opening of it, ended
+# by asking its window to close. Its settings are in a file named as its
+# argument, and as it has no console to read, it writes its lines to the file
+# named there.
 #
-# It empties the app's own store and credentials, so it runs in CI only. The
-# recovery passphrase it prints on a failure belongs to a throwaway account on
-# the runner's own server.
+# It empties the app's own store and credentials, so it runs in CI only, and it
+# removes the package when it ends. The recovery passphrase it prints on a
+# failure belongs to a throwaway account on the runner's own server.
 #
-# Usage, from Git Bash: infra/ci/windows-sync-check.sh <exe>
-#   <exe>  the release jeeves.exe built from the journey, relative to the
-#          current directory
+# Usage, from Git Bash: infra/ci/windows-sync-check.sh <command> <package folder>
+#   <command>         the installed app's command alias
+#   <package folder>  %LOCALAPPDATA%\Packages\<the package's family name>
 #
-# Needs the server already started (infra/ci/sync-server.sh start), and flutter
-# and uv on PATH.
+# Needs the server already started (infra/ci/sync-server.sh start), flutter and
+# uv on PATH, and RUNNER_TEMP.
 #
 # Exit status: 0 when every check passed, 1 when one failed, 2 when called
 # wrongly or outside CI.
 set -euo pipefail
 
-if [ "$#" -ne 1 ]; then
-  echo "usage: $0 <exe>" >&2
+if [ "$#" -ne 2 ]; then
+  echo "usage: $0 <command> <package folder>" >&2
   exit 2
 fi
 if [ "${CI:-}" != "true" ]; then
@@ -38,10 +42,12 @@ if [ "${CI:-}" != "true" ]; then
   exit 2
 fi
 
-exe="$1"
+app_command="$(cygpath -u "$1")"
+package_dir="$(cygpath -u "$2")"
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 app_dir="${script_dir}/../../app"
-work_dir="$(mktemp -d)"
+# Outside AppData, where the installed app's writes would be redirected.
+work_dir="$(mktemp -d -p "$(cygpath -u "${RUNNER_TEMP:?}")")"
 
 email="sync-check-$(date +%s)@example.com"
 password="throwaway-password"
@@ -53,18 +59,30 @@ run_output=""
 hold_pid=""
 release_file="${work_dir}/release"
 
-running() { kill -0 "$1" 2>/dev/null; }
+# The app is not a child of this shell, so it is known by its Windows id.
+jeeves_pid() {
+  tasklist //FI "IMAGENAME eq jeeves.exe" //FO CSV //NH |
+    sed -n 's/^"jeeves\.exe","\([0-9]*\)".*/\1/p' | head -n 1
+}
+
+running() { tasklist //FI "PID eq $1" //NH | grep -i 'jeeves.exe' >/dev/null; }
 ended() { ! running "$1"; }
+started() {
+  app_pid="$(jeeves_pid)"
+  [ -n "$app_pid" ]
+}
 
 clean_up() {
-  if [ -n "$app_pid" ] && running "$app_pid"; then
-    taskkill //F //T //PID "$(cat "/proc/${app_pid}/winpid")" >/dev/null || true
+  if [ -n "$(jeeves_pid)" ]; then
+    taskkill //F //IM jeeves.exe >/dev/null || true
   fi
   # The process that holds a page open lets go when this file is there.
   if [ -n "$hold_pid" ]; then
     : >"$release_file"
     wait "$hold_pid" || true
   fi
+  powershell -NoProfile -Command \
+    'Get-AppxPackage -Name loonyb.in.jeeves | Remove-AppxPackage' || true
   rm -rf "$work_dir"
 }
 trap clean_up EXIT
@@ -96,13 +114,21 @@ open_run() {
   launch_count=$((launch_count + 1))
   run_output="${work_dir}/run-${launch_count}.out"
   : >"$run_output"
-  JEEVES_SYNC_RUN="$1" \
-    JEEVES_SYNC_OUTPUT="$(cygpath -w "$run_output")" \
-    JEEVES_SYNC_EMAIL="$email" \
-    JEEVES_SYNC_PASSWORD="$password" \
-    JEEVES_SYNC_PASSPHRASE="$passphrase" \
-    "$exe" >"${work_dir}/run-${launch_count}.console" 2>&1 </dev/null &
-  app_pid=$!
+  [ -z "$(jeeves_pid)" ] || fail "Jeeves was already running before the run $1."
+  # `start`, as Git Bash does not run a command alias itself.
+  # In a file named to the app, whose environment is not relied on.
+  local settings="${work_dir}/settings-${launch_count}"
+  printf '%s\n' \
+    "CI=${CI}" \
+    "JEEVES_SYNC_RUN=$1" \
+    "JEEVES_SYNC_OUTPUT=$(cygpath -w "$run_output")" \
+    "JEEVES_SYNC_EMAIL=${email}" \
+    "JEEVES_SYNC_PASSWORD=${password}" \
+    "JEEVES_SYNC_PASSPHRASE=${passphrase}" >"$settings"
+  cmd //c start "" "$(cygpath -w "$app_command")" "$(cygpath -w "$settings")" \
+    >"${work_dir}/run-${launch_count}.console" 2>&1 </dev/null ||
+    fail "Could not start ${app_command}."
+  wait_up_to 60 started || fail "No jeeves process within 60 seconds of starting the run $1."
 }
 
 # Waits up to $2 seconds for the open app to write the line starting $1.
@@ -124,7 +150,7 @@ await_line() {
 # Without /F the window is asked to close, as a user does. The next run may start
 # only once this copy has ended: until then a new one exits at once.
 close_app() {
-  taskkill //PID "$(cat "/proc/${app_pid}/winpid")" >/dev/null ||
+  taskkill //PID "$app_pid" >/dev/null ||
     fail "The app would not take a close request."
   wait_up_to 30 ended "$app_pid" || fail "Jeeves was still running 30 seconds after it was asked to close."
   app_pid=""
@@ -221,7 +247,16 @@ page_rewritten() {
   [ "$now" != "$1" ]
 }
 
-[ -f "$exe" ] || fail "No app at ${exe}."
+# Matched by name, not tested as a file: an alias is a link of a kind Git Bash
+# cannot follow.
+command_is_there() {
+  local entry
+  for entry in "$(dirname "$app_command")"/*; do
+    [ "${entry##*/}" != "$(basename "$app_command")" ] || return 0
+  done
+  return 1
+}
+command_is_there || fail "No command at ${app_command}."
 
 echo "CHECK: found an account on the PC"
 open_run found
@@ -235,15 +270,20 @@ echo "CHECK: a second device joins and sees what was made before there was an ac
 second_device found
 echo "OK: the Capture, the Outcome, the day's plan and the computer name arrived"
 
-echo "CHECK: the credentials are not readable in AppData"
-app_data="$(cygpath -u "$APPDATA")/loonyb.in"
-local_app_data="$(cygpath -u "$LOCALAPPDATA")/loonyb.in"
-searched=("$app_data")
-if [ -d "$local_app_data" ]; then
-  searched+=("$local_app_data")
-fi
-[ -f "${app_data}/Jeeves/flutter_secure_storage.dat" ] ||
-  fail "No credential file in ${app_data}/Jeeves."
+echo "CHECK: the credentials are in the package's data only, and not readable"
+# The package's own copy of AppData, which uninstalling removes.
+searched=("${package_dir}/LocalCache")
+[ -n "$(find "${searched[0]}" -name flutter_secure_storage.dat)" ] ||
+  fail "No credential file in ${searched[0]}."
+# The real AppData, where a file would outlive the app.
+for folder in "$(cygpath -u "$APPDATA")/loonyb.in" \
+  "$(cygpath -u "$LOCALAPPDATA")/loonyb.in"; do
+  if [ -d "$folder" ]; then
+    [ -z "$(find "$folder" -name flutter_secure_storage.dat)" ] ||
+      fail "A credential file is in ${folder}, outside the package."
+    searched+=("$folder")
+  fi
+done
 # How every JWT starts.
 expect_unreadable "A session token" 'eyJhbGciOi' "${searched[@]}"
 expect_unreadable "A Device key" 'sign_seed' "${searched[@]}"
@@ -310,3 +350,21 @@ await_line "SYNC-RUN-PASSED vault-moved" 300
 close_app
 [ ! -e "$vault_dir" ] || fail "The app wrote where the folder was: $(ls -R "$vault_dir")"
 echo "OK: offered to choose again, and carried on in the moved folder"
+
+echo "CHECK: the installed app delivers a Daily Planning notification"
+open_run notify
+await_line "SYNC-RUN-PASSED notify" 300
+close_app
+echo "OK: delivered"
+
+echo "CHECK: the installed app imports a Nirvana export through the open dialog"
+cp "${app_dir}/test/fixtures/nirvana_small.json" "$work_dir"
+open_run import
+await_line "SYNC-RUN-CHOOSE" 600
+powershell -NoProfile -ExecutionPolicy Bypass \
+  -File "$(cygpath -w "${script_dir}/windows-choose-file.ps1")" \
+  "$(cygpath -w "${work_dir}/nirvana_small.json")" ||
+  fail "Could not choose the file in the open dialog."
+await_line "SYNC-RUN-PASSED import" 600
+close_app
+echo "OK: the Inbox items and the Next tasks each appear once"
