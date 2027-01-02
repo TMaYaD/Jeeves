@@ -5,6 +5,8 @@ library;
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,7 +19,14 @@ import 'package:jeeves/widgets/select_all_checkbox.dart';
 import '../test_helpers.dart';
 
 void main() {
-  setUpAll(configureSqliteForTests);
+  setUpAll(() async {
+    configureSqliteForTests();
+    // The app's own font. The default test font draws every glyph wider than
+    // Manrope does, so a row that fits in it says nothing about a phone.
+    final manrope = FontLoader('Manrope')
+      ..addFont(rootBundle.load('assets/fonts/Manrope-VariableFont_wght.ttf'));
+    await manrope.load();
+  });
 
   late GtdDatabase db;
   var selectAllCalls = 0;
@@ -113,5 +122,108 @@ void main() {
     );
 
     handle.dispose();
+  });
+
+  group('the actions', () {
+    Future<void> pumpNarrow(
+      WidgetTester tester, {
+      required String extra,
+      required double textScale,
+    }) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          folderTagsProvider.overrideWith((ref) => Stream.value(const <Tag>[])),
+        ],
+        child: MaterialApp(
+          theme: ThemeData(fontFamily: 'Manrope'),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: OutcomeSelectionBar(
+              selectedIds: const {'a'},
+              allIds: const {'a', 'b'},
+              onClear: () {},
+              onSelectAll: () {},
+              extraActions: [
+                if (extra == 'Sublist')
+                  const SublistBulkAction(selectedIds: {'a'})
+                else
+                  SelectionBarAction(
+                      icon: Icons.near_me_outlined, label: extra, onTap: () {}),
+              ],
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+    }
+
+    /// Unmounts the bar and lets the database streams close.
+    Future<void> unmount(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+
+    for (final extra in ['Sublist', 'Navigate']) {
+      final words = ['Folder', 'Project', 'Labels', 'Status', extra];
+
+      testWidgets('with $extra, five words in full on one line at 320 dp '
+          'and 130%', (tester) async {
+        await pumpNarrow(tester, extra: extra, textScale: 1.3);
+
+        expect(tester.takeException(), isNull);
+        final tops = <double>{};
+        for (final word in words) {
+          final paragraph =
+              tester.renderObject<RenderParagraph>(find.text(word));
+          final lines = {
+            for (final box in paragraph.getBoxesForSelection(
+                TextSelection(baseOffset: 0, extentOffset: word.length)))
+              box.top,
+          };
+          expect(lines, hasLength(1), reason: '$word is on one line');
+          expect(paragraph.size.width,
+              greaterThanOrEqualTo(
+                  paragraph.getMaxIntrinsicWidth(double.infinity).floor()),
+              reason: '$word is not cut');
+          final rect = tester.getRect(find.text(word));
+          expect(rect.left, greaterThanOrEqualTo(0));
+          expect(rect.right, lessThanOrEqualTo(320));
+          tops.add(rect.top);
+
+          final action =
+              find.ancestor(of: find.text(word), matching: find.byType(InkWell));
+          final target = tester.getSize(action.first);
+          expect(target.width, greaterThanOrEqualTo(48));
+          expect(target.height, greaterThanOrEqualTo(52));
+          final glyph = find.descendant(
+              of: action.first, matching: find.byType(Icon));
+          expect(tester.getRect(glyph).bottom, lessThanOrEqualTo(rect.top),
+              reason: '$word stands under its glyph');
+        }
+        expect(tops, hasLength(1), reason: 'the five share one line');
+        await unmount(tester);
+      });
+
+      testWidgets('with $extra, the actions wrap at 200% with no overflow',
+          (tester) async {
+        await pumpNarrow(tester, extra: extra, textScale: 2);
+
+        expect(tester.takeException(), isNull);
+        for (final word in words) {
+          final rect = tester.getRect(find.text(word));
+          expect(rect.left, greaterThanOrEqualTo(0));
+          expect(rect.right, lessThanOrEqualTo(320));
+        }
+        await unmount(tester);
+      });
+    }
   });
 }

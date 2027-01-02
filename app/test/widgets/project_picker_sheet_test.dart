@@ -44,6 +44,7 @@ void main() {
     WidgetTester tester,
     List<ProjectWithCounts> projects, {
     String? currentProjectId,
+    List<ChosenOutcome>? chosen,
     double textScale = 1,
     Size size = const Size(400, 800),
   }) async {
@@ -65,7 +66,8 @@ void main() {
             builder: (context) => TextButton(
               onPressed: () async => choices.add(await showProjectPickerSheet(
                   context,
-                  currentProjectId: currentProjectId)),
+                  currentProjectId: currentProjectId,
+                  chosen: chosen)),
               child: const Text('open'),
             ),
           ),
@@ -301,4 +303,100 @@ void main() {
       expect(choices.single, isExpected);
     });
   }
+
+  group('for several Outcomes', () {
+    ChosenOutcome outcome(String title, [String? projectId]) =>
+        (id: title, title: title, projectId: projectId);
+
+    final projects = [
+      _project('Move house', openCount: 2),
+      _project('Village concert', openCount: 1),
+    ];
+    Finder ticked() => find.byIcon(Icons.radio_button_checked);
+
+    testWidgets('with none in a Project: the question and the names',
+        (tester) async {
+      await open(tester, projects,
+          chosen: [outcome('Get quotes'), outcome('Pack')]);
+
+      expect(
+          find.text('What would you call the whole thing?'), findsOneWidget);
+      expect(find.text('For Get quotes and Pack'), findsOneWidget);
+      expect(ticked(), findsNothing);
+      expect(takeOut(), findsNothing);
+    });
+
+    testWidgets('with no Projects at all it speaks of them', (tester) async {
+      await open(tester, const [],
+          chosen: [outcome('Get quotes'), outcome('Pack')]);
+
+      expect(find.text('These Outcomes could be the first of one.'),
+          findsOneWidget);
+    });
+
+    testWidgets('all in one: it is ticked and can be left', (tester) async {
+      await open(tester, projects, chosen: [
+        outcome('Get quotes', 'Village concert'),
+        outcome('Pack', 'Village concert'),
+      ]);
+
+      expect(find.text('Project'), findsOneWidget);
+      expect(ticked(), findsOneWidget);
+      await tester.tap(find.text('Take them out of Village concert'));
+      await tester.pumpAndSettle();
+      expect(choices.single, isA<TakeOutOfProject>());
+    });
+
+    testWidgets('one Project and none: nothing is ticked', (tester) async {
+      await open(tester, projects, chosen: [
+        outcome('Get quotes', 'Village concert'),
+        outcome('Pack'),
+      ]);
+
+      expect(
+          find.text(
+              '2 Outcomes: from Village concert and one with no Project.'),
+          findsOneWidget);
+      expect(ticked(), findsNothing);
+      expect(find.text('Take them out of Village concert'), findsOneWidget);
+    });
+
+    testWidgets('two Projects: neither ticked, both named', (tester) async {
+      await open(tester, projects, chosen: [
+        outcome('Get quotes', 'Village concert'),
+        outcome('Pack', 'Move house'),
+      ]);
+
+      expect(
+          find.text(
+              '2 Outcomes: from Village concert and from Move house.'),
+          findsOneWidget);
+      expect(ticked(), findsNothing);
+      expect(find.text('Take them out of their Projects'), findsOneWidget);
+    });
+
+    testWidgets('long names fit 320 dp with text at 130%, keyboard up',
+        (tester) async {
+      final long = ('A very long Project name ' * 4).substring(0, 100);
+      final other = ('Another long Project name ' * 4).substring(0, 100);
+      await open(
+        tester,
+        [_project(long, openCount: 3), _project(other), ..._projects(8)],
+        chosen: [outcome(long, long), outcome(other, other), outcome(long)],
+        textScale: 1.3,
+        size: const Size(320, 700),
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      // The long line scrolls away with the title, and the field is still
+      // there to type in.
+      await tester.drag(
+          find.byType(CustomScrollView), const Offset(0, -1000));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('project_picker_field')).hitTestable(),
+          findsOneWidget);
+    });
+  });
 }

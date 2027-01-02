@@ -171,11 +171,13 @@ void main() {
     expect(find.text('How to begin one'), findsOneWidget);
     expect(find.text('Tap “No Project” and name one'), findsOneWidget);
     expect(find.text('On any Outcome'), findsOneWidget);
+    expect(
+        find.text('Select a few Outcomes, then Project'), findsOneWidget);
+    expect(find.text('In any list, with a long press'), findsOneWidget);
     expect(find.text('Go to Next'), findsOneWidget);
     expect(shownLines(tester), hasLength(1));
     // The ways are the ones that work now: no way that does not exist is named.
     expect(find.textContaining('Add next step'), findsNothing);
-    expect(find.textContaining('Select a few'), findsNothing);
     expect(find.textContaining('Name several'), findsNothing);
   });
 

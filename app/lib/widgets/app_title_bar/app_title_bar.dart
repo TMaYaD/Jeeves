@@ -171,6 +171,15 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
               ? (onLeadingPressed ?? () => Navigator.of(context).pop())
               : null,
         );
+      case AppTitleBarLeading.close:
+        return IconButton(
+          key: appTitleBarLeadingKey,
+          icon: const Icon(Icons.close, color: _iconColor),
+          tooltip: leadingTooltip ?? 'Close',
+          onPressed: leadingEnabled
+              ? (onLeadingPressed ?? () => Navigator.of(context).pop())
+              : null,
+        );
       case AppTitleBarLeading.drawer:
         return IconButton(
           key: appTitleBarLeadingKey,

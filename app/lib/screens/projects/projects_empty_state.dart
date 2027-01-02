@@ -27,6 +27,11 @@ const projectBeginnings = <(IconData, String, String)>[
     'Tap “No Project” and name one',
     'On any Outcome',
   ),
+  (
+    Icons.check_box_outlined,
+    'Select a few Outcomes, then Project',
+    'In any list, with a long press',
+  ),
 ];
 
 final _random = Random();

@@ -14,14 +14,14 @@ import 'package:go_router/go_router.dart';
 
 import '../database/gtd_database.dart' show Todo;
 import '../providers/projects_provider.dart';
+import 'project_messages.dart';
 import 'project_picker_sheet.dart';
 
-const projectChangedSnackBarKey = Key('project_changed');
-const projectNotSavedSnackBarKey = Key('project_not_saved');
-
-/// Shown when a Project write did not happen.
-const projectNotSavedMessage =
-    'That change was not saved. Nothing was altered.';
+export 'project_messages.dart'
+    show
+        projectChangedSnackBarKey,
+        projectNotSavedMessage,
+        projectNotSavedSnackBarKey;
 
 /// What there is to say about a change, and what can be done about it.
 typedef _Notice = ({
@@ -294,17 +294,14 @@ class _ProjectChange {
   }
 }
 
-void _showSnackBar(ScaffoldMessengerState messenger, _Notice notice) {
-  if (!messenger.mounted) return;
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
+void _showSnackBar(ScaffoldMessengerState messenger, _Notice notice) =>
+    showProjectSnackBar(
+      messenger,
       key: notice.key,
-      content: Text(notice.message),
-      action: SnackBarAction(
-          label: notice.actionLabel, onPressed: notice.onAction),
-    ));
-}
+      message: notice.message,
+      actionLabel: notice.actionLabel,
+      onAction: notice.onAction,
+    );
 
 class _NoticeUnderLine extends StatelessWidget {
   const _NoticeUnderLine({required this.notice, required this.onAction});

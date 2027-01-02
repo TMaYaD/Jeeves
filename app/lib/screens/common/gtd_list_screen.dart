@@ -53,7 +53,7 @@ class GtdListScreen extends ConsumerStatefulWidget {
   /// are not read.
   final WidgetBuilder? emptyBuilder;
 
-  /// The screen's own actions on the selection bar, after the three bulk
+  /// The screen's own actions on the selection bar, after the bulk
   /// ones, built with the ids that are selected. Most screens have none.
   ///
   /// A builder rather than a list of widgets: the selection lives in this

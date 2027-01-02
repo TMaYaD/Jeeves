@@ -975,6 +975,22 @@ void main() {
       expect(only(todosCollection).fields, {'project_id': null});
       expect(capture.forCollection(projectsCollection), isEmpty);
     });
+
+    test('a batch captures one op per changed Outcome', () async {
+      final first = await seedOutcome();
+      final second = await seedOutcome(id: 'outcome-2');
+
+      await db.projectDao.putOutcomesInNewProject(
+          [first, second], 'Move house', _userId,
+          now: _ts);
+
+      expect(capture.forCollection(projectsCollection), hasLength(1));
+      final outcomeOps = capture.forCollection(todosCollection);
+      expect([for (final op in outcomeOps) op.entityId], [first, second]);
+      for (final op in outcomeOps) {
+        expect(op.fields.keys, ['project_id']);
+      }
+    });
   });
 
   group('tag_dao', () {

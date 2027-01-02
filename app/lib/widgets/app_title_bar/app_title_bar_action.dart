@@ -74,4 +74,11 @@ class AppTitleBarFilter {
 
 /// What the bar's leading slot does. Passed in by the screen, never inferred
 /// from router state: the bar must stay a pure function of its parameters.
-enum AppTitleBarLeading { back, drawer, none }
+enum AppTitleBarLeading {
+  back,
+
+  /// The close mark of a page that is left without choosing anything.
+  close,
+  drawer,
+  none,
+}

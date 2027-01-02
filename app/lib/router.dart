@@ -19,6 +19,7 @@ import 'screens/inbox/inbox_screen.dart';
 import 'screens/next/next_screen.dart';
 import 'screens/folder/folder_screen.dart';
 import 'screens/periodic_review/periodic_review_screen.dart';
+import 'screens/project/add_outcomes_screen.dart';
 import 'screens/project/project_screen.dart';
 import 'screens/projects/projects_screen.dart';
 import 'screens/place_management/place_management_screen.dart';
@@ -262,6 +263,12 @@ final appRouter = GoRouter(
       path: '/projects/:id',
       builder: (context, state) =>
           ProjectScreen(projectId: state.pathParameters['id']!),
+    ),
+    // "Add Outcomes", pushed from that page (#1775).
+    GoRoute(
+      path: '/projects/:id/add',
+      builder: (context, state) =>
+          AddOutcomesScreen(projectId: state.pathParameters['id']!),
     ),
     GoRoute(
       path: '/habits/new',

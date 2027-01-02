@@ -93,10 +93,37 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
           Expanded(
             child: outcomes == null
                 ? const SizedBox.shrink()
-                : SafeArea(top: false, child: _body(outcomes)),
+                // The sides only: the foot keeps clear of the bottom inset.
+                : SafeArea(top: false, bottom: false, child: _body(outcomes)),
           ),
+          if (name != null) _foot(),
         ],
       ),
+    );
+  }
+
+  /// Below the scrolling part and above the system inset, so it is always in
+  /// reach.
+  Widget _foot() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(height: 1),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: OutlinedButton.icon(
+              key: const Key('project_add_outcomes'),
+              icon: const Icon(Icons.add),
+              label: const Text('Add Outcomes'),
+              onPressed: () => unawaited(
+                  context.push('/projects/${widget.projectId}/add')),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -154,11 +181,21 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
             trashed.isEmpty)
           Padding(
             padding: const EdgeInsets.all(32),
-            child: Text(
-              _emptyLine,
-              key: const Key('project_empty'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 14, color: _quiet),
+            child: Column(
+              children: [
+                Text(
+                  _emptyLine,
+                  key: const Key('project_empty'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 14, color: _quiet),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Bring in Outcomes you already have.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, color: _quiet),
+                ),
+              ],
             ),
           ),
         if (done.isNotEmpty)
