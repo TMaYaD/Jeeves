@@ -104,7 +104,7 @@ void main() {
     expect(await service.requestPermissions(), isFalse);
   });
 
-  test('there is no location, address lookup, calendar or arrival', () {
+  test('there is no location, address lookup, calendar or arrival', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
 
@@ -112,7 +112,7 @@ void main() {
         isFalse);
     expect(container.read(addressGeocoderProvider).supportsAddressLookup,
         isFalse);
-    expect(container.read(calendarSourceProvider).isSupported, isFalse);
+    expect(await container.read(calendarSourceProvider).isAvailable(), isFalse);
     expect(arrivalNotificationsSupported, isFalse);
   });
 }

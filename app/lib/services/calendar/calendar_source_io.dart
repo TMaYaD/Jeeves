@@ -3,13 +3,14 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 
 import 'calendar_types.dart';
+import 'linux_calendar_source.dart';
 
 /// Handled by `CalendarPlugin.kt`. Named here so a test can script it.
 const MethodChannel calendarChannel = MethodChannel('jeeves/calendar');
 
 /// Reads the Android calendar provider through `CalendarPlugin.kt`.
 ///
-/// Only Android has the handler, so only Android is supported. A call that
+/// Only Android has the handler, so it is available only there. A call that
 /// finds no handler answers with [MissingPluginException], which means "no
 /// calendar here".
 ///
@@ -21,7 +22,8 @@ class _ChannelCalendarSource implements CalendarSource {
   const _ChannelCalendarSource();
 
   @override
-  bool get isSupported => defaultTargetPlatform == TargetPlatform.android;
+  Future<bool> isAvailable() async =>
+      defaultTargetPlatform == TargetPlatform.android;
 
   @override
   Future<bool> requestPermission() async {
@@ -70,5 +72,8 @@ class _ChannelCalendarSource implements CalendarSource {
   }
 }
 
+/// A Linux desktop is read over D-Bus, Android through its channel.
 CalendarSource createPlatformCalendarSource() =>
-    const _ChannelCalendarSource();
+    defaultTargetPlatform == TargetPlatform.linux
+        ? LinuxCalendarSource()
+        : const _ChannelCalendarSource();

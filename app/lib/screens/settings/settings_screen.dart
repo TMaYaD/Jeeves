@@ -79,6 +79,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _vaultPickerPending = false;
 
   @override
+  void initState() {
+    super.initState();
+    // The day timeline under this screen holds the last answer. Asked after
+    // the frame: a provider cannot be invalidated while widgets are building.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.invalidate(calendarAvailableProvider);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final devUnlocked = ref.watch(devOptionsUnlockedProvider);
     return Scaffold(
@@ -1034,7 +1044,7 @@ class _FocusSessionPlanningSettings extends ConsumerWidget {
           ),
           onTap: () => _pickDefaultTimeEstimate(context, ref, settings),
         ),
-        if (ref.watch(calendarSourceProvider).isSupported)
+        if (ref.watch(calendarAvailableProvider).asData?.value == true)
         SwitchListTile(
           key: const Key('calendar_timeline_toggle'),
           secondary: const Icon(Icons.calendar_today_outlined,

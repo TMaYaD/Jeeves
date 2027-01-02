@@ -189,6 +189,9 @@ Jeeves can also sync through a folder of pages, such as an Obsidian vault.
 Choosing the folder needs a desktop portal (`xdg-desktop-portal` with its GTK or
 KDE part), which GNOME and KDE Plasma normally install.
 
+Daily Planning offers your calendar where Evolution Data Server, the calendar
+store GNOME Calendar uses, is installed. Jeeves only reads it.
+
 Tokens and keys are kept in your keyring. Once it is unlocked, any program you run
 can read them. A keyring with a blank password, common with automatic login, is
 stored unencrypted, and Jeeves cannot detect that.

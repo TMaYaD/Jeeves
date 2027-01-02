@@ -9,7 +9,7 @@ class InMemoryCalendarSource implements CalendarSource {
     this.events = const [],
     this.permissionGranted = true,
     this.failure,
-    this.isSupported = true,
+    this.available = true,
   });
 
   List<CalendarEvent> events;
@@ -20,8 +20,10 @@ class InMemoryCalendarSource implements CalendarSource {
 
   int readCount = 0;
 
+  bool available;
+
   @override
-  final bool isSupported;
+  Future<bool> isAvailable() async => available;
 
   @override
   Future<bool> requestPermission() async => permissionGranted;

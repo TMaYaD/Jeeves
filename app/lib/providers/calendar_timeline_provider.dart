@@ -24,6 +24,13 @@ const kCalendarOfferDismissedKey = 'calendar_offer_dismissed';
 final calendarSourceProvider =
     Provider<CalendarSource>((ref) => createPlatformCalendarSource());
 
+/// Whether this device has a calendar to read. Settings and the Time Check ask
+/// again when they open: a check that failed once must not hide the calendar
+/// until a restart.
+final calendarAvailableProvider = FutureProvider.autoDispose<bool>(
+  (ref) => ref.watch(calendarSourceProvider).isAvailable(),
+);
+
 enum CalendarTimelineStatus {
   /// The switch is off, or the platform has no calendar.
   notConnected,
@@ -201,14 +208,14 @@ final calendarSwitchProvider = FutureProvider<bool>((ref) async {
 
 /// Whether the Time Check should offer access to the device calendar.
 final calendarOfferProvider =
-    AsyncNotifierProvider<CalendarOfferNotifier, bool>(
+    AsyncNotifierProvider.autoDispose<CalendarOfferNotifier, bool>(
   CalendarOfferNotifier.new,
 );
 
 class CalendarOfferNotifier extends AsyncNotifier<bool> {
   @override
   Future<bool> build() async {
-    if (!ref.watch(calendarSourceProvider).isSupported) return false;
+    if (!await ref.watch(calendarAvailableProvider.future)) return false;
     if (await ref.watch(calendarSwitchProvider.future)) return false;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -223,6 +230,9 @@ class CalendarOfferNotifier extends AsyncNotifier<bool> {
   Future<void> dismiss() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(kCalendarOfferDismissedKey, true);
+    // The screen can close while the write is pending. The next offer reads the
+    // saved flag.
+    if (!ref.mounted) return;
     state = const AsyncData(false);
   }
 }

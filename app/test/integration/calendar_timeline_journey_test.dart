@@ -9,6 +9,7 @@ import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_session_planning_provider.dart';
 import 'package:jeeves/screens/planning/focus_session_planning_screen.dart';
+import 'package:jeeves/screens/settings/settings_screen.dart';
 import 'package:jeeves/services/calendar/calendar_types.dart';
 import 'package:jeeves/services/calendar/in_memory_calendar_source.dart';
 import 'package:jeeves/services/notification_service.dart';
@@ -54,13 +55,13 @@ void main() {
     required Map<String, Object> prefs,
     List<CalendarEvent> events = const [],
     bool permissionGranted = true,
-    bool isSupported = true,
+    bool available = true,
   }) async {
     SharedPreferences.setMockInitialValues(prefs);
     calendar = InMemoryCalendarSource(
       events: events,
       permissionGranted: permissionGranted,
-      isSupported: isSupported,
+      available: available,
     );
     db = GtdDatabase(NativeDatabase.memory());
     await db.todoDao.insertOutcome(
@@ -85,6 +86,7 @@ void main() {
           builder: (_, _) => const FocusSessionPlanningScreen(),
         ),
         GoRoute(path: '/focus', builder: (_, _) => const SizedBox()),
+        GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
         GoRoute(path: '/shutdown', builder: (_, _) => const SizedBox()),
       ],
     );
@@ -415,7 +417,11 @@ void main() {
       await _pumpFrames(tester);
 
       expect(find.byKey(const Key('time_check_calendar_offer')), findsNothing);
-      expect(find.textContaining('No calendar connected'), findsOneWidget);
+      expect(
+        find.text('No calendar connected. You can show it in Settings, or '
+            'tell me below how much time you have.'),
+        findsOneWidget,
+      );
       final prefs = (await tester.runAsync(SharedPreferences.getInstance))!;
       expect(prefs.getBool(kCalendarOfferDismissedKey), isTrue);
     } finally {
@@ -479,7 +485,7 @@ void main() {
     }
   });
 
-  testWidgets('the offer is hidden when the switch is on or unsupported', (
+  testWidgets('the offer is hidden when the switch is on or no calendar is available', (
     tester,
   ) async {
     await setUpApp(prefs: {kShowCalendarOnTimelineKey: true});
@@ -490,11 +496,16 @@ void main() {
       await teardownApp(tester);
     }
 
-    await setUpApp(prefs: {}, isSupported: false);
+    await setUpApp(prefs: {}, available: false);
     try {
       await openStep(tester, 4);
       expect(find.byKey(const Key('time_check_calendar_offer')), findsNothing);
-      expect(find.textContaining('No calendar connected'), findsOneWidget);
+      // Settings has no calendar switch here, so it is not pointed to.
+      expect(
+        find.text(
+            'No calendar connected. Tell me below how much time you have.'),
+        findsOneWidget,
+      );
     } finally {
       await teardownApp(tester);
     }
@@ -503,7 +514,7 @@ void main() {
   testWidgets('with no calendar source, neither step points to Settings', (
     tester,
   ) async {
-    await setUpApp(prefs: {}, isSupported: false);
+    await setUpApp(prefs: {}, available: false);
     try {
       await openStep(tester, 4);
       expect(
@@ -541,6 +552,81 @@ void main() {
         findsOneWidget,
       );
     } finally {
+      await teardownApp(tester);
+    }
+  });
+
+  for (final available in [true, false]) {
+    testWidgets(
+        'Settings ${available ? 'shows' : 'hides'} the calendar switch when a '
+        'calendar is ${available ? '' : 'not '}available', (tester) async {
+      tester.view.physicalSize = const Size(800, 6000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await setUpApp(prefs: {}, available: available);
+      try {
+        await tester.pumpWidget(UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: SettingsScreen()),
+        ));
+        await _pumpFrames(tester);
+
+        expect(find.byKey(const Key('planning_default_estimate_tile')),
+            findsOneWidget);
+        expect(find.byKey(const Key('calendar_timeline_toggle')),
+            available ? findsOneWidget : findsNothing);
+      } finally {
+        await teardownApp(tester);
+      }
+    });
+  }
+
+  // The timeline under Settings keeps asking whether there is a calendar, so
+  // the answer is still held when Settings opens again.
+  testWidgets('a calendar that was not found is looked for again when '
+      'Settings opens over the timeline', (tester) async {
+    await setUpApp(prefs: {}, available: false);
+    try {
+      await openStep(tester, 6);
+
+      router.push('/settings');
+      await _pumpFrames(tester);
+      expect(find.byKey(const Key('calendar_timeline_toggle')), findsNothing);
+      router.pop();
+      await _pumpFrames(tester);
+
+      calendar.available = true;
+      router.push('/settings');
+      await _pumpFrames(tester);
+
+      await tester.scrollUntilVisible(
+          find.byKey(const Key('calendar_timeline_toggle')), 200,
+          scrollable: find.byType(Scrollable).last);
+      expect(find.byKey(const Key('calendar_timeline_toggle')), findsOneWidget);
+    } finally {
+      await teardownApp(tester);
+    }
+  });
+
+  testWidgets('a calendar that was not found is looked for again when the '
+      'Time check opens while something else holds the answer',
+      (tester) async {
+    await setUpApp(prefs: {}, available: false);
+    // Stands for a day timeline mounted under the ceremony.
+    final held = container.listen(calendarAvailableProvider, (_, _) {});
+    try {
+      await openStep(tester, 4);
+      expect(find.textContaining('You can show it in Settings'), findsNothing);
+      container.read(focusSessionPlanningProvider.notifier).goToStep(6);
+      await _pumpFrames(tester);
+
+      calendar.available = true;
+      container.read(focusSessionPlanningProvider.notifier).goToStep(4);
+      await _pumpFrames(tester);
+
+      expect(container.read(calendarOfferProvider).asData?.value, isTrue);
+    } finally {
+      held.close();
       await teardownApp(tester);
     }
   });
