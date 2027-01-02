@@ -274,8 +274,9 @@ Map<String, Object> _parseFrontmatter(String body) {
     final colon = line.indexOf(':');
     if (colon <= 0) throw PageParseException('bad frontmatter line: $line');
     final key = line.substring(0, colon).trim();
-    final raw = line.substring(colon + 1).trim();
     final isStartsAfter = key == startsAfterKey;
+    var raw = line.substring(colon + 1).trim();
+    if (isStartsAfter) raw = raw.split(RegExp(r'\s#')).first.trim();
     // A key that is here with nothing under it says there is nothing, which is
     // not the same as a key that is missing.
     if (isStartsAfter &&

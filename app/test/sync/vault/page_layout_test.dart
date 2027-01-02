@@ -322,5 +322,16 @@ void main() {
       expect(read['title'], 'Fix # 3');
       expect(read['starts_after'], ['o2', 'o3']);
     });
+
+    test('a comment is stripped from a value written on one line', () {
+      for (final line in [
+        'starts_after: o2 # Get quotes',
+        'starts_after: ["o2"] # Get quotes',
+      ]) {
+        final read = parsePage(framed(line)).frontmatter['starts_after'];
+
+        expect(read, anyOf('o2', ['o2']), reason: line);
+      }
+    });
   });
 }
