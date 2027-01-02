@@ -1,6 +1,9 @@
 #include "shared_items.h"
 
 #include <cstring>
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
 
 // What a drop is asked for. Which of them it keeps is decided in Dart.
 typedef enum { DROP_URIS, DROP_MOZ_URL, DROP_IMAGE, DROP_TEXT } DropKind;
@@ -14,6 +17,8 @@ typedef struct {
   int count;
   // The answers still to come.
   int unanswered;
+  // Whether what has arrived is only part of what was dropped.
+  gboolean cut_off;
   FlValue* item;
 } Drop;
 
@@ -85,6 +90,7 @@ static void clear_drop(SharedItems* self) {
   g_clear_pointer(&self->drop.item, fl_value_unref);
   self->drop.count = 0;
   self->drop.unanswered = 0;
+  self->drop.cut_off = FALSE;
 }
 
 static void want(SharedItems* self, GdkAtom target, DropKind kind) {
@@ -123,9 +129,30 @@ static GdkAtom offered_image(GdkDragContext* context) {
   return GDK_NONE;
 }
 
+// Whether an answer of [length] means the drag was lost while it was read.
+// Wayland gives a negative length only then: a newer drag took its place, or the
+// source fell silent. A format the source cannot supply comes back empty there.
+// X11 answers that one with a negative length too, so nothing is known from it.
+static gboolean lost_while_read(GtkWidget* widget, gint length) {
+#ifdef GDK_WINDOWING_WAYLAND
+  return length < 0 &&
+         GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget));
+#else
+  return FALSE;
+#endif
+}
+
 // Ends the drop, every format having been answered.
 static void finish_drop(SharedItems* self, guint time) {
   Drop* drop = &self->drop;
+  // Part of a drop is not taken as the whole: an empty item makes Dart say it
+  // was not added. The drag is not finished, as Wayland has one context for
+  // every drag and finishing it would end the newer one.
+  if (drop->cut_off) {
+    add_item(self, fl_value_new_map());
+    clear_drop(self);
+    return;
+  }
   gboolean received = fl_value_get_length(drop->item) > 0;
   // Never asks the source to delete what it gave.
   gtk_drag_finish(drop->context, received, FALSE, time);
@@ -223,8 +250,9 @@ static void drag_data_received_cb(GtkWidget* widget, GdkDragContext* context,
   drop->targets[answered] = GDK_NONE;
   DropKind kind = drop->kinds[answered];
 
-  // Negative when the source gave nothing.
+  // Negative when there is no answer.
   gint length = gtk_selection_data_get_length(data);
+  if (lost_while_read(widget, length)) drop->cut_off = TRUE;
   switch (kind) {
     case DROP_URIS: {
       g_auto(GStrv) uris = gtk_selection_data_get_uris(data);
