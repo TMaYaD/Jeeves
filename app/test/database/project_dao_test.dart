@@ -385,6 +385,20 @@ void main() {
   });
 
   group('reads', () {
+    test('watchProjectNames answers the new name after a rename', () async {
+      await project('p-1', 'Move house');
+      await project('p-2', 'Allotment');
+
+      expect(await db.projectDao.watchProjectNames().first,
+          {'p-1': 'Move house', 'p-2': 'Allotment'});
+
+      await db.projectDao.renameProject(
+          projectId: 'p-1', name: 'Move flat', now: _ts);
+
+      expect(await db.projectDao.watchProjectNames().first,
+          {'p-1': 'Move flat', 'p-2': 'Allotment'});
+    });
+
     test('watchProjects orders by name without case, with open and done '
         'counts', () async {
       await project('p-2', 'village concert');

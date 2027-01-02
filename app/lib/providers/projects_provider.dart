@@ -5,7 +5,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/daos/project_dao.dart';
-import '../database/gtd_database.dart' show Project;
+import '../database/gtd_database.dart' show Project, Todo;
 import '../models/project_placement.dart';
 import 'auth_provider.dart';
 import 'database_provider.dart';
@@ -31,6 +31,33 @@ final projectOutcomesProvider = StreamProvider.autoDispose
     .family<ProjectOutcomes, String>((ref, projectId) {
   return ref.watch(databaseProvider).projectDao.watchProjectOutcomes(projectId);
 });
+
+/// Every Project's id and name.
+///
+/// Not `autoDispose`, like the list providers: going back to a list does not
+/// load the names again.
+final projectNamesProvider = StreamProvider<Map<String, String>>((ref) {
+  return ref.watch(databaseProvider).projectDao.watchProjectNames();
+});
+
+/// The Project names a list needs to group [outcomes] by Project, or null
+/// while they are still on their way.
+///
+/// A list with no Outcome in a Project gets an empty map without watching
+/// anything: it needs no names, and a list drawn without a database keeps
+/// drawing. A read that failed gets an empty map too, so the list is shown
+/// ungrouped rather than not at all.
+Map<String, String>? projectNamesFor(WidgetRef ref, Iterable<Todo> outcomes) {
+  if (outcomes.every((outcome) => outcome.projectId == null)) {
+    return const <String, String>{};
+  }
+  final names = ref.watch(projectNamesProvider);
+  // The error is looked at first, so a failed read never reaches `.value`.
+  if (names.hasError) return const <String, String>{};
+  final loaded = names.value;
+  if (loaded != null) return loaded;
+  return null;
+}
 
 /// The writes of [projectActionsProvider].
 ///
