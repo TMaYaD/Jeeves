@@ -280,6 +280,30 @@ void main() {
       expect(find.text('Pack'), findsOneWidget);
     });
 
+    testWidgets('a failed read of the Project names shows the list ungrouped', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _buildGroupingScreen(
+          Stream.value(items),
+          groupByProject: true,
+          projectNames: Stream<Map<String, String>>.error(
+            Exception('the names did not come'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The list is shown rather than lost: without the names no row can be
+      // grouped, so the rows keep the order the list had and draw no rule
+      // and no line.
+      expect(find.byType(LoadingSurface), findsNothing);
+      expect(find.text('Move house'), findsNothing);
+      expect(find.byKey(projectGroupRuleKey), findsNothing);
+      expect(find.byKey(projectGroupLineKey), findsNothing);
+      expect(_rowTitles(tester), ['Pack', 'Mow', 'Lift', 'Buy coffee']);
+    });
+
     testWidgets('Select all and a checkbox work on grouped rows', (
       tester,
     ) async {
