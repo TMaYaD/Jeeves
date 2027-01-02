@@ -105,8 +105,17 @@ void main() {
       expect(host.notice, same(LinuxShareIntake.instance.notice));
     });
 
-    test('elsewhere there is no host', () {
+    test('Windows drains what jeeves.exe queued', () {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+
+      final host = shareInboxHostFor(child: child) as ShareInboxHost;
+
+      expect(host.sharedItemsFolderLoader, isNull);
+      expect(host.notice, isNull);
+    });
+
+    test('elsewhere there is no host', () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
 
       expect(shareInboxHostFor(child: child), same(child));
     });
