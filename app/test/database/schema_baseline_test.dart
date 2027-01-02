@@ -19,6 +19,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/sync/domain_op_capture.dart'
+    show RecordingDomainOpCapture;
 import '../test_helpers.dart';
 
 GtdDatabase _openInMemory() => GtdDatabase(NativeDatabase.memory());
@@ -82,17 +84,17 @@ void main() {
   setUpAll(configureSqliteForTests);
 
   group('schema version', () {
-    test('is 24 — twenty-three onUpgrade steps behind the fresh baseline',
+    test('is 25 — twenty-four onUpgrade steps behind the fresh baseline',
         () async {
       final db = _openInMemory();
       addTearDown(db.close);
-      expect(db.schemaVersion, 24);
+      expect(db.schemaVersion, 25);
       // A fresh file runs onCreate at the current version, not the ladder.
       expect(
         await db.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
     });
   });
@@ -303,7 +305,7 @@ void main() {
       await seed.customStatement('PRAGMA user_version = 1');
       await seed.close();
 
-      // Open 2: Drift sees user_version=1 and schemaVersion=24, so it runs the
+      // Open 2: Drift sees user_version=1 and schemaVersion=25, so it runs the
       // whole ladder — the v2 drop asserted here, and the v3 `tags` recreate the
       // group below owns.
       final upgraded = GtdDatabase(
@@ -315,7 +317,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
       expect(await _columnNames(upgraded, 'todos'),
           isNot(contains('time_spent_minutes')),
@@ -442,7 +444,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
       expect(await _uniqueConstraintIndexes(upgraded, 'tags'), isEmpty,
           reason: 'v3 drops UNIQUE (name, type)');
@@ -502,7 +504,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
       expect(await _objects(upgraded, 'table'), contains('capture_attachments'));
       expect(await _rows(upgraded, 'captures'), hasLength(1));
@@ -607,7 +609,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
       expect(await _columnNames(upgraded, 'todos'), isNot(contains('clarified')),
           reason: 'v5 drops the dead flag');
@@ -708,7 +710,7 @@ void main() {
           await upgraded.customSelect('PRAGMA user_version').getSingle().then(
                 (r) => r.read<int>('user_version'),
               ),
-          24,
+          25,
         );
         expect(await _rows(upgraded, 'todos'), todosBefore);
         expect(await _rows(upgraded, 'captures'), capturesBefore);
@@ -1280,7 +1282,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
 
       for (final entry in habitTables.entries) {
@@ -1510,7 +1512,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
 
       for (final entry in placeTables.entries) {
@@ -1606,7 +1608,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
       expect(await _columnNames(upgraded, 'habit_time_logs'),
           {'id', 'user_id', 'habit_id', 'started_at', 'ended_at'});
@@ -1687,7 +1689,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
 
       expect(await _columnNames(upgraded, 'habits'),
@@ -1779,7 +1781,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
 
       expect(await _columnNames(upgraded, 'places'),
@@ -1878,7 +1880,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
 
       expect(await _columnNames(upgraded, 'actions'),
@@ -1976,7 +1978,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
 
       expect(await _columnNames(upgraded, 'captures'),
@@ -2075,7 +2077,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
 
       expect(await _columnNames(upgraded, 'captures'),
@@ -2183,7 +2185,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
 
       expect(await _columnNames(upgraded, 'tags'),
@@ -2282,7 +2284,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
 
       expect(await _columnNames(upgraded, 'habit_commitments'),
@@ -2377,7 +2379,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        24,
+        25,
       );
       for (final table in ['todos', 'projects']) {
         expect(await _columnNames(upgraded, table),
@@ -2412,5 +2414,109 @@ void main() {
       expect(await _columnNames(upgraded, 'todos'), contains('project_id'));
       expect(await _columnNames(upgraded, 'projects'), contains('name'));
     });
+  });
+  group('v25 onUpgrade adds outcome_starts_after', () {
+    test('from v24 adds the table, keeps every row and writes no op', () async {
+      final raw = sqlite3.openInMemory();
+      addTearDown(raw.close);
+
+      final seed = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      var seedClosed = false;
+      Future<void> closeSeed() async {
+        if (seedClosed) return;
+        seedClosed = true;
+        await seed.close();
+      }
+
+      addTearDown(closeSeed);
+
+      // A v24 store: today's declarations with the link table dropped.
+      await seed.customStatement('DROP TABLE outcome_starts_after');
+      await seed.customStatement(
+        'INSERT INTO todos (id, user_id, title, created_at, intent) '
+        "VALUES ('o-1', 'u1', 'Pack', '2026-11-26T09:00:00.000Z', 'next')",
+      );
+      await seed.customStatement(
+        'INSERT INTO projects (id, user_id, name, created_at) '
+        "VALUES ('p-1', 'u1', 'Move house', '2026-11-26T09:00:00.000Z')",
+      );
+      final todosBefore = await _rows(seed, 'todos');
+      final projectsBefore = await _rows(seed, 'projects');
+      await seed.customStatement('PRAGMA user_version = 24');
+      await closeSeed();
+
+      final capture = RecordingDomainOpCapture();
+      final upgraded = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+        opCapture: capture,
+      );
+      addTearDown(upgraded.close);
+      final fresh = GtdDatabase(NativeDatabase.memory());
+      addTearDown(fresh.close);
+
+      expect(
+        await upgraded
+            .customSelect('PRAGMA user_version')
+            .getSingle()
+            .then((r) => r.read<int>('user_version')),
+        25,
+      );
+      expect(
+        await _columnNames(upgraded, 'outcome_starts_after'),
+        await _columnNames(fresh, 'outcome_starts_after'),
+        reason: 'the upgraded store matches a fresh one',
+      );
+      // The pair is the primary key, so the same link written twice is one row.
+      final columns = await _columns(upgraded, 'outcome_starts_after');
+      expect(
+        {
+          for (final column in columns)
+            if ((column['pk'] as int) > 0) column['name'] as String,
+        },
+        {'outcome_id', 'starts_after_outcome_id'},
+      );
+      expect(
+        await upgraded
+            .customSelect('PRAGMA foreign_key_list(outcome_starts_after)')
+            .get(),
+        isEmpty,
+        reason: 'rows can arrive in any order, so nothing is referenced',
+      );
+      expect(await _rows(upgraded, 'todos'), todosBefore);
+      expect(await _rows(upgraded, 'projects'), projectsBefore);
+      expect(
+        await upgraded.select(upgraded.outcomeStartsAfter).get(),
+        isEmpty,
+        reason: 'the migration backfills nothing',
+      );
+      expect(capture.recorded, isEmpty, reason: 'a migration authors no op');
+    });
+
+    test(
+      'a store that already carries the table upgrades without failing',
+      () async {
+        final raw = sqlite3.openInMemory();
+        addTearDown(raw.close);
+
+        final seed = GtdDatabase(
+          NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+        );
+        await seed.customStatement('SELECT 1');
+        await seed.customStatement('PRAGMA user_version = 24');
+        await seed.close();
+
+        final upgraded = GtdDatabase(
+          NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+        );
+        addTearDown(upgraded.close);
+
+        expect(
+          await _columnNames(upgraded, 'outcome_starts_after'),
+          containsAll(['outcome_id', 'starts_after_outcome_id', 'linked_at']),
+        );
+      },
+    );
   });
 }

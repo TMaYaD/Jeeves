@@ -32,6 +32,7 @@ import 'daos/habit_focus_dao.dart';
 import 'daos/place_dao.dart';
 import 'daos/project_dao.dart';
 import 'daos/search_dao.dart';
+import 'daos/starts_after_dao.dart';
 import 'daos/tag_dao.dart';
 import 'daos/sprint_dao.dart';
 import 'daos/time_log_dao.dart';
@@ -53,8 +54,8 @@ export 'daos/focus_session_dao.dart'
 part 'gtd_database.g.dart';
 
 @DriftDatabase(
-  tables: [Todos, Tags, TodoTags, TimeLogs, Sprints, FocusSessions, FocusSessionTasks, FocusSessionDispositions, FocusSessionPlanningBypasses, FocusSessionReschedules, OutcomeBypassDecisions, UserPreferences, Captures, CaptureAttachments, CaptureOutcomes, CaptureTags, Actions, Places, TimeWindows, Projects, LocalMigrationMarkers, PendingChanges, DeviceClockIdentity, Habits, HabitCommitments, HabitCheckIns, HabitInactivePeriods, HabitTags, HabitTimeLogs, HabitSprints],
-  daos: [TagDao, TodoDao, TimeLogDao, SprintDao, FocusSessionDao, CaptureDao, ActionDao, HabitDao, HabitFocusDao, PlaceDao, TimeWindowDao, ProjectDao],
+  tables: [Todos, Tags, TodoTags, TimeLogs, Sprints, FocusSessions, FocusSessionTasks, FocusSessionDispositions, FocusSessionPlanningBypasses, FocusSessionReschedules, OutcomeBypassDecisions, UserPreferences, Captures, CaptureAttachments, CaptureOutcomes, CaptureTags, Actions, Places, TimeWindows, Projects, OutcomeStartsAfter, LocalMigrationMarkers, PendingChanges, DeviceClockIdentity, Habits, HabitCommitments, HabitCheckIns, HabitInactivePeriods, HabitTags, HabitTimeLogs, HabitSprints],
+  daos: [TagDao, TodoDao, TimeLogDao, SprintDao, FocusSessionDao, CaptureDao, ActionDao, HabitDao, HabitFocusDao, PlaceDao, TimeWindowDao, ProjectDao, StartsAfterDao],
 )
 class GtdDatabase extends _$GtdDatabase {
   GtdDatabase(super.executor, {this.opCapture = const NoopDomainOpCapture()});
@@ -219,7 +220,7 @@ class GtdDatabase extends _$GtdDatabase {
   /// build refuses it: opening it would relabel the file with a version it
   /// does not understand, and the newer build would then find a store it
   /// believes is old.
-  static const int supportedSchemaVersion = 24;
+  static const int supportedSchemaVersion = 25;
 
   /// Completes with the [OpeningDetails] of this store's one open.
   ///
@@ -697,6 +698,20 @@ class GtdDatabase extends _$GtdDatabase {
               await m.addColumn(todos, todos.projectId);
             }
           }
+          // v25 (issue #1334): `outcome_starts_after` — what an Outcome in a
+          // Project starts after. Additive only: no existing row changes, no
+          // backfill (every link is something a person made, and a store that
+          // upgrades has never made one), and no op is authored — a migration
+          // that authored one would publish a link no device holds.
+          if (from < 25) {
+            final tableRows = await m.database
+                .customSelect(
+                  "SELECT name FROM sqlite_master "
+                  "WHERE type = 'table' AND name = 'outcome_starts_after'",
+                )
+                .get();
+            if (tableRows.isEmpty) await m.createTable(outcomeStartsAfter);
+          }
         }),
       );
 
@@ -841,6 +856,18 @@ class GtdDatabase extends _$GtdDatabase {
 
   /// The [notifyTodosViewWrite] analogue for `projects` (issue #1761).
   void notifyProjectsViewWrite() => notifyUpdates({
+        const TableUpdate('projects'),
+      });
+
+  /// The [notifyTodosViewWrite] analogue for `outcome_starts_after`
+  /// (issue #1334).
+  ///
+  /// Fired by the projector, which writes the link table through raw SQL, and
+  /// by every path that writes a link. `projects` rides along: a Project's
+  /// page reads its links, so a link arriving from another device has to
+  /// refresh the page that shows them.
+  void notifyOutcomeStartsAfterViewWrite() => notifyUpdates({
+        const TableUpdate('outcome_starts_after'),
         const TableUpdate('projects'),
       });
 }

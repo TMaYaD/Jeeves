@@ -20,8 +20,14 @@ import 'package:jeeves/database/daos/focus_session_dao.dart'
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/routing_kind.dart';
 import 'package:jeeves/models/outcome_priority.dart';
+import 'package:jeeves/sync/collection_codecs.dart'
+    show encodeInstant, outcomeStartsAfterCollection;
 import 'package:jeeves/sync/ids.dart'
-    show focusSessionTaskIdFor, jeevesWorkspaceNamespace, pushedCaptureIdFor;
+    show
+        focusSessionTaskIdFor,
+        jeevesWorkspaceNamespace,
+        pushedCaptureIdFor,
+        startsAfterIdFor;
 import 'package:uuid/uuid.dart';
 import 'package:path/path.dart' as p;
 
@@ -180,6 +186,49 @@ void main() {
     await workspace.syncAll();
     await expectTableConverges('tags');
     await expectTableConverges('todo_tags');
+  });
+
+  test('a Starts after link round-trips, derived id included', () async {
+    final earlier = await outcomeOnA(id: _id('outcome-earlier'));
+    final later = await outcomeOnA(id: _id('outcome-later'));
+    final id = startsAfterIdFor(later, earlier);
+    final linkedAt = encodeInstant(a.clock.asDateTime)!;
+
+    // Written whole, as a peer's op would assert it: this pins the codec, not
+    // the write path that step 3 adds.
+    await a.domain.capturing(() async {
+      await a.domain
+          .into(a.domain.outcomeStartsAfter)
+          .insert(
+            OutcomeStartsAfterCompanion(
+              id: Value(id),
+              outcomeId: Value(later),
+              startsAfterOutcomeId: Value(earlier),
+              linkedAt: Value(linkedAt),
+              userId: const Value(_userId),
+            ),
+          );
+      a.domain.opCapture.write(
+        collection: outcomeStartsAfterCollection,
+        entityId: id,
+        fields: {
+          'outcome_id': later,
+          'starts_after_outcome_id': earlier,
+          'linked_at': linkedAt,
+          'user_id': _userId,
+        },
+      );
+    });
+
+    await workspace.syncAll();
+    await expectTableConverges('outcome_starts_after');
+
+    final onB = await b.domain.select(b.domain.outcomeStartsAfter).getSingle();
+    expect(onB.id, id);
+    expect(onB.outcomeId, later);
+    expect(onB.startsAfterOutcomeId, earlier);
+    expect(onB.linkedAt, linkedAt);
+    expect(onB.userId, _userId);
   });
 
   test('a removed Person round-trips with the instant they were removed', () async {

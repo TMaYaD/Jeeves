@@ -16,6 +16,7 @@ import 'package:jeeves/sync/domain_op_capture.dart'
     show NoopDomainOpCapture, RecordingDomainOpCapture;
 import 'package:jeeves/sync/hlc.dart';
 import 'package:jeeves/sync/host/hosted_capture.dart';
+import 'package:jeeves/sync/ids.dart' show startsAfterIdFor;
 
 import '../test_helpers.dart';
 
@@ -217,6 +218,12 @@ Future<void> _seed(GtdDatabase db, {String userId = _userId}) async {
       taskId: const Value('todo-done'),
       decision: const Value('maybe'),
       decidedAt: Value(_utc(28, 9, 0, 0)),
+      userId: Value(userId)));
+  await db.into(db.outcomeStartsAfter).insert(OutcomeStartsAfterCompanion(
+      id: Value(startsAfterIdFor('todo-next', 'todo-done')),
+      outcomeId: const Value('todo-next'),
+      startsAfterOutcomeId: const Value('todo-done'),
+      linkedAt: const Value('2026-07-28T06:30:00.000Z'),
       userId: Value(userId)));
 
   // --- a preference: MUST be excluded from the export ---

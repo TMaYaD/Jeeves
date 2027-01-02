@@ -15,6 +15,7 @@ import 'package:jeeves/sync/ids.dart';
 
 const String _outcomeId = '3f2d1c4e-5a6b-4c8d-9e0f-1a2b3c4d5e6f';
 const String _tagId = '9f8e7d6c-5b4a-4938-8271-605f4e3d2c1b';
+const String _earlierOutcomeId = '1a2b3c4d-5e6f-4a8b-9c0d-2e3f4a5b6c7d';
 
 void main() {
   test('the workspace ids are pinned', () {
@@ -32,6 +33,12 @@ void main() {
         'bce64b21-6b6e-5744-9d1c-131b49fd28f7');
     expect(focusSessionTaskIdFor('session-1', 'task-1'),
         '4153270b-5e11-5dbf-8219-7c74c43de966');
+    // One link between two Outcomes is one entity, whichever device made it:
+    // the later Outcome first, then the one it starts after.
+    expect(
+      startsAfterIdFor(_outcomeId, _earlierOutcomeId),
+      '217fc9aa-1898-5ce6-bbb0-d6eb9512d504',
+    );
   });
 
   test('the ids a hand edit derives are pinned', () {

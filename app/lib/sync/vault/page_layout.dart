@@ -66,6 +66,10 @@ VaultPageKey? pageOwning(Change change) {
     case todoTagsCollection:
       final outcome = field('todo_id');
       return outcome == null ? null : VaultPageKey(VaultPageKind.outcome, outcome);
+    case outcomeStartsAfterCollection:
+      // The link is written on the later Outcome's page.
+      final outcome = field('outcome_id');
+      return outcome == null ? null : VaultPageKey(VaultPageKind.outcome, outcome);
     case outcomeBypassDecisionsCollection:
       final outcome = field('task_id');
       return outcome == null ? null : VaultPageKey(VaultPageKind.outcome, outcome);
@@ -202,7 +206,10 @@ const Map<String, Set<String>> _shownFields = {
 ///
 /// [entities] holds every entity that belongs on the page, deleted ones too (a
 /// deletion is a tombstone, not absence), and the Tags the page's links name.
-PageModel layOutPage(VaultPageKey key, List<Change> entities) {
+/// [titles] holds the title of each Outcome the page's Outcome starts after:
+/// those Outcomes are on their own pages, not in this one's [entities].
+PageModel layOutPage(VaultPageKey key, List<Change> entities,
+    {Map<String, String> titles = const {}}) {
   final sorted = [...entities]..sort((a, b) {
       final byCollection = a.collection.compareTo(b.collection);
       return byCollection != 0 ? byCollection : a.entityId.compareTo(b.entityId);
@@ -259,6 +266,8 @@ PageModel layOutPage(VaultPageKey key, List<Change> entities) {
         if (change.entityId != projectId) continue;
         frontmatter['project'] = _oneLine(change.fields['name']!.value! as String);
       }
+      final startsAfter = startsAfterIds(key.entityId, sorted);
+      if (startsAfter.isNotEmpty) frontmatter[startsAfterKey] = startsAfter;
       final rootChange = root.isEmpty ? null : root.first;
       if (rootChange?.tombstone != null) {
         frontmatter['deleted'] = encodeInstant(DateTime.fromMillisecondsSinceEpoch(
@@ -335,7 +344,33 @@ PageModel layOutPage(VaultPageKey key, List<Change> entities) {
     notes: notes,
     checklist: checklist,
     block: _blockOf(key, sorted),
+    startsAfterTitles: {
+      for (final entry in titles.entries) entry.key: _oneLine(entry.value),
+    },
   );
+}
+
+/// What [outcomeId] starts after, by the live links in [changes], in the order
+/// they were made.
+List<String> startsAfterIds(String outcomeId, List<Change> changes) {
+  final links = <({String linkedAt, String id, String earlier})>[
+    for (final change in changes)
+      if (change.collection == outcomeStartsAfterCollection &&
+          change.tombstone == null &&
+          change.fields['outcome_id']?.value == outcomeId)
+        if (change.fields['starts_after_outcome_id']?.value
+            case final String earlier)
+          (
+            linkedAt:
+                change.fields['linked_at']?.value?.toString() ?? '',
+            id: change.entityId,
+            earlier: earlier,
+          ),
+  ]..sort((a, b) {
+      final byTime = a.linkedAt.compareTo(b.linkedAt);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
+  return [for (final link in links) link.earlier];
 }
 
 /// The Projects among [changes] that are not deleted and have a name.

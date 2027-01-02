@@ -136,6 +136,8 @@ const List<String> jeevesExportCollections = <String>[
   timeLogsCollection,
   sprintsCollection,
   todoTagsCollection,
+  // After the Outcomes at both of its ends (issue #1334).
+  outcomeStartsAfterCollection,
   captureOutcomesCollection,
   captureTagsCollection,
   focusSessionTasksCollection,
@@ -770,6 +772,7 @@ void _notifyAllViews(GtdDatabase db) {
   db.notifyTagsViewWrite();
   db.notifyTodosViewWrite(includeTodoTags: true);
   db.notifyProjectsViewWrite();
+  db.notifyOutcomeStartsAfterViewWrite();
   db.notifyCapturesViewWrite();
   db.notifyPlacesViewWrite();
   db.notifyTimeWindowsViewWrite();

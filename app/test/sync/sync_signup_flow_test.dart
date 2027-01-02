@@ -70,6 +70,7 @@ const Map<String, Set<String>> _tables = {
   'places': {},
   'time_windows': {},
   'projects': {},
+  'outcome_starts_after': {},
   'user_preferences': {},
 };
 

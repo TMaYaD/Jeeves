@@ -69,6 +69,7 @@ const _tables = <String, Set<String>>{
   'places': {},
   'time_windows': {},
   'projects': {},
+  'outcome_starts_after': {},
   'user_preferences': {},
 };
 

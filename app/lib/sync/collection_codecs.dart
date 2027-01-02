@@ -75,6 +75,7 @@ const String userPreferencesCollection = 'user_preferences';
 const String placesCollection = 'places';
 const String timeWindowsCollection = 'time_windows';
 const String projectsCollection = 'projects';
+const String outcomeStartsAfterCollection = 'outcome_starts_after';
 
 /// The filename each Outcome page was first written under (field `file_stem`),
 /// so a session sheet can link to it. It lives only in merge state, with no codec,
@@ -576,5 +577,26 @@ const Map<String, CollectionCodec> collectionCodecs = {
     },
     requiredColumns: {'user_id', 'name', 'created_at'},
     identityColumns: ['id'],
+  ),
+  // What an Outcome starts after (issue #1334). A junction whose domain
+  // identity is the pair, so the same link made on two devices is one entity.
+  // `linked_at` is declared TEXT on the table, so it passes through opaque and
+  // both devices order links the same way.
+  outcomeStartsAfterCollection: CollectionCodec(
+    collection: outcomeStartsAfterCollection,
+    table: 'outcome_starts_after',
+    columns: {
+      'outcome_id': FieldKind.text,
+      'starts_after_outcome_id': FieldKind.text,
+      'linked_at': FieldKind.text,
+      ..._junctionUserId,
+    },
+    requiredColumns: {
+      'outcome_id',
+      'starts_after_outcome_id',
+      'linked_at',
+      'user_id',
+    },
+    identityColumns: ['outcome_id', 'starts_after_outcome_id'],
   ),
 };

@@ -2,6 +2,7 @@
 library;
 
 import '../sync/hlc.dart';
+import 'outcome_order.dart';
 
 /// The result of putting an Outcome in a Project or taking it out.
 sealed class PlacementResult {
@@ -44,6 +45,8 @@ class ProjectPlacement {
     this.movedFromMaybe = false,
     this.madeProjectId,
     this.writtenAt,
+    this.cutLinks = const [],
+    this.cutTies = false,
   });
 
   final String outcomeId;
@@ -63,6 +66,13 @@ class ProjectPlacement {
   /// one of the same value. Null where nothing stamps writes.
   final Hlc? writtenAt;
 
+  /// Every Starts after link the change cut (issue #1334), for Undo.
+  final List<StartsAfterLink> cutLinks;
+
+  /// Whether one of [cutLinks] tied the Outcome to another one in the Project
+  /// it left.
+  final bool cutTies;
+
   ProjectPlacement stamped(Hlc? clock) => ProjectPlacement(
         outcomeId: outcomeId,
         projectId: projectId,
@@ -70,5 +80,7 @@ class ProjectPlacement {
         movedFromMaybe: movedFromMaybe,
         madeProjectId: madeProjectId,
         writtenAt: clock,
+        cutLinks: cutLinks,
+        cutTies: cutTies,
       );
 }

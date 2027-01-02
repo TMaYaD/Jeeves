@@ -15,6 +15,7 @@ import '../../models/routing_kind.dart';
 import '../../models/shown_follow_up.dart';
 import '../../models/sublist_choice.dart';
 import '../../sync/collection_codecs.dart';
+import '../../sync/ids.dart' show startsAfterIdFor;
 import '../gtd_database.dart';
 import 'action_dao.dart' show ActionDao;
 import 'capture_dao.dart' show captureOutcomeIdFor;
@@ -2826,6 +2827,21 @@ AND ${nextPersonArmSql('todos')}''';
         entityId: captureOutcomeIdFor(captureId, id),
       );
     }
+    // A Starts after link goes with either of its ends (issue #1334): a link
+    // names two Outcomes, and one of them being deleted leaves a link nothing
+    // can read. A link between two surviving Outcomes is left alone — this
+    // delete did not establish it.
+    final startsAfterRows =
+        await (select(attachedDatabase.outcomeStartsAfter)..where(
+              (l) => l.outcomeId.equals(id) | l.startsAfterOutcomeId.equals(id),
+            ))
+            .get();
+    for (final row in startsAfterRows) {
+      capture.tombstone(
+        collection: outcomeStartsAfterCollection,
+        entityId: startsAfterIdFor(row.outcomeId, row.startsAfterOutcomeId),
+      );
+    }
     final logRows = await (select(attachedDatabase.timeLogs)
           ..where((t) => t.taskId.equals(id) & t.actionId.isNotNull()))
         .get();
@@ -2936,9 +2952,17 @@ AND ${nextPersonArmSql('todos')}''';
       await (db.delete(db.outcomeBypassDecisions)
             ..where((d) => d.taskId.equals(id)))
           .go();
+      // Both ends, for the reason the cascade enumerates them: the link table
+      // carries no foreign key, so nothing else removes a link whose Outcome
+      // is gone.
+      await (db.delete(db.outcomeStartsAfter)
+            ..where((l) =>
+                l.outcomeId.equals(id) | l.startsAfterOutcomeId.equals(id)))
+          .go();
       await (delete(todos)..where((t) => t.id.equals(id))).go();
       attachedDatabase.notifyTodosViewWrite();
       attachedDatabase.notifyActionsViewWrite();
+      attachedDatabase.notifyOutcomeStartsAfterViewWrite();
       if (pinsDropped) attachedDatabase.notifyPlacesViewWrite();
       return 1;
     });

@@ -14,6 +14,7 @@ import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/project_placement.dart';
 import 'package:jeeves/sync/host/change.dart';
 import 'package:jeeves/sync/vault/page_codec.dart';
+import 'package:jeeves/sync/vault/vault_health.dart';
 import 'package:jeeves/sync/vault/vault_folder.dart';
 import 'package:jeeves/sync/vault/vault_folder_io.dart';
 import 'package:jeeves/sync/vault/vault_plugin.dart';
@@ -1029,6 +1030,206 @@ void main() {
       expect(await readPage(a, 'Jeeves/Preferences.md'), original);
       expect(await a.device.domain.userPreferencesDao.get(_userId, 'clarify_mode'),
           '"nToM"');
+    });
+  });
+
+  group('Starts after', () {
+    const vanId = '8a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d';
+
+    Future<String> pageOf(_VaultDevice device, String outcomeId) async {
+      for (final path in await device.folder.listMarkdownFiles('Outcomes')) {
+        final text = (await device.folder.read(path))!;
+        if (parsePage(text).frontmatter['id'] == outcomeId) return text;
+      }
+      throw StateError('no page for $outcomeId');
+    }
+
+    /// Two devices with "Pack" and "Book the van" in Move house, and "Pack"
+    /// starting after "Book the van".
+    Future<({_VaultDevice a, _VaultDevice b, String house})> linked() async {
+      final a = await _open('a', root);
+      final b = await _open('b', root);
+      final domain = a.device.domain;
+      await domain.todoDao
+          .insertOutcome(id: _outcomeId, title: 'Pack', userId: _userId);
+      await domain.todoDao
+          .insertOutcome(id: vanId, title: 'Book the van', userId: _userId);
+      final house = (await domain.projectDao.putOutcomeInNewProject(
+              outcomeId: _outcomeId, name: 'Move house', userId: _userId)
+          as Placed)
+          .change
+          .madeProjectId!;
+      await domain.projectDao
+          .putOutcomeInProject(outcomeId: vanId, projectId: house);
+      await domain.startsAfterDao
+          .changeLinks(outcomeId: _outcomeId, add: [vanId]);
+      await _settle(a, b);
+      return (a: a, b: b, house: house);
+    }
+
+    Future<int> linkCount(_VaultDevice device) async =>
+        (await device.device.domain
+                .select(device.device.domain.outcomeStartsAfter)
+                .get())
+            .length;
+
+    test('the link is on the later page and reaches a second device', () async {
+      final (:a, :b, house: _) = await linked();
+
+      final page = await pageOf(a, _outcomeId);
+      expect(page, contains('starts_after:\n  - $vanId # Book the van\n'));
+      expect(await pageOf(a, vanId), isNot(contains('starts_after:')));
+      expect(await pageOf(b, _outcomeId), page);
+      expect(await linkCount(b), 1);
+    });
+
+    test('a new title rewrites the page that shows it', () async {
+      final (:a, :b, house: _) = await linked();
+
+      a.device.wall.advance();
+      await a.device.domain.todoDao
+          .updateFields(vanId, title: 'Book a lorry');
+      await _settle(a, b);
+
+      for (final device in [a, b]) {
+        expect(await pageOf(device, _outcomeId),
+            contains('  - $vanId # Book a lorry\n'));
+      }
+    });
+
+    /// Rewrites the later page's list by hand, and rescans.
+    Future<VaultHealth> edit(_VaultDevice device, String list) async {
+      final page = await pageOf(device, _outcomeId);
+      final edited = page.replaceFirst(
+          'starts_after:\n  - $vanId # Book the van\n', list);
+      expect(edited, isNot(page));
+      for (final path in await device.folder.listMarkdownFiles('Outcomes')) {
+        if (await device.folder.read(path) == page) {
+          await device.folder.writeAtomically(path, edited);
+        }
+      }
+      device.device.wall.advance(5000);
+      final health = device.plugin.health.first;
+      await device.plugin.rescan();
+      await device.device.host!.deliverAll();
+      return health;
+    }
+
+    const kept = 'starts_after:\n  - $vanId # Book the van\n';
+
+    for (final (name, list) in [
+      ('removing the only id', 'starts_after:\n'),
+      ('an empty list', 'starts_after: []\n'),
+    ]) {
+      test('$name removes the link on both devices', () async {
+        final (:a, :b, house: _) = await linked();
+
+        await edit(a, list);
+        await _settle(a, b);
+
+        expect(await linkCount(a), 0);
+        expect(await linkCount(b), 0);
+        expect(await pageOf(b, _outcomeId), isNot(contains('starts_after')));
+      });
+    }
+
+    test('a page with no starts_after key keeps the link and gets the line back',
+        () async {
+      final (:a, b: _, house: _) = await linked();
+
+      await edit(a, '');
+
+      expect(await linkCount(a), 1);
+      expect(await pageOf(a, _outcomeId), contains(kept));
+    });
+
+    test('an id added by hand makes a link', () async {
+      final (:a, :b, house: _) = await linked();
+      await a.device.domain.startsAfterDao
+          .changeLinks(outcomeId: _outcomeId, remove: [vanId]);
+      await a.device.domain.startsAfterDao
+          .changeLinks(outcomeId: _outcomeId, add: [vanId]);
+      await a.device.domain.todoDao
+          .insertOutcome(id: 'quotes', title: 'Get quotes', userId: _userId);
+      final house = (await a.device.domain.todoDao.getTodo(vanId))!.projectId!;
+      await a.device.domain.projectDao
+          .putOutcomeInProject(outcomeId: 'quotes', projectId: house);
+      await _settle(a, b);
+
+      await edit(a, '$kept  - quotes\n');
+      await _settle(a, b);
+
+      expect(await linkCount(a), 2);
+      expect(await linkCount(b), 2);
+      expect(await pageOf(b, _outcomeId), contains('  - quotes # Get quotes\n'));
+    });
+
+    test('an id that cannot be a link changes nothing and is counted',
+        () async {
+      final (:a, :b, house: _) = await linked();
+      final domain = a.device.domain;
+      // The van page's own link would close a loop.
+      for (final (id, title) in [
+        ('gone', 'Gone'),
+        ('elsewhere', 'Elsewhere'),
+      ]) {
+        await domain.todoDao
+            .insertOutcome(id: id, title: title, userId: _userId);
+      }
+      final house = (await domain.todoDao.getTodo(vanId))!.projectId!;
+      await domain.projectDao
+          .putOutcomeInProject(outcomeId: 'gone', projectId: house);
+      await domain.todoDao.deleteOutcome('gone');
+      await domain.projectDao.putOutcomeInNewProject(
+          outcomeId: 'elsewhere', name: 'Concert', userId: _userId);
+      await _settle(a, b);
+
+      for (final id in ['unknown', 'gone', 'elsewhere', _outcomeId]) {
+        final health = await edit(a, '$kept  - $id\n');
+
+        expect(health.refusedLinkCount, 1, reason: id);
+        expect(await linkCount(a), 1, reason: id);
+        expect(await pageOf(a, _outcomeId), isNot(contains('  - $id')),
+            reason: id);
+      }
+    });
+
+    test('a hand edit that would close a loop is refused', () async {
+      final (:a, b: _, house: _) = await linked();
+      final van = await pageOf(a, vanId);
+      final edited = van.replaceFirst(
+          '\n---\n', '\nstarts_after:\n  - $_outcomeId\n---\n');
+      for (final path in await a.folder.listMarkdownFiles('Outcomes')) {
+        if (await a.folder.read(path) == van) {
+          await a.folder.writeAtomically(path, edited);
+        }
+      }
+      a.device.wall.advance(5000);
+      final health = a.plugin.health.first;
+      await a.plugin.rescan();
+
+      expect((await health).refusedLinkCount, 1);
+      expect(await linkCount(a), 1);
+      expect(await pageOf(a, vanId), isNot(contains('starts_after')));
+    });
+
+    test('a loop typed while the app was closed is refused', () async {
+      final (:a, b: _, house: _) = await linked();
+      await a.device.host!.detach(a.plugin.id);
+      final van = await pageOf(a, vanId);
+      final edited = van.replaceFirst(
+          '\n---\n', '\nstarts_after:\n  - $_outcomeId\n---\n');
+      for (final path in await a.folder.listMarkdownFiles('Outcomes')) {
+        if (await a.folder.read(path) == van) {
+          await a.folder.writeAtomically(path, edited);
+        }
+      }
+      a.device.wall.advance(5000);
+
+      final relaunched = await _relaunch(a.device, a.directory);
+
+      expect(await linkCount(relaunched), 1);
+      expect(await pageOf(relaunched, vanId), isNot(contains('starts_after')));
     });
   });
 

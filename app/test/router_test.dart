@@ -324,7 +324,10 @@ void main() {
         .whereType<GoRoute>()
         .map((r) => r.path)
         .toSet();
-    expect(top, containsAll({'/task/:id', '/projects/:id'}));
+    expect(
+        top,
+        containsAll(
+            {'/task/:id', '/projects/:id', '/projects/:id/order'}));
   });
 
   test('/projects is a tab inside the ShellRoute (issue #1333)', () {

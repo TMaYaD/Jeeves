@@ -109,6 +109,8 @@ const List<String> initialUploadCollectionOrder = [
   timeLogsCollection,
   sprintsCollection,
   todoTagsCollection,
+  // After the Outcomes at both of its ends (issue #1334).
+  outcomeStartsAfterCollection,
   captureOutcomesCollection,
   captureTagsCollection,
   focusSessionTasksCollection,
@@ -707,6 +709,12 @@ String? initialUploadEntityIdFor({
       return (todoId == null || tagId == null)
           ? null
           : todoTagIdFor(todoId, tagId);
+    case outcomeStartsAfterCollection:
+      final outcomeId = text('outcome_id');
+      final startsAfterOutcomeId = text('starts_after_outcome_id');
+      return (outcomeId == null || startsAfterOutcomeId == null)
+          ? null
+          : startsAfterIdFor(outcomeId, startsAfterOutcomeId);
     case captureOutcomesCollection:
       final captureId = text('capture_id');
       final outcomeId = text('outcome_id');

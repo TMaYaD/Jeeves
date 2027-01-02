@@ -18,7 +18,13 @@ class VaultHealth extends PluginHealth {
     this.untakenPageCount = 0,
     this.owedWriteBackCount = 0,
     this.folderReachable = true,
+    this.refusedLinkCount = 0,
   });
+
+  /// Ids typed under `starts_after` since the last read pass that could not be
+  /// links: no such Outcome in the same Project, or one that would close a
+  /// loop. The page is written back without them.
+  final int refusedLinkCount;
 
   /// Pages the last read pass could not read or parse, and left alone. A page
   /// the app cannot read is a person's data it has not seen: it is never

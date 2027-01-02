@@ -148,6 +148,9 @@ Future<void> _seedOpenStint(
   DateTime Function()? clock,
   // The Project the Outcome names, stubbed like the row streams above.
   Project? project,
+  // The other Outcomes of that Project, which the Starts after lines are drawn
+  // from: stubbed like the row streams above.
+  List<Todo> projectMembers = const [],
 }) {
   final router = GoRouter(
     initialLocation: '/inbox',
@@ -214,8 +217,14 @@ Future<void> _seedOpenStint(
       // test, which runs against the real database.
       orderedSublistsProvider.overrideWithValue(const []),
       personTagsProvider.overrideWith((_) => Stream.value(personTags)),
-      if (project != null)
+      if (project != null) ...[
         projectProvider(project.id).overrideWith((_) => Stream.value(project)),
+        projectOrderProvider(project.id).overrideWith((_) => Stream.value(
+            ProjectOrder(
+                members: [?initialTodo, ...projectMembers],
+                personNames: const {},
+                links: const []))),
+      ],
     ],
     child: MaterialApp.router(routerConfig: router),
   );
@@ -289,6 +298,7 @@ void main() {
         db,
         'line2',
         initialTodo: todo,
+        projectMembers: [todo.copyWith(id: 'other', title: 'Get quotes')],
         project: Project(
           id: 'long',
           userId: _userId,
@@ -301,6 +311,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+      // The header is at its tallest, with the Starts after line in it.
+      expect(find.byKey(const Key('starts_after_line')), findsOneWidget);
       final plan = find.byType(OutcomePlanSection);
       await tester.ensureVisible(plan);
       await tester.pumpAndSettle();

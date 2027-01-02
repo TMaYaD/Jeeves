@@ -10,7 +10,10 @@ import '../../providers/place_gate_provider.dart';
 import '../../providers/projects_provider.dart';
 import '../../widgets/app_title_bar/app_title_bar.dart';
 import '../../widgets/capture/capture_action.dart';
+import '../../widgets/ignored_link_card.dart';
+import '../../widgets/outcome_ring.dart';
 import '../../widgets/outcome_row.dart';
+import '../../widgets/starts_after_picker.dart' show joinTitles;
 import 'rename_project_sheet.dart';
 
 /// What the page of a Project with no Outcomes says.
@@ -61,6 +64,8 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
     final outcomes =
         ref.watch(projectOutcomesProvider(widget.projectId)).value;
     final name = project.value?.name;
+    // The order of one Outcome says nothing.
+    final canOrder = outcomes != null && _openCount(outcomes) >= 2;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -88,6 +93,13 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
                     name: name,
                   )),
                 ),
+              if (canOrder)
+                AppTitleBarAction(
+                  key: const Key('project_order'),
+                  icon: Icons.start,
+                  label: 'What needs what',
+                  onPressed: _openOrder,
+                ),
             ],
           ),
           Expanded(
@@ -100,18 +112,35 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
     );
   }
 
+  void _openOrder() =>
+      unawaited(context.push('/projects/${widget.projectId}/order'));
+
+  static int _openCount(ProjectOutcomes outcomes) =>
+      outcomes.canStart.length +
+      outcomes.waiting.length +
+      outcomes.later.length;
+
   Widget _body(ProjectOutcomes outcomes) {
-    final (:canStart, :waiting, :done, :trashed) = outcomes;
+    final canStart = outcomes.canStart;
+    final waiting = outcomes.waiting;
+    final done = outcomes.done;
+    final trashed = outcomes.trashed;
+    final later = outcomes.later;
+    // One at a time, the oldest first.
+    final ignored = outcomes.ignored.firstOrNull;
     final placeNames = ref.watch(currentPlaceNamesProvider);
 
-    Widget openRow(Todo todo, {required IconData icon, Widget? secondary}) =>
+    Widget openRow(Todo todo,
+            {IconData? icon, Widget? ring, Widget? secondary}) =>
         OutcomeRow(
           key: ValueKey(todo.id),
           title: todo.title,
           priority: todo.priority,
-          leading: Icon(icon,
-              size: 20,
-              color: secondary == null ? const Color(0xFF2667B7) : _quiet),
+          leading: ring ??
+              Icon(icon,
+                  size: 20,
+                  color:
+                      secondary == null ? const Color(0xFF2667B7) : _quiet),
           secondary: secondary,
           energyLevel: todo.energyLevel,
           timeEstimateMinutes: todo.timeEstimate,
@@ -126,11 +155,30 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: Text(
-            '${canStart.length + waiting.length} open',
-            style: const TextStyle(fontSize: 13, color: _quiet),
+          // The link drops under the count where there is no room beside it.
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '${_openCount(outcomes)} open',
+                  style: const TextStyle(fontSize: 13, color: _quiet),
+                ),
+                if (_openCount(outcomes) >= 2)
+                  TextButton(
+                    key: const Key('project_order_link'),
+                    onPressed: _openOrder,
+                    child: const Text('What needs what'),
+                  ),
+              ],
+            ),
           ),
         ),
+        if (ignored != null)
+          IgnoredLinkCard(
+              key: ValueKey(ignored.link.id), ignored: ignored),
         if (canStart.isNotEmpty) ...[
           const _Heading('Can start now'),
           for (final todo in canStart)
@@ -142,14 +190,26 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
             openRow(
               item.outcome,
               icon: Icons.hourglass_empty,
-              secondary: Text(
-                'Waiting for ${item.personNames.join(', ')}',
-                style: const TextStyle(fontSize: 13, color: _quiet),
+              secondary: _waitingFor(item.personNames),
+            ),
+        ],
+        if (later.isNotEmpty) ...[
+          const _Heading('Later'),
+          for (final item in later)
+            openRow(
+              item.outcome,
+              ring: DashedRing(
+                semanticLabel:
+                    'Starts after ${joinTitles(item.startsAfterTitles)}',
               ),
+              secondary: item.personNames.isEmpty
+                  ? null
+                  : _waitingFor(item.personNames),
             ),
         ],
         if (canStart.isEmpty &&
             waiting.isEmpty &&
+            later.isEmpty &&
             done.isEmpty &&
             trashed.isEmpty)
           Padding(
@@ -178,6 +238,11 @@ class _ProjectScreenState extends ConsumerState<ProjectScreen> {
       ],
     );
   }
+
+  static Widget _waitingFor(List<String> personNames) => Text(
+        'Waiting for ${personNames.join(', ')}',
+        style: const TextStyle(fontSize: 13, color: _quiet),
+      );
 
   static String _doneSaid(String doneAt) {
     final day = DateTime.parse(doneAt).toLocal();

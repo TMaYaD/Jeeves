@@ -23,6 +23,7 @@ import '../../widgets/meta_chip.dart';
 import '../../widgets/outcome_attribute_strip.dart';
 import '../../widgets/outcome_plan_section.dart';
 import '../../widgets/project_line.dart';
+import '../../widgets/starts_after_lines.dart';
 import '../../widgets/outcome_labels_and_people.dart';
 import '../../widgets/folder_picker.dart';
 import '../../widgets/timeboxed_gate.dart';
@@ -339,6 +340,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                       // Directly under the title. Its own padding is the
                       // whole gap on either side.
                       ProjectLine(outcome: todo),
+                      StartsAfterLines(outcome: todo),
                       BoundOutcomeAttributeStrip(
                         outcome: todo,
                         keyPrefix: 'outcome_attribute',

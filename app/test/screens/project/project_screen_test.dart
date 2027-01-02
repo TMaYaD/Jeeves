@@ -17,6 +17,7 @@ import 'package:jeeves/widgets/project_line.dart';
 
 import '../../helpers/app_title_bar_test_helpers.dart';
 import '../../helpers/settle.dart';
+import '../../helpers/starts_after_helpers.dart';
 import '../../test_helpers.dart';
 
 const _userId = 'local';
@@ -393,4 +394,72 @@ void main() {
     expect(tester.takeException(), isNull);
     await leave(tester);
   });
+  testWidgets('a held-up Outcome stands under Later until the earlier one is '
+      'finished', (tester) async {
+    await outcome('van', 'Book the van');
+    await outcome('pack', 'Pack');
+    await outcome('keys', 'Hand over the keys', person: 'Mr Glossop');
+    await seedLink(db, 'keys', 'van');
+    await seedLink(db, 'keys', 'pack', minute: 1);
+    await pump(tester);
+    final semantics = tester.ensureSemantics();
+
+    expect(find.text('3 open'), findsOneWidget);
+    expect(top(tester, 'Later'),
+        lessThan(top(tester, 'Hand over the keys')));
+    expect(find.text('Waiting For'), findsNothing);
+    expect(find.text('Waiting for Mr Glossop'), findsOneWidget);
+    expect(
+        find.bySemanticsLabel(RegExp('Starts after Book the van and Pack')),
+        findsOneWidget);
+    expect(find.textContaining('Starts after'), findsNothing);
+
+    Future<void> done(String id, String? at) async {
+      await tester.runAsync(() => (db.update(db.todos)
+            ..where((t) => t.id.equals(id)))
+          .write(TodosCompanion(doneAt: Value(at))));
+      await drainRealAsync(tester);
+    }
+
+    await done('van', '2026-12-02T00:00:00.000Z');
+    await done('pack', '2026-12-02T00:00:00.000Z');
+    expect(find.text('Later'), findsNothing);
+    expect(find.text('Waiting For'), findsOneWidget);
+
+    await done('pack', null);
+    expect(find.text('Later'), findsOneWidget);
+    semantics.dispose();
+    await leave(tester);
+  });
+
+  testWidgets('names an ignored link, and "Very good" removes it and shows '
+      'the next', (tester) async {
+    await outcome('quotes', 'Get quotes');
+    await outcome('keys', 'Hand over the keys');
+    await outcome('van', 'Book the van');
+    await outcome('pack', 'Pack');
+    await seedLink(db, 'keys', 'quotes');
+    await seedLink(db, 'quotes', 'keys', minute: 1);
+    await seedLink(db, 'van', 'pack', minute: 2);
+    await seedLink(db, 'pack', 'van', minute: 3);
+    await pump(tester);
+
+    final first = find.text('I have ignored the newer one: “Get quotes starts '
+        'after Hand over the keys”.');
+    expect(first, findsOneWidget);
+    expect(find.byKey(const Key('ignored_link_card')), findsOneWidget);
+
+    await tester.tap(find.text('Very good'));
+    await drainRealAsync(tester);
+
+    expect(first, findsNothing);
+    expect(
+        find.text('I have ignored the newer one: “Pack starts after Book the '
+            'van”.'),
+        findsOneWidget);
+    expect(await tester.runAsync(() => storedLinks(db)),
+        ['keys>quotes', 'pack>van', 'van>pack']);
+    await leave(tester);
+  });
+
 }
