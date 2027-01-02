@@ -298,7 +298,7 @@
    "y": 0,
    "w": 360,
    "h": 800,
-   "title": "“Merge with…” in the menu of the Clarify screen",
+   "title": "“Merge with…” in the menu of a Capture",
    "page": "captures"
   },
   "Capture-Find.dc.html": {
@@ -330,11 +330,19 @@
    "y": 0,
    "w": 360,
    "h": 800,
-   "title": "Back at the question, with both texts",
+   "title": "Merged: the Capture that stays, with both texts",
+   "page": "captures"
+  },
+  "Capture-Card.dc.html": {
+   "x": 2200,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "After Clarify: the card has both texts, each with its own “Edit text”",
    "page": "captures"
   },
   "Capture-Inbox.dc.html": {
-   "x": 2200,
+   "x": 2640,
    "y": 0,
    "w": 360,
    "h": 800,
@@ -565,8 +573,16 @@
    "title": "A selection in a wide window: the count, and the list still ticked beside it",
    "page": "wide"
   },
-  "Wide-Capture.dc.html": {
+  "Wide-Capture-Menu.dc.html": {
    "x": 0,
+   "y": 3960,
+   "w": 1440,
+   "h": 900,
+   "title": "A Capture’s menu beside the Inbox",
+   "page": "wide"
+  },
+  "Wide-Capture.dc.html": {
+   "x": 1520,
    "y": 3960,
    "w": 1440,
    "h": 900,
@@ -574,15 +590,15 @@
    "page": "wide"
   },
   "Wide-Capture-Result.dc.html": {
-   "x": 1520,
+   "x": 3040,
    "y": 3960,
    "w": 1440,
    "h": 900,
-   "title": "Back at the questions beside the Inbox, with both texts",
+   "title": "Merged: the Capture beside the Inbox, with both texts",
    "page": "wide"
   },
   "Wide-Ritual.dc.html": {
-   "x": 3040,
+   "x": 4560,
    "y": 3960,
    "w": 1440,
    "h": 900,
@@ -590,7 +606,7 @@
    "page": "wide"
   },
   "Wide-Habit.dc.html": {
-   "x": 4560,
+   "x": 6080,
    "y": 3960,
    "w": 1440,
    "h": 900,
@@ -633,7 +649,7 @@
    "x": 1600,
    "y": 0,
    "w": 320,
-   "h": 841,
+   "h": 955,
    "title": "Two texts in the card",
    "page": "small"
   },
@@ -684,6 +700,7 @@
   "Capture-Merge.dc.html",
   "Capture-Confirm.dc.html",
   "Capture-Result.dc.html",
+  "Capture-Card.dc.html",
   "Capture-Inbox.dc.html",
   "Capture-All-Menu.dc.html",
   "Capture-All.dc.html",
@@ -713,6 +730,7 @@
   "Merge-840-Open.dc.html",
   "Wide-Select.dc.html",
   "Wide-Series.dc.html",
+  "Wide-Capture-Menu.dc.html",
   "Wide-Capture.dc.html",
   "Wide-Capture-Result.dc.html",
   "Wide-Ritual.dc.html",
@@ -786,7 +804,7 @@
    "y": -240,
    "text": "Two Captures into one",
    "kind": "title1",
-   "maxW": 2560,
+   "maxW": 3000,
    "page": "captures"
   },
   "captures-t8": {
@@ -850,7 +868,7 @@
    "y": 3720,
    "text": "Captures and Habits",
    "kind": "title1",
-   "maxW": 6000,
+   "maxW": 7520,
    "page": "wide"
   },
   "small-t16": {

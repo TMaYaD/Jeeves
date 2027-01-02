@@ -193,7 +193,7 @@
  },
  {
   "name": "Capture-Menu",
-  "title": "“Merge with…” in the menu of the Clarify screen",
+  "title": "“Merge with…” in the menu of a Capture",
   "x": 0,
   "y": 0
  },
@@ -217,14 +217,20 @@
  },
  {
   "name": "Capture-Result",
-  "title": "Back at the question, with both texts",
+  "title": "Merged: the Capture that stays, with both texts",
   "x": 1760,
+  "y": 0
+ },
+ {
+  "name": "Capture-Card",
+  "title": "After Clarify: the card has both texts, each with its own “Edit text”",
+  "x": 2200,
   "y": 0
  },
  {
   "name": "Capture-Inbox",
   "title": "In the Inbox they are one row, with the earlier date",
-  "x": 2200,
+  "x": 2640,
   "y": 0
  },
  {
@@ -396,27 +402,33 @@
   "y": 2640
  },
  {
-  "name": "Wide-Capture",
-  "title": "A Capture: the page beside the Inbox",
+  "name": "Wide-Capture-Menu",
+  "title": "A Capture’s menu beside the Inbox",
   "x": 0,
   "y": 3960
  },
  {
-  "name": "Wide-Capture-Result",
-  "title": "Back at the questions beside the Inbox, with both texts",
+  "name": "Wide-Capture",
+  "title": "A Capture: the page beside the Inbox",
   "x": 1520,
+  "y": 3960
+ },
+ {
+  "name": "Wide-Capture-Result",
+  "title": "Merged: the Capture beside the Inbox, with both texts",
+  "x": 3040,
   "y": 3960
  },
  {
   "name": "Wide-Ritual",
   "title": "In the Weekly Review: the merged Capture, and one fewer to clarify",
-  "x": 3040,
+  "x": 4560,
   "y": 3960
  },
  {
   "name": "Wide-Habit",
   "title": "A Habit: the page beside the list",
-  "x": 4560,
+  "x": 6080,
   "y": 3960
  },
  {

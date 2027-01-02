@@ -129,7 +129,7 @@ More screens: [Nothing chosen: the list has the whole page](screens/Next-Closed.
 
 More screens: [Nothing chosen: the list has the page](screens/Inbox-Closed.png) · [840 with the sidebar folded: the list and the Capture](screens/Inbox-Mid.png) · [An empty Inbox still takes a Capture](screens/Inbox-Empty.png) · [A long Capture and very many: in full in the list, three lines in its title. Over 50, the Banner says so](screens/Inbox-Long.png) · [After "Clarify": the questions, each answer on a number key](../guided-clarify/screens/Inbox-Wide-Clarify.png) · [the same at 840](../guided-clarify/screens/Inbox-Mid-Clarify.png).
 
-- **I1** The field "What's on your mind?" and "Add" stay at the top of the list. A Capture opens beside the list as its own page, edited in place, with "Clarify" in its title bar and "Clarify" and "Discard Capture" in its ⋮ menu. That starts its questions in the same pane, at most 520 wide, and Back or Esc returns to the Capture. The page and the words are in [Guided clarify](../guided-clarify/README.md), D and S.
+- **I1** The field "What's on your mind?" and "Add" stay at the top of the list. A Capture opens beside the list as its own page, edited in place, with "Clarify" in its title bar and "Clarify", "Merge with…" and "Discard Capture" in its ⋮ menu. That starts its questions in the same pane, at most 520 wide, and Back or Esc returns to the Capture. The page and the words are in [Guided clarify](../guided-clarify/README.md), D and S.
 - **I2** Answered, the Capture leaves the list and says what it became: "Clarified. Ring Tuppy is on Next." / Undo, with "Open Ring Tuppy". Enter opens the next Capture, on its page.
 - **I3** "Clarify all" is in the list's title bar and starts the approved flow, one Capture at a time.
 - **I4** Empty: "A clear slate, sir." / "The moment anything surfaces, do let me know." The field is still there.
@@ -326,7 +326,7 @@ On a phone or a tablet these rows are not shown.
 
 **2027-01-02,** by the board, for [#1829](https://github.com/TMaYaD/Jeeves/issues/1829): a single Capture opens its own page, and its questions start from there (I1). The rest is in [Guided clarify](../guided-clarify/README.md), D and E.
 
-**2027-01-02,** from [Merge two into one](../merge-two/README.md): "Merge" is last in the selection bar, from two ticked (L7), and "Merge with…" is in a row's menu, with no key (L9).
+**2027-01-02,** from [Merge two into one](../merge-two/README.md): "Merge" is last in the selection bar, from two ticked (L7), and "Merge with…" is in a row's menu, with no key (L9), and in the menu of a Capture (I1).
 
 The brief's open questions: 1 is K6, 2 and 3 are M1 and M2, 4 is N3, 5 is C1, 6 is F2, and 7 is the order under "Who builds what".
 

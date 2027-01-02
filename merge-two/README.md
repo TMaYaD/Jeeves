@@ -22,11 +22,11 @@ Where this file and the canvas source differ, this file wins. What a merge does 
 
 ## M Where a merge starts
 
-<img src="screens/Main.png" width="200" alt="“Merge with…” in the menu of an Outcome"> <img src="screens/Capture-Menu.png" width="200" alt="“Merge with…” in the menu of the Clarify screen"> <img src="screens/Habit-Menu.png" width="200" alt="“Merge with…” in the menu of a Habit"> <img src="screens/Series-Select.png" width="200" alt="Three selected in Next: Merge is the last word in the bar">
+<img src="screens/Main.png" width="200" alt="“Merge with…” in the menu of an Outcome"> <img src="screens/Capture-Menu.png" width="200" alt="“Merge with…” in the menu of a Capture"> <img src="screens/Habit-Menu.png" width="200" alt="“Merge with…” in the menu of a Habit"> <img src="screens/Series-Select.png" width="200" alt="Three selected in Next: Merge is the last word in the bar">
 
 More screens: [In Clarify all: the same menu, on the Capture in front of you](screens/Capture-All-Menu.png) · [One selected: there is no Merge, as it takes two](screens/Series-One.png).
 
-- **M1 "Merge with…"** is in the ⋮ menu of an Outcome, of a Habit (after Pause and Archive), and of the Clarify screen wherever it shows a Capture: from an Inbox row, in "Clarify all", and in the clarify step of Daily Planning and the Weekly Review. It opens F.
+- **M1 "Merge with…"** is in the ⋮ menu of an Outcome, of a Habit (after Pause and Archive), and of a Capture: on its own page (D8 of [Guided clarify](../guided-clarify/README.md)) and while its questions are asked, in "Clarify all", Daily Planning and the Weekly Review too. In a wide window a Capture's menu is "Clarify", "Merge with…" and "Discard Capture"; on a phone it has only "Merge with…". It is not there once the card shows the Outcome. It opens F.
 - **M2 A row's menu** has it too, after "Labels…" and with no key (L9 of [Wide windows](../wide-windows/README.md)).
 - **M3 The selection bar** of an Outcome list has "Merge" last, and only when two or more are selected. On a phone the bar has two lines: the count with × and "Select all", and below them Folder, Project, Labels, Status, Merge. Choosing it skips F: two open P, three or more start a series (S).
 
@@ -107,9 +107,9 @@ More screens: [It names them in full as well](screens/Confirm-Long.png).
 
 ## R After the merge
 
-<img src="screens/Result.png" width="200" alt="Merged: the Outcome that stays, and what became of the other"> <img src="screens/Capture-Result.png" width="200" alt="Back at the question, with both texts"> <img src="screens/Habit-Result.png" width="200" alt="Merged: the Habit that stays, with the new streak">
+<img src="screens/Result.png" width="200" alt="Merged: the Outcome that stays, and what became of the other"> <img src="screens/Capture-Result.png" width="200" alt="Merged: the Capture that stays, with both texts"> <img src="screens/Habit-Result.png" width="200" alt="Merged: the Habit that stays, with the new streak">
 
-- **R1 The user is on the page of the result,** with a line at the top: "“Ring the plumber about the leak” is now part of this Outcome." ("this Capture", "this Habit"). It has × and no Undo, and goes when the page is left. Screen readers hear it. Back goes where Back went before the merge. A series ends on the list instead (S4).
+- **R1 The user is where the merge started,** now with the result: on its page, or at the questions (T6). A line at the top says "“Ring the plumber about the leak” is now part of this Outcome." ("this Capture", "this Habit"). It has × and no Undo, and goes when the page is left. Screen readers hear it. Back goes where Back went before the merge. A series ends on the list instead (S4).
 
 ## S Three or more
 
@@ -153,14 +153,14 @@ More screens: [Each merge has its own confirmation](screens/Series-Confirm.png).
 
 <img src="screens/Capture-Merge.png" width="200" alt="The usual merge of two Captures: only the title to settle"> <img src="screens/Capture-Titled.png" width="200" alt="A new title was typed: it stands first, and both texts stay as they were"> <img src="screens/Capture-Inbox.png" width="200" alt="In the Inbox they are one row, with the earlier date"> <img src="screens/Capture-Outcome.png" width="200" alt="Clarified: the Outcome shows both under “Captured from 2 captures”">
 
-More screens: [Both have a Folder and an Area, and they differ](screens/Capture-Merge-All.png) · [Merged in Clarify all: one fewer to clarify, and the same question again](screens/Capture-All.png).
+More screens: [After Clarify: the card has both texts, each with its own “Edit text”](screens/Capture-Card.png) · [Both have a Folder and an Area, and they differ](screens/Capture-Merge-All.png) · [Merged in Clarify all: one fewer to clarify, and the same question again](screens/Capture-All.png).
 
 - **T1 What can differ:** the title, "Folder" and "Area".
-- **T2 The card** (F2 of [Guided clarify](../guided-clarify/README.md)) has both texts, one below the other with a line between them, each with "Captured yesterday, 6:05 PM" above it and its own notes, pictures and source. The one that gave the title is first. A screen reader hears the card as "Two Captures in one".
-- **T3 A title the user typed** while merging stands above both, under "Capture". Both texts stay as they were captured.
-- **T4 After more merges** the card has every text. The screen reader says the number.
+- **T2 Both texts.** The Capture's page has the title of the one that gave it, with its date and its own notes, and under a line "Captured today, 7:50 AM" and the other text, with its own notes, pictures and source. Each is changed where it stands (D2 of [Guided clarify](../guided-clarify/README.md)). The card at the top of the questions (F2 there) has both as well, each with "Captured yesterday, 6:05 PM" above it and its own "Edit text", which corrects that one alone. The limits of E2 there hold for each text. A screen reader hears the card as "Two Captures in one", and the buttons as "Edit text of “The cellar smells. Ask someone”".
+- **T3 A title the user typed** while merging stands above both: on the page as the title, under "2 texts", and in the card under "Capture". Both texts stay as they were captured. Changing that title later changes it alone.
+- **T4 After more merges** the page and the card have every text, the earliest first after the one that gives the title. The screen reader says the number.
 - **T5 In the Inbox** it is one row, with the title, the earlier date and "2 texts".
-- **T6 In "Clarify all" and the rituals** the result is the Capture in front of the user, at the first question, whichever of the two stays. The count has one fewer: "2 of 7 clarified" becomes "2 of 6 clarified". Answers given to the question before the merge are forgotten.
+- **T6 Started during the questions,** the result is the Capture in front of the user, at the first question, whichever of the two stays. Answers given before the merge are forgotten. In "Clarify all" and the rituals the count has one fewer: "2 of 7 clarified" becomes "2 of 6 clarified".
 - **T7 Clarified,** the Outcome shows both under "Captured from 2 captures", each with its date. Discarding the result discards both.
 
 ## H Habits
@@ -202,7 +202,7 @@ More screens: [Two units: one never becomes the other](screens/Habit-Units.png) 
 
 <img src="screens/Wide-Merge.png" width="560" alt="The page beside the list, where the Outcome was"> <img src="screens/Wide-Find.png" width="560" alt="The picker opens beside the row. Type, ↑ ↓ and Enter"> <img src="screens/Wide-Confirm.png" width="560" alt="The confirmation over the window. Cancel has the keyboard first"> <img src="screens/Wide-Series.png" width="560" alt="A selection in a wide window: the count, and the list still ticked beside it">
 
-More screens: [In a row’s menu, after Labels…, and with no key of its own](screens/Wide-Menu.png) · [Merged: the one that stays, open beside the list](screens/Wide-Result.png) · [Three ticked: Merge is last in the bar under the list](screens/Wide-Select.png) · [1200: the sidebar and two panes](screens/Merge-1200.png) · [840 with the sidebar folded: the list and the page](screens/Merge-840.png) · [840 with the sidebar open: the page takes the list’s place](screens/Merge-840-Open.png) · [A Capture: the page beside the Inbox](screens/Wide-Capture.png) · [Back at the questions beside the Inbox, with both texts](screens/Wide-Capture-Result.png) · [In the Weekly Review: the merged Capture, and one fewer to clarify](screens/Wide-Ritual.png) · [A Habit: the page beside the list](screens/Wide-Habit.png).
+More screens: [In a row’s menu, after Labels…, and with no key of its own](screens/Wide-Menu.png) · [Merged: the one that stays, open beside the list](screens/Wide-Result.png) · [Three ticked: Merge is last in the bar under the list](screens/Wide-Select.png) · [1200: the sidebar and two panes](screens/Merge-1200.png) · [840 with the sidebar folded: the list and the page](screens/Merge-840.png) · [840 with the sidebar open: the page takes the list’s place](screens/Merge-840-Open.png) · [A Capture: the page beside the Inbox](screens/Wide-Capture.png) · [A Capture’s menu beside the Inbox](screens/Wide-Capture-Menu.png) · [Merged: the Capture beside the Inbox, with both texts](screens/Wide-Capture-Result.png) · [In the Weekly Review: the merged Capture, and one fewer to clarify](screens/Wide-Ritual.png) · [A Habit: the page beside the list](screens/Wide-Habit.png).
 
 - **L1 The page opens where the Outcome, Capture or Habit was:** beside its list, or in the list's place where there is one pane. The layout follows W of [Wide windows](../wide-windows/README.md). F opens beside the row or the ⋮ it came from. C is over the whole window.
 - **L2 Opening another row, or changing what is ticked,** closes the page and merges nothing. In a series that is stopping it (S5), except that what the user just ticked stays ticked.
@@ -242,6 +242,7 @@ The others:
 - Two with the same title are told apart in the confirmation by list or date (C2).
 - Opening another row closes the page and merges nothing (L2).
 - The confirmation for Captures says that the text stays (C2). A typed title stands above both texts (T3). The Inbox row says "2 texts" (T5).
+- "Merge with…" is in the menu of a Capture's own page, on a phone too, where that page had no menu. Each text has its own "Edit text" (M1, T2). Drawn after the design for [#1829](https://github.com/TMaYaD/Jeeves/issues/1829) was approved the same day.
 - Merged Habits with Check-ins that wait have "Open the calendar" (H4).
 
 Rules and words that no screen shows, by the same pattern: notes only one of the two has (P6); confirming when nothing differs, and two Habits or Captures with the same title (C2); a series of four or more (S2, S4, S5); only the one that goes is on Today's Plan (O7); two Habits anchored to each other (H5); the other ways one can be gone (X2).
@@ -256,9 +257,9 @@ Rules and words that no screen shows, by the same pattern: notes only one of the
 | [#1839](https://github.com/TMaYaD/Jeeves/issues/1839): the bar under the list | "Merge" is last, from two ticked (M3) |
 | [#1841](https://github.com/TMaYaD/Jeeves/issues/1841): a row's menu | "Merge with…" after "Labels…", with no key (M2) |
 | [#1819](https://github.com/TMaYaD/Jeeves/issues/1819): Check-ins that wait for an amount | A merge can make some, and links to the calendar (H4) |
-| [#1829](https://github.com/TMaYaD/Jeeves/issues/1829): "Edit text" | A merged Capture has several texts: see [Not decided](#not-decided) |
+| [#1829](https://github.com/TMaYaD/Jeeves/issues/1829): "Edit text" | A merged Capture has one for each text, and its page has each text to change in place (T2) |
 
-Changed in the same pull request: [Wide windows and the keyboard](../wide-windows/README.md) L7 and L9 with four pictures, [Projects](../projects/README.md) C6 with five pictures, and [Guided clarify](../guided-clarify/README.md) F2.
+Changed in the same pull request: [Wide windows and the keyboard](../wide-windows/README.md) L7, L9 and I1 with four pictures, [Projects](../projects/README.md) C6 with five, and [Guided clarify](../guided-clarify/README.md) F2, D6 and D8 with sixteen.
 
 On `main`:
 
@@ -268,8 +269,7 @@ On `main`:
 
 ## Not decided
 
-- **"Merge with…" on the Capture's own page.** The design for [#1829](https://github.com/TMaYaD/Jeeves/issues/1829) ([pull request 1861](https://github.com/TMaYaD/Jeeves/pull/1861), not merged when this was written) gives a single Capture a page that opens before its questions. The screens here show the design approved so far, where an Inbox row opens the questions. Suggested, once that one is merged: "Merge with…" is in the ⋮ menu of that page too, and a merge started there ends there, with both texts one below the other. "Edit text" stands beside each text, and corrects that one.
-- **Changing the title of a merged Capture later.** Suggested: on that page, like any other title. It changes the title alone, and neither text.
+Nothing.
 
 ## Out of scope
 
