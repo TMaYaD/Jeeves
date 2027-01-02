@@ -120,6 +120,62 @@ void main() {
       await disposeScreen(tester);
     });
 
+    testWidgets('a Folder opens at the top, not where the last one was read',
+        (tester) async {
+      // Two Folders, each with enough Outcomes to scroll past.
+      for (final folder in ['proj', 'other']) {
+        for (var i = 0; i < 30; i++) {
+          await insertClarifiedTodo(db,
+              id: '$folder-$i', title: 'Outcome $folder $i');
+          await _tag(db, '$folder-$i', folder);
+        }
+      }
+
+      // The app's own route, so a Folder is reached the way the drawer
+      // reaches it: by its path parameter, and one route serves them all.
+      final router = GoRouter(
+        initialLocation: '/folders/proj',
+        routes: [
+          GoRoute(
+            path: '/folders/:id',
+            builder: (context, state) =>
+                FolderScreen(folderTagId: state.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: '/next-actions',
+            builder: (_, _) => const Scaffold(body: Text('Next Actions page')),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await pumpUntilFound(tester, find.text('Outcome proj 0'));
+
+      // The user reads down the first Folder.
+      await tester.drag(find.byType(ListView), const Offset(0, -380));
+      await tester.pumpAndSettle();
+      final read =
+          tester.state<ScrollableState>(find.byType(Scrollable)).position.pixels;
+      expect(read, greaterThan(0));
+
+      // The other Folder opens at the top: it is another list, and the one
+      // the user was reading does not lend it its place.
+      router.go('/folders/other');
+      await pumpUntilFound(tester, find.text('Outcome other 0'));
+
+      expect(find.text('Outcome other 0'), findsOneWidget);
+      expect(
+        tester.state<ScrollableState>(find.byType(Scrollable)).position.pixels,
+        0,
+      );
+
+      await disposeScreen(tester);
+    });
+
     testWidgets('shows the empty state for a folder with no Outcomes',
         (tester) async {
       await db.tagDao.upsertTag(const TagsCompanion(

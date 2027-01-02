@@ -97,11 +97,6 @@ class _TimePageScreenState extends ConsumerState<TimePageScreen> {
                   emptySubtitle:
                       'Outcomes with a time on them land here, hidden or not.',
                   dataBuilder: (context, groups) => CustomScrollView(
-                    // The list gives way to a loading surface while the
-                    // Project names are on their way, and is built again
-                    // when they arrive: the key puts the user back where
-                    // they were.
-                    key: const PageStorageKey('time_page_scroll'),
                     slivers: [
                       for (final group in groups) ...[
                         SliverToBoxAdapter(

@@ -284,9 +284,8 @@ void main() {
       expect(find.text('Pack'), findsOneWidget);
     });
 
-    testWidgets('the list keeps its place when the Project names arrive', (
-      tester,
-    ) async {
+    testWidgets('the list keeps its place when the Project names arrive and a '
+        'row joins a Project', (tester) async {
       final rows = StreamController<List<Todo>>.broadcast();
       // A broadcast controller, so closing it never waits on the list's
       // subscription: a failing test must not hang the run.
@@ -302,11 +301,18 @@ void main() {
         ),
       );
 
-      // The list draws its rows: none of them is in a Project, so it waits
-      // for no names.
+      // The list draws its rows: none of them is in a Project, so it needs no
+      // names to draw.
       rows.add([for (var i = 0; i < 30; i++) _todo('t$i', 'Task $i')]);
       await tester.pumpAndSettle();
       expect(find.byType(LoadingSurface), findsNothing);
+
+      // The names are read from the first draw, and they arrive while no row
+      // is in a Project: the list is still drawn, and it is not taken away.
+      names.add({'p1': 'Move house'});
+      await tester.pumpAndSettle();
+      expect(find.byType(LoadingSurface), findsNothing);
+      expect(find.text('Move house'), findsNothing);
 
       // The user scrolls down the list.
       await tester.drag(find.byType(ListView), const Offset(0, -400));
@@ -314,24 +320,19 @@ void main() {
       final place = _scrollOffset(tester);
       expect(place, greaterThan(0));
 
-      // An Outcome joins a Project: the list needs the Project names now,
-      // and waits for them. Two pumps: the first delivers the rows, the
-      // second draws them.
+      // An Outcome joins a Project. The names are here already, so the list
+      // is not taken away to be built again: it keeps its rows. Two pumps:
+      // the first delivers the rows, the second draws them.
       rows.add([
         _todo('t0', 'Task 0', projectId: 'p1'),
         for (var i = 1; i < 30; i++) _todo('t$i', 'Task $i'),
       ]);
       await tester.pump();
       await tester.pump();
-      expect(find.byType(LoadingSurface), findsOneWidget);
-
-      // The names arrive and the list draws again, grouped.
-      names.add({'p1': 'Move house'});
-      await tester.pumpAndSettle();
       expect(find.byType(LoadingSurface), findsNothing);
 
       // The user is where they left off: the list did not scroll back to the
-      // top when it gave way to its loading surface.
+      // top, and it did not go away to be drawn again.
       expect(_scrollOffset(tester), closeTo(place, 0.5));
 
       // The list is grouped: the Project's name is on the first row of its

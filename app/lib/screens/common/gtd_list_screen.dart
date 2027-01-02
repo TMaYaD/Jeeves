@@ -154,14 +154,6 @@ class _GtdListScreenState extends ConsumerState<GtdListScreen> {
                           )
                         : null;
                     return ListView.builder(
-                      // A grouped list gives way to a loading surface while
-                      // the Project names are on their way, and is built
-                      // again when they arrive: the key puts the user back
-                      // where they were. A list that does not group keeps
-                      // the behaviour it had.
-                      key: widget.groupByProject
-                          ? const PageStorageKey('gtd_list_scroll')
-                          : null,
                       padding: const EdgeInsets.only(top: 8, bottom: 24),
                       itemCount: rows?.length ?? items.length,
                       itemBuilder: (_, i) {

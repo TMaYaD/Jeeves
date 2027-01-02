@@ -56,6 +56,10 @@ void main() {
       ProviderScope(
         overrides: [
           inboxItemsProvider.overrideWith((_) => Stream.value([])),
+          // The list has an Outcome in no Project, so it needs no names to
+          // draw. The read is stood in for, so the test does not reach for a
+          // database it has not got.
+          projectNamesProvider.overrideWith((_) => Stream.value(const {})),
           waitingListGroupedProvider.overrideWith(
             (_) => Stream.value({
               const Tag(

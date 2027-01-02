@@ -776,6 +776,65 @@ void main() {
     }
   }, timeout: const Timeout(Duration(seconds: 120)));
 
+  testWidgets('a Place asked for again opens at its section, not where the '
+      'user left off', (tester) async {
+    final placeIds = await _seedPlaces(db);
+    // Enough Outcomes below the Place the page opens at, for the list to
+    // scroll past it.
+    for (var i = 0; i < 20; i++) {
+      final actionId = await _insertOutcome(db, 'below-$i');
+      await db.actionDao.setNamedPlace(actionId, placeIds['Charlie']!);
+    }
+    makeContainer();
+
+    final router = GoRouter(
+      initialLocation: '/places',
+      routes: [
+        GoRoute(path: '/places', builder: PlacePageScreen.buildRoute),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container!,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    try {
+      await _settle(tester);
+
+      // The page opens at Bravo, the second of the five Places.
+      router.go('/places?place=${placeIds['Bravo']}');
+      await _settle(tester);
+      expect(_atTop(tester, 'Bravo'), isTrue);
+
+      // The user reads on from there.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -380));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await _settle(tester);
+      expect(_atTop(tester, 'Bravo'), isFalse);
+
+      // Another Place, and this one again.
+      router.go('/places?place=${placeIds['Alpha']}');
+      await _settle(tester);
+      expect(_atTop(tester, 'Alpha'), isTrue);
+
+      router.go('/places?place=${placeIds['Bravo']}');
+      await _settle(tester);
+
+      // The page opens at that Place's section: it does not come back where
+      // the user left off.
+      expect(_atTop(tester, 'Bravo'), isTrue);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      // The Habit list holds the day-rollover timer; it goes with the
+      // container, inside the body, or the test fails its timer check.
+      container?.dispose();
+      container = null;
+      await tester.pumpAndSettle();
+    }
+  }, timeout: const Timeout(Duration(seconds: 120)));
+
   testWidgets('the rows of a Place above the focused one keep their order',
       (tester) async {
     final placeIds = await _seedPlaces(db);

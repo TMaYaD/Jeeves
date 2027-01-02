@@ -86,10 +86,6 @@ class _WaitingForScreenState extends ConsumerState<WaitingForScreen> {
                 emptySubtitle:
                     'Items you delegate or are blocked on land here.',
                 dataBuilder: (context, entries) => CustomScrollView(
-                  // The list gives way to a loading surface while the
-                  // Project names are on their way, and is built again when
-                  // they arrive: the key puts the user back where they were.
-                  key: const PageStorageKey('waiting_for_scroll'),
                   slivers: [
                     for (final entry in entries) ...[
                       SliverToBoxAdapter(

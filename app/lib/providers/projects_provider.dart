@@ -43,24 +43,30 @@ final projectNamesProvider = StreamProvider<Map<String, String>>((ref) {
 /// The Project names a list needs to group [outcomes] by Project, or null
 /// while they are still on their way.
 ///
-/// A list with no Outcome in a Project gets an empty map without watching
-/// anything: it needs no names, and a list drawn without a database keeps
-/// drawing. A read that failed gets an empty map too, so the list is shown
-/// ungrouped rather than not at all.
+/// The names are watched first, for a list with something in it. The read
+/// starts when the list is drawn, so the names are usually here already by
+/// the time the first Outcome joins a Project — and a list that has to group
+/// is then never taken away from under the user to be built again (issue
+/// #1342).
 ///
-/// A list that waits for the names gives way to a loading surface and is
-/// built again when they arrive. The lists that group keep the user where
-/// they were across that swap: their scroll view carries a `PageStorageKey`,
-/// so the offset is put back.
+/// A list with no Outcome in a Project draws at once, with an empty map: it
+/// needs no names to draw. A list with nothing in it draws at once too, and
+/// reads no names at all. A read that failed gets an empty map as well, so
+/// the list is shown ungrouped rather than not at all.
 Map<String, String>? projectNamesFor(WidgetRef ref, Iterable<Todo> outcomes) {
-  if (outcomes.every((outcome) => outcome.projectId == null)) {
-    return const <String, String>{};
-  }
+  // A list with nothing in it has nothing to group: it draws at once, and
+  // it reads no names.
+  if (outcomes.isEmpty) return const <String, String>{};
   final names = ref.watch(projectNamesProvider);
   // The error is looked at first, so a failed read never reaches `.value`.
   if (names.hasError) return const <String, String>{};
   final loaded = names.value;
   if (loaded != null) return loaded;
+  // The names are still on their way. A list with no Outcome in a Project
+  // draws at once; one that has to group waits for them.
+  if (outcomes.every((outcome) => outcome.projectId == null)) {
+    return const <String, String>{};
+  }
   return null;
 }
 

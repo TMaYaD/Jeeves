@@ -178,16 +178,9 @@ class _PlacePageScreenState extends ConsumerState<PlacePageScreen> {
                   emptySubtitle:
                       'Outcomes and Habits you give a place to are listed here.',
                   dataBuilder: (context, entries) => CustomScrollView(
-                    // The list gives way to a loading surface while the
-                    // Project names are on their way, and is built again
-                    // when they arrive: the key puts the user back where
-                    // they were.
-                    //
-                    // A new requested Place starts a new scroll view, so one
-                    // Place's offset does not carry over to another.
-                    key: PageStorageKey(
-                      'place_page_scroll_${widget.focusPlaceId}',
-                    ),
+                    // A new requested Place starts a new scroll view, so the
+                    // old offset does not carry over to it.
+                    key: ValueKey('place_page_scroll_${widget.focusPlaceId}'),
                     // The section the page opens at is the scroll view's
                     // centre, pinned at the top: what is above it sits above
                     // the top, and the user reaches it by scrolling up.
