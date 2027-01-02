@@ -117,6 +117,18 @@ class CaptureScope {
 
   bool _isOpen = true;
 
+  /// The clock the sync host stamped on this scope's effect on the entity, or
+  /// null when it stamped none. Set by [DomainOpCapture.stageInTransaction], so
+  /// it can be read once the outermost scope has committed.
+  Hlc? stampOf(String collection, String entityId) {
+    for (final op in _pending) {
+      if (op.collection == collection && op.entityId == entityId) {
+        return op.clock;
+      }
+    }
+    return null;
+  }
+
   /// The innermost still-open ancestor this one's ops belong to on commit, or
   /// null when no ancestor is still open and this scope must therefore flush.
   ///
@@ -172,6 +184,17 @@ abstract interface class DomainOpCapture {
     Hlc? reassertAt,
     Map<String, Object?> identityFields = const {},
   });
+
+  /// The scope this execution context is in, or null: what a caller keeps to
+  /// ask [CaptureScope.stampOf] about its own write.
+  CaptureScope? get currentScope;
+
+  /// The clock merge state holds for each field of `(collection, entityId)`,
+  /// once every write waiting to be merged is in. Null where nothing can be
+  /// told: no sync host, so no write of another device can arrive.
+  ///
+  /// Call it outside a capture scope: it may write the domain store.
+  Future<Map<String, Hlc>?> heldClocks(String collection, String entityId);
 
   /// Open a capture scope, returning the token that closes it. Scopes nest;
   /// only the outermost flushes.
@@ -241,6 +264,14 @@ class NoopDomainOpCapture implements DomainOpCapture {
     Hlc? reassertAt,
     Map<String, Object?> identityFields = const {},
   }) {}
+
+  @override
+  CaptureScope? get currentScope => null;
+
+  @override
+  Future<Map<String, Hlc>?> heldClocks(
+          String collection, String entityId) async =>
+      null;
 
   @override
   CaptureScope beginScope() => _scope;
@@ -369,6 +400,14 @@ abstract class BufferedDomainOpCapture implements DomainOpCapture {
     // earlier one named: a plain tombstone says nothing about an earlier clock.
     slot.reassertedTombstoneClock = reassertAt;
   }
+
+  @override
+  CaptureScope? get currentScope => _ambientScope;
+
+  @override
+  Future<Map<String, Hlc>?> heldClocks(
+          String collection, String entityId) async =>
+      null;
 
   @override
   CaptureScope beginScope() => CaptureScope._(_ambientScope);

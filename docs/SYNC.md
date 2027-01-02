@@ -106,11 +106,11 @@ A Sprint (`sprints`: Action, start, end, set length) is recorded locally first a
 
 A stored end later than the next Sprint's start (closed late on an offline device) stays as recorded. A Sprint ends in the same transaction as the TimeLog it ran under.
 
-Bypassed Outcomes add three collections, `focus_session_planning_bypasses`, `focus_session_reschedules` (one row per session and Outcome, replaced by a later edit) and `outcome_bypass_decisions` (append-only), each registered in `collection_codecs.dart` and carried by the initial upload. Jeeves works without them leaving the device: they are local rows first.
+Bypassed Outcomes add three collections, `focus_session_planning_bypasses`, `focus_session_reschedules` (one row per session and Outcome, replaced by a later edit) and `outcome_bypass_decisions` (append-only).
 
 `focus_session_tasks.pinned_start_at` is the start time the user set on a Plan entry; it merges last-write-wins per field like `disposition`, and clearing it writes a null. So do `batch_id` and `batch_suggestion_declined_at`.
 
-`places` and `time_windows` merge last-write-wins per field and do not fold; Tags fold by name.
+`places`, `time_windows` and `projects` merge last-write-wins per field and do not fold; Tags fold by name. An Outcome's Project is one field, `todos.project_id`, so two devices never leave it in two.
 
 ### Device names
 
@@ -169,7 +169,7 @@ The vault is the first plugin behind the host ([sync-plugins](proposals/sync-plu
 
 **It is a carrier, like any plugin.** It turns a page into changes and writes the host's merged state back as a page. It never chooses between two values. It authors only a clock for a hand edit and each Outcome page's filename, which stays out of every op log.
 
-**What is on a page.** One page per Outcome (`Outcomes/`), one sheet per FocusSession (`Sessions/`), one per Capture (`Inbox/`), and read-only `Jeeves/` pages for preferences, Tags and Sprints. A sheet's name carries the session's UTC date and id. A page's identity is its frontmatter `id`, never its path. An Outcome page keeps its filename through retitles and follows a hand rename; session sheets link to it. **What a person can edit is what a page shows**: an Outcome's title, intent, due date and notes, its Actions as a checklist, a Capture's clarification stamp, and the Labels and Area the page shows.
+**What is on a page.** One page per Outcome (`Outcomes/`), one sheet per FocusSession (`Sessions/`), one per Capture (`Inbox/`), and read-only `Jeeves/` pages for preferences, Tags, Projects and Sprints. A sheet's name carries the session's UTC date and id. A page's identity is its frontmatter `id`, never its path. An Outcome page keeps its filename through retitles and follows a hand rename; session sheets link to it. **What a person can edit is what a page shows**: an Outcome's title, intent, due date and notes, its Actions as a checklist, a Capture's clarification stamp, and the Labels and Area the page shows.
 
 **A page is a pure function of merged state**: the same state always renders the same bytes, in UTC, so two devices in the same state write the same file and a file syncer never sees a conflict between them. The readable part is frontmatter, notes, and a final `## Actions` heading that is always written; everything between the frontmatter and that heading is the notes, byte for byte.
 

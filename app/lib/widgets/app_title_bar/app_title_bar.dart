@@ -20,10 +20,13 @@ export 'app_title_bar_action.dart';
 ///     [leading] [overline / title] [badge] … [page actions] [pinned capture]
 ///     [pinned filter] [⋮]
 ///
+/// A bar with [wrapTitle] grows with its title, which `Scaffold.appBar` cannot
+/// do: mount it as the first child of the page's body instead.
+///
 /// Page actions ascend in priority towards the pinned slot, so the
 /// highest-priority action is the one nearest the pinned capture affordance.
 /// The pinned slots never overflow and never move. The ⋮ renders **only**
-/// when something actually overflowed. See [actionBudget] / [splitActions] for
+/// when something actually overflowed or the screen has [menuActions]. See [actionBudget] / [splitActions] for
 /// the arithmetic.
 class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
   const AppTitleBar({
@@ -38,9 +41,12 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
     this.onLeadingPressed,
     this.pinnedAction,
     this.filter,
+    this.menuActions = const <AppTitleBarAction>[],
+    this.wrapTitle = false,
   });
 
-  /// Ellipsised on one line; gets whatever width the actions leave.
+  /// Ellipsised on one line unless [wrapTitle]; gets whatever width the
+  /// actions leave.
   final String title;
 
   /// Optional small label above the title (folder, ceremony, …).
@@ -85,6 +91,15 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
   /// nothing and frees the slot.
   final AppTitleBarFilter? filter;
 
+  /// Actions that are always in the ⋮, whatever the width. Page actions that
+  /// overflow join them there, ahead of them.
+  final List<AppTitleBarAction> menuActions;
+
+  /// Shows the whole title, on as many lines as it needs. The bar's height is
+  /// then a minimum, and [preferredSize] is not what it takes: see the class
+  /// comment for where such a bar goes.
+  final bool wrapTitle;
+
   static const double _titleRowHeight = kToolbarHeight;
   static const double _overlineHeight = 20;
 
@@ -106,16 +121,23 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
       actionCount: pageActions.length,
       pinnedCount:
           (pinnedAction != null ? 1 : 0) + (filter != null ? 1 : 0),
+      hasMenu: menuActions.isNotEmpty,
     );
-    final overflowed = pageActions.sublist(split.visible);
+    final overflowed = [
+      ...pageActions.sublist(split.visible),
+      ...menuActions,
+    ];
 
     return Material(
       color: _background,
       elevation: 0,
       child: SafeArea(
         bottom: false,
-        child: SizedBox(
-          height: preferredSize.height,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: preferredSize.height,
+            maxHeight: wrapTitle ? double.infinity : preferredSize.height,
+          ),
           child: Row(
             children: [
               _buildLeading(context),
@@ -170,8 +192,8 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
         Flexible(
           child: Text(
             title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            maxLines: wrapTitle ? null : 1,
+            overflow: wrapTitle ? null : TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w700,
@@ -184,8 +206,13 @@ class AppTitleBar extends StatelessWidget implements PreferredSizeWidget {
     );
 
     return Padding(
-      padding: const EdgeInsets.only(right: 8),
+      padding: EdgeInsets.only(
+        right: 8,
+        top: wrapTitle ? 8 : 0,
+        bottom: wrapTitle ? 8 : 0,
+      ),
       child: Column(
+        mainAxisSize: wrapTitle ? MainAxisSize.min : MainAxisSize.max,
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [

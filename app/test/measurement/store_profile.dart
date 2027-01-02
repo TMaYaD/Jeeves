@@ -278,6 +278,15 @@ const Map<int, List<({String table, String column})>>
   23: [
     (table: 'habit_commitments', column: 'starts_on'),
   ],
+  24: [
+    (table: 'todos', column: 'project_id'),
+  ],
+};
+
+/// The tables a step of the read model's schema added, keyed like the columns
+/// above and dropped for the same reason.
+const Map<int, List<String>> _domainTablesAddedByStep = {
+  24: ['projects'],
 };
 
 /// The columns a step of the op log's schema added, keyed by the version that
@@ -316,6 +325,7 @@ Future<void> _leaveOneSchemaVersionBehind(
   required int currentVersion,
   required Map<int, List<({String table, String column})>> columnsAddedByStep,
   required String storeName,
+  Map<int, List<String>> tablesAddedByStep = const {},
 }) async {
   final addedColumns = columnsAddedByStep[currentVersion];
   if (addedColumns == null) {
@@ -341,6 +351,9 @@ Future<void> _leaveOneSchemaVersionBehind(
         'ALTER TABLE ${column.table} DROP COLUMN ${column.column}',
       );
     }
+    for (final table in tablesAddedByStep[currentVersion] ?? const <String>[]) {
+      await raw.execute('DROP TABLE $table');
+    }
     await raw.execute('PRAGMA user_version = ${currentVersion - 1}');
   } finally {
     await raw.close();
@@ -357,6 +370,7 @@ Future<void> leaveDomainStoreOneVersionBehind(Directory directory) async {
     p.join(directory.path, domainStoreFileName),
     currentVersion: GtdDatabase.supportedSchemaVersion,
     columnsAddedByStep: _domainColumnsAddedByStep,
+    tablesAddedByStep: _domainTablesAddedByStep,
     storeName: 'read model',
   );
 }

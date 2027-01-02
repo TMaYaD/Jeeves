@@ -952,6 +952,31 @@ void main() {
     });
   });
 
+  group('project_dao', () {
+    test('each method captures only its own fields', () async {
+      final id = await seedOutcome();
+
+      await db.projectDao.putOutcomeInNewProject(
+          outcomeId: id, name: 'Move house', userId: _userId, now: _ts);
+      final created = only(projectsCollection);
+      expect(created.fields.keys.toSet(),
+          collectionCodecs[projectsCollection]!.columns.keys.toSet()
+            ..remove('updated_at'));
+      expect(only(todosCollection).fields.keys, ['project_id']);
+
+      capture.clear();
+      await db.projectDao.renameProject(
+          projectId: created.entityId, name: 'Move flat', now: _ts);
+      expect(only(projectsCollection).fields.keys, ['name', 'updated_at']);
+      expect(capture.forCollection(todosCollection), isEmpty);
+
+      capture.clear();
+      await db.projectDao.takeOutcomeOut(outcomeId: id);
+      expect(only(todosCollection).fields, {'project_id': null});
+      expect(capture.forCollection(projectsCollection), isEmpty);
+    });
+  });
+
   group('tag_dao', () {
     test('upsertTag without an id asserts the whole row', () async {
       await db.tagDao.upsertTag(const TagsCompanion(

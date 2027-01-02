@@ -82,17 +82,17 @@ void main() {
   setUpAll(configureSqliteForTests);
 
   group('schema version', () {
-    test('is 23 — twenty-two onUpgrade steps behind the fresh baseline',
+    test('is 24 — twenty-three onUpgrade steps behind the fresh baseline',
         () async {
       final db = _openInMemory();
       addTearDown(db.close);
-      expect(db.schemaVersion, 23);
+      expect(db.schemaVersion, 24);
       // A fresh file runs onCreate at the current version, not the ladder.
       expect(
         await db.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
     });
   });
@@ -303,7 +303,7 @@ void main() {
       await seed.customStatement('PRAGMA user_version = 1');
       await seed.close();
 
-      // Open 2: Drift sees user_version=1 and schemaVersion=23, so it runs the
+      // Open 2: Drift sees user_version=1 and schemaVersion=24, so it runs the
       // whole ladder — the v2 drop asserted here, and the v3 `tags` recreate the
       // group below owns.
       final upgraded = GtdDatabase(
@@ -315,7 +315,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
       expect(await _columnNames(upgraded, 'todos'),
           isNot(contains('time_spent_minutes')),
@@ -442,7 +442,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
       expect(await _uniqueConstraintIndexes(upgraded, 'tags'), isEmpty,
           reason: 'v3 drops UNIQUE (name, type)');
@@ -502,7 +502,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
       expect(await _objects(upgraded, 'table'), contains('capture_attachments'));
       expect(await _rows(upgraded, 'captures'), hasLength(1));
@@ -607,7 +607,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
       expect(await _columnNames(upgraded, 'todos'), isNot(contains('clarified')),
           reason: 'v5 drops the dead flag');
@@ -708,7 +708,7 @@ void main() {
           await upgraded.customSelect('PRAGMA user_version').getSingle().then(
                 (r) => r.read<int>('user_version'),
               ),
-          23,
+          24,
         );
         expect(await _rows(upgraded, 'todos'), todosBefore);
         expect(await _rows(upgraded, 'captures'), capturesBefore);
@@ -1280,7 +1280,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
 
       for (final entry in habitTables.entries) {
@@ -1510,7 +1510,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
 
       for (final entry in placeTables.entries) {
@@ -1606,7 +1606,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
       expect(await _columnNames(upgraded, 'habit_time_logs'),
           {'id', 'user_id', 'habit_id', 'started_at', 'ended_at'});
@@ -1687,7 +1687,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
 
       expect(await _columnNames(upgraded, 'habits'),
@@ -1779,7 +1779,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
 
       expect(await _columnNames(upgraded, 'places'),
@@ -1878,7 +1878,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
 
       expect(await _columnNames(upgraded, 'actions'),
@@ -1976,7 +1976,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
 
       expect(await _columnNames(upgraded, 'captures'),
@@ -2075,7 +2075,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
 
       expect(await _columnNames(upgraded, 'captures'),
@@ -2183,7 +2183,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
 
       expect(await _columnNames(upgraded, 'tags'),
@@ -2282,7 +2282,7 @@ void main() {
         await upgraded.customSelect('PRAGMA user_version').getSingle().then(
               (r) => r.read<int>('user_version'),
             ),
-        23,
+        24,
       );
 
       expect(await _columnNames(upgraded, 'habit_commitments'),
@@ -2321,4 +2321,96 @@ void main() {
     });
   });
 
+  group('v24 onUpgrade adds Projects', () {
+    // From v1 too: the v2 and v5 steps rebuild `todos` from today's
+    // declaration, which carries a column such a store does not.
+    for (final fromVersion in [1, 23]) {
+    test('from v$fromVersion adds the table and todos.project_id and keeps '
+        'every row', () async {
+      final raw = sqlite3.openInMemory();
+      addTearDown(raw.close);
+
+      final seed = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      var seedClosed = false;
+      Future<void> closeSeed() async {
+        if (seedClosed) return;
+        seedClosed = true;
+        await seed.close();
+      }
+
+      addTearDown(closeSeed);
+
+      // A v23 store: today's declarations with the v24 column cut out of the
+      // `todos` CREATE statement Drift emitted, and no `projects` table.
+      final createSql = (await seed
+              .customSelect("SELECT sql FROM sqlite_master "
+                  "WHERE type = 'table' AND name = 'todos'")
+              .getSingle())
+          .read<String>('sql');
+      final v23Sql = createSql.replaceFirst(
+        RegExp(r',\s*"?project_id"?\s+\w+\s+NULL', caseSensitive: false),
+        '',
+      );
+      expect(v23Sql, isNot(contains('project_id')),
+          reason: 'the fixture is only a v23 store without the column');
+      await seed.customStatement('DROP TABLE todos');
+      await seed.customStatement(v23Sql);
+      await seed.customStatement('DROP TABLE projects');
+
+      await seed.customStatement(
+        'INSERT INTO todos (id, user_id, title, created_at, intent) '
+        "VALUES ('o-1', 'u1', 'Pack', '2026-11-26T09:00:00.000Z', 'maybe')",
+      );
+      await seed.customStatement('PRAGMA user_version = $fromVersion');
+      await closeSeed();
+
+      final upgraded = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      addTearDown(upgraded.close);
+      final fresh = GtdDatabase(NativeDatabase.memory());
+      addTearDown(fresh.close);
+
+      expect(
+        await upgraded.customSelect('PRAGMA user_version').getSingle().then(
+              (r) => r.read<int>('user_version'),
+            ),
+        24,
+      );
+      for (final table in ['todos', 'projects']) {
+        expect(await _columnNames(upgraded, table),
+            await _columnNames(fresh, table),
+            reason: 'the upgraded store matches a fresh one');
+      }
+      final outcome = (await upgraded.select(upgraded.todos).get()).single;
+      expect(outcome.title, 'Pack');
+      expect(outcome.intent, 'maybe');
+      expect(outcome.projectId, isNull);
+      expect(await upgraded.select(upgraded.projects).get(), isEmpty);
+    });
+    }
+
+    test('a store that already carries both upgrades without failing',
+        () async {
+      final raw = sqlite3.openInMemory();
+      addTearDown(raw.close);
+
+      final seed = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      await seed.customStatement('SELECT 1');
+      await seed.customStatement('PRAGMA user_version = 23');
+      await seed.close();
+
+      final upgraded = GtdDatabase(
+        NativeDatabase.opened(raw, closeUnderlyingOnClose: false),
+      );
+      addTearDown(upgraded.close);
+
+      expect(await _columnNames(upgraded, 'todos'), contains('project_id'));
+      expect(await _columnNames(upgraded, 'projects'), contains('name'));
+    });
+  });
 }

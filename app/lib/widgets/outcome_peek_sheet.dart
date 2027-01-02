@@ -4,8 +4,10 @@
 /// Opened by a plain tap on a Plan Summary card (outside multi-select). It looks
 /// like a viewer until a field is tapped: title and notes are borderless fields
 /// saved on focus loss (and flushed on dismissal), the effort / due chips and
-/// the context, delegate and Plan sections reuse the Task Detail editors. Every
-/// write goes through `TaskDetailNotifier`; opening or dismissing without an
+/// the context, delegate and Plan sections reuse the Task Detail editors, and
+/// the Project line is the same one. The Project line writes through
+/// `ProjectActions` and every other edit through `TaskDetailNotifier`; opening
+/// or dismissing without an
 /// edit writes nothing. It never reads or writes the pick-up/skip selection
 /// (the modal sits *over* the never-unmounted list, preserving scroll and
 /// selection). Status changes and folder assignment are not offered here.
@@ -25,6 +27,7 @@ import '../providers/database_provider.dart';
 import '../providers/task_detail_provider.dart';
 import 'outcome_attribute_strip.dart';
 import 'outcome_plan_section.dart';
+import 'project_line.dart';
 import 'outcome_labels_and_people.dart';
 
 /// One-shot read of the ceiling-rounded minutes logged against [taskId],
@@ -237,6 +240,9 @@ class _OutcomePeekSheetState extends ConsumerState<OutcomePeekSheet> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // Directly under the title.
+                          ProjectLine(outcome: todo, noticeUnderLine: true),
+                          const SizedBox(height: 8),
                           // Meta chips: energy, time estimate, due date are
                           // tappable (the gesture sits on the ancestor, per
                           // MetaChip); time logged is derived and read-only.

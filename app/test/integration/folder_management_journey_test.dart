@@ -135,7 +135,11 @@ void main() {
           await _settle(tester);
         }
         expect(find.text('ADD FOLDER'), findsOneWidget);
-        expect(find.textContaining(RegExp('project', caseSensitive: false)),
+        // The Folder is never called a project. The one use of the word here
+        // is the Outcome's Project line, which is a different thing.
+        expect(
+            find.textContaining(
+                RegExp(r'^(?!No Project$).*project', caseSensitive: false)),
             findsNothing);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
