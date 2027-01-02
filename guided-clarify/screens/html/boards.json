@@ -406,5 +406,11 @@
   "title": "? on a question: E is new here",
   "x": 1520,
   "y": 12460
+ },
+ {
+  "name": "Inbox-Wide-Menu",
+  "title": "⋮ on a Capture: Clarify and Discard Capture",
+  "x": 6080,
+  "y": 9860
  }
 ]

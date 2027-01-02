@@ -18,7 +18,7 @@ Where this file and the canvas source differ, this file wins.
 | S6a | Put a Capture out of the way until later today | [#1384](https://github.com/TMaYaD/Jeeves/issues/1384) |
 | P1, P2, P3 (first two choices), P4, P6, P7 | Clarify one Capture into several Outcomes, in order or in any order | [#1385](https://github.com/TMaYaD/Jeeves/issues/1385) |
 | P3c, P5 | Plan a tangled set of Outcomes first, and clarify the rest later | [#1386](https://github.com/TMaYaD/Jeeves/issues/1386) |
-| D1–D7, E1–E8, and the changes to F2–F4 and G1 | Correct the text of a Capture | |
+| D1–D8, E1–E8, and the changes to F2–F4 and G1 | Correct the text of a Capture | |
 | X1 (not designed yet) | Plan and clarify a Project from its planning Outcome | [#1387](https://github.com/TMaYaD/Jeeves/issues/1387) |
 
 ## F4 Rules that apply everywhere
@@ -45,7 +45,7 @@ Where this file and the canvas source differ, this file wins.
 
 <img src="screens/Inbox-Wide.png" width="560" alt="Beside the Inbox a Capture opens the same way. Clarify is where an Outcome has Start"> <img src="screens/Inbox-Wide-Title.png" width="560" alt="E, or a click, puts the cursor in the title"> <img src="screens/Inbox-Wide-Clarify.png" width="560" alt="After Clarify. Back, or Esc, returns to the Capture">
 
-More screens: [No notes](screens/Page-Empty.png) · [Typing notes](screens/Page-Notes.png) · [A long Capture that another app sent](screens/Page-Long.png) · [Changing a long title shows all of it](screens/Page-Long-Title.png) · [Could not save](screens/Page-Error.png) · [Clarified on another device](screens/Page-Clarified.png) · [320 dp with text at 130%](screens/Small-Page.png) · [the same, with the keyboard open](screens/Small-Page-Title.png) · [Wide: a long Capture](screens/Inbox-Wide-Long.png) · [Wide: clarified on another device while it was open](screens/Inbox-Wide-Gone.png) · [Wide, with "All on one screen"](screens/Inbox-Wide-Form.png) · [840 with the sidebar folded: the page](screens/Inbox-Mid-Page.png) · [and the questions](screens/Inbox-Mid-Clarify.png) · [`?` on a Capture](screens/Keys-Capture.png).
+More screens: [No notes](screens/Page-Empty.png) · [Typing notes](screens/Page-Notes.png) · [A long Capture that another app sent](screens/Page-Long.png) · [Changing a long title shows all of it](screens/Page-Long-Title.png) · [Could not save](screens/Page-Error.png) · [Clarified on another device](screens/Page-Clarified.png) · [320 dp with text at 130%](screens/Small-Page.png) · [the same, with the keyboard open](screens/Small-Page-Title.png) · [Wide: a long Capture](screens/Inbox-Wide-Long.png) · [Wide: clarified on another device while it was open](screens/Inbox-Wide-Gone.png) · [Wide, with "All on one screen"](screens/Inbox-Wide-Form.png) · [840 with the sidebar folded: the page](screens/Inbox-Mid-Page.png) · [and the questions](screens/Inbox-Mid-Clarify.png) · [Wide: the ⋮ menu](screens/Inbox-Wide-Menu.png) · [`?` on a Capture](screens/Keys-Capture.png).
 
 - **D1 Opening.** Choosing one Capture, in the Inbox or in Search, opens its page and not the questions. "Clarify all", the Inbox's "Clarify" and the rituals still go straight to the questions. From top to bottom: Back; "Captured <date>" above the title; the Capture button; where it came from, if another app sent it ("From <app>" and its link, as today); "NOTES" and the notes; and "Clarify".
 - **D2 Editing in place.** The title and the notes are changed where they stand, like an Outcome's: a tap puts the cursor there, and a blue line under the field marks it. Nothing moves. With no notes, "Add notes" stands in their place.
@@ -61,6 +61,8 @@ More screens: [No notes](screens/Page-Empty.png) · [Typing notes](screens/Page-
 | Clarified on another device | "It was clarified on another device." It can be read, not changed. On a phone "Back to Inbox" takes the place of "Clarify"; in a wide window "Clarify" goes, the Capture leaves the list, and it stays open until another is chosen |
 | Removed on another device | The same, with "It was removed on another device." |
 | Either of these, with text typed and not saved | The text stays as typed and can be copied, with the words of E7 |
+
+- **D8 The ⋮ menu,** in a wide window, has "Clarify" and "Discard Capture". "Discard Capture" does what "It's not worth keeping" does (S1), and says "Capture discarded". It does not ask first, as the answer does not. During the questions the menu has only "Discard Capture", and once the Capture is clarified or removed elsewhere there is no ⋮. On a phone the page has no ⋮: "Clarify" and then "It's not worth keeping" discards it.
 
 ## E Edit text
 
@@ -294,6 +296,7 @@ A multi-Outcome sitting writes everything at the end, in one transaction.
 - One Capture, opened outside a ritual and "Clarify all", opens its own page. It is edited in place like an Outcome, and a button starts clarifying (D1, D2, D4).
 - The editor is a sheet on a phone and opens beside the Capture in a wide window (E4). It is headed "Edit Capture"; its button says "Edit text".
 - The card shows at most two lines of notes, and three of title with "Show all" (E2).
+- The ⋮ menu of a Capture has "Clarify" and "Discard Capture" (D8).
 - If the Capture is clarified or removed on another device during the edit, the editor stays open, says so and keeps the text (E7). The brief suggested closing it.
 
 **2027-01-02**, by the designer, for the same issue. Merging this design confirms them. Those most worth a look:
@@ -338,7 +341,7 @@ On `main`:
 
 ## Not decided
 
-- **What is in the ⋮ menu of a Capture.** Wide windows shows the button and does not say. Suggested: "Clarify" and "Discard Capture", and no ⋮ until one of them is built.
+Nothing.
 
 ## Out of scope
 

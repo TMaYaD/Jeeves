@@ -129,7 +129,7 @@ More screens: [Nothing chosen: the list has the whole page](screens/Next-Closed.
 
 More screens: [Nothing chosen: the list has the page](screens/Inbox-Closed.png) · [840 with the sidebar folded: the list and the Capture](screens/Inbox-Mid.png) · [An empty Inbox still takes a Capture](screens/Inbox-Empty.png) · [A long Capture and very many: in full in the list, three lines in its title. Over 50, the Banner says so](screens/Inbox-Long.png) · [After "Clarify": the questions, each answer on a number key](../guided-clarify/screens/Inbox-Wide-Clarify.png) · [the same at 840](../guided-clarify/screens/Inbox-Mid-Clarify.png).
 
-- **I1** The field "What's on your mind?" and "Add" stay at the top of the list. A Capture opens beside the list as its own page, edited in place, with "Clarify" in its title bar. That starts its questions in the same pane, at most 520 wide, and Back or Esc returns to the Capture. The page and the words are in [Guided clarify](../guided-clarify/README.md), D and S.
+- **I1** The field "What's on your mind?" and "Add" stay at the top of the list. A Capture opens beside the list as its own page, edited in place, with "Clarify" in its title bar and "Clarify" and "Discard Capture" in its ⋮ menu. That starts its questions in the same pane, at most 520 wide, and Back or Esc returns to the Capture. The page and the words are in [Guided clarify](../guided-clarify/README.md), D and S.
 - **I2** Answered, the Capture leaves the list and says what it became: "Clarified. Ring Tuppy is on Next." / Undo, with "Open Ring Tuppy". Enter opens the next Capture, on its page.
 - **I3** "Clarify all" is in the list's title bar and starts the approved flow, one Capture at a time.
 - **I4** Empty: "A clear slate, sir." / "The moment anything surfaces, do let me know." The field is still there.
@@ -355,7 +355,6 @@ On `main`:
 
 ## Not decided
 
-- **What is in the ⋮ menu of a Capture** (I1). See [Guided clarify](../guided-clarify/README.md#not-decided).
 - **Whether ⌃⌘J and Ctrl+Alt+J are free on a new installation of each system.** On some keyboards Ctrl+Alt also types characters. Suggested: try both on each system before building C; if one is taken, choose another with J.
 - **`jeeves --capture` does not exist yet.** Suggested: build it with C. Without it, the Linux row says only "This desktop does not let Jeeves listen for keys."
 - **Two Outcomes finished within minutes of each other, early,** could overlap on the schedule (N4). Suggested: each tile is as long as the time logged on it, at least as high as a name, and they stand side by side where they overlap.
