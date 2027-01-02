@@ -110,6 +110,56 @@ void main() {
     });
   });
 
+  group('Projects', () {
+    final house = _change('projects', 'p1', {'name': 'Move\nhouse'});
+    final inHouse =
+        _change('todos', 'o1', {'title': 'Pack', 'project_id': 'p1'});
+
+    test('a Project goes to a page the app keeps, linked from its Outcomes',
+        () {
+      expect(pageOwning(house),
+          const VaultPageKey(VaultPageKind.appOwned, 'projects'));
+      expect(appOwnedPagePath('projects'), 'Jeeves/Projects.md');
+      expect(linkedEntityRefs(inHouse), ['projects/p1']);
+      expect(linkedEntityRefs(_change('todos', 'o2', {'project_id': null})),
+          isEmpty);
+    });
+
+    test('an Outcome page names its Project on one line', () {
+      final page = layOutPage(key, [inHouse, house]);
+      expect(page.frontmatter['project'], 'Move house');
+      // Not a field the page shows: the value itself travels in the block.
+      final carried =
+          page.block!.firstWhere((e) => e.field == 'project_id');
+      expect(carried.carriedValue, 'p1');
+    });
+
+    test('an Outcome whose Project is not there names none', () {
+      expect(layOutPage(key, [inHouse]).frontmatter,
+          isNot(contains('project')));
+    });
+
+    test('Jeeves/Projects.md lists the names by name then id', () {
+      final page = layOutPage(
+          const VaultPageKey(VaultPageKind.appOwned, 'projects'), [
+        _change('projects', 'p3', {'name': 'Allotment'}),
+        _change('projects', 'p2', {'name': 'Village concert'}),
+        house,
+        _change('projects', 'p4', {'name': 'Gone'}, tombstone: _at(1)),
+      ]);
+      expect(
+          page.notes,
+          'Jeeves keeps this page so a new install can bring your data back. '
+          'Edits here are not read.\n\n'
+          '- Allotment\n- Move house\n- Village concert\n');
+      expect(
+          page.block!
+              .where((entry) => !entry.isTombstone)
+              .every((entry) => entry.hasCarriedValue),
+          isTrue);
+    });
+  });
+
   group('a session sheet links to the Outcome page by its recorded name', () {
     const sessionKey = VaultPageKey(VaultPageKind.session, 's1');
     final session = _change('focus_sessions', 's1', {'started_at': '2026-11-17T09:00:00.000Z'});

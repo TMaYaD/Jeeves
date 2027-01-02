@@ -58,6 +58,14 @@ Future<void> _seed(GtdDatabase db, {String userId = _userId}) async {
       type: const Value('person'),
       userId: Value(userId)));
 
+  // --- a Project, and the Outcome below that is in it ---
+  await db.into(db.projects).insert(ProjectsCompanion(
+      id: const Value('project-1'),
+      userId: Value(userId),
+      name: const Value('Move house'),
+      lastUsedAt: const Value('2026-07-28T05:00:00.000Z'),
+      createdAt: Value(_utc(28, 5, 0, 0))));
+
   // --- todos: a next Outcome with instants, and a done maybe Outcome ---
   await db.into(db.todos).insert(TodosCompanion(
       id: const Value('todo-next'),
@@ -72,7 +80,8 @@ Future<void> _seed(GtdDatabase db, {String userId = _userId}) async {
       energyLevel: const Value('medium'),
       captureSource: const Value('manual'),
       userId: Value(userId),
-      lastClarifiedAt: Value(_utc(28, 6, 0, 0))));
+      lastClarifiedAt: Value(_utc(28, 6, 0, 0)),
+      projectId: const Value('project-1')));
   await db.into(db.todos).insert(TodosCompanion(
       id: const Value('todo-done'),
       title: const Value('Renew passport'),
@@ -307,6 +316,33 @@ void main() {
       // Deep equality over the whole document proves every field of every
       // collection round-tripped without loss or reinterpretation.
       expect(json1, encodeJeevesExportJson(doc2));
+    });
+
+    test('a file from before Projects imports with no Project', () async {
+      final source = _openInMemory();
+      addTearDown(source.close);
+      await _seed(source);
+      final document = jsonDecode(encodeJeevesExportJson(
+              await buildJeevesExport(db: source, userId: _userId)))
+          as Map<String, dynamic>;
+      final collections =
+          document[jeevesExportCollectionsKey] as Map<String, dynamic>;
+      collections.remove('projects');
+      for (final row in collections['todos'] as List) {
+        (row as Map<String, dynamic>).remove('project_id');
+      }
+
+      final restored = _openInMemory();
+      addTearDown(restored.close);
+      final result = await importJeevesExport(
+          content: jsonEncode(document), userId: _userId, db: restored);
+
+      expect(result.importedCount, 2);
+      expect(await restored.select(restored.projects).get(), isEmpty);
+      expect(
+        (await restored.select(restored.todos).get()).map((t) => t.projectId),
+        everyElement(isNull),
+      );
     });
 
     test('restores actual rows into an empty store', () async {

@@ -292,6 +292,9 @@ class DomainProjector {
     if (collections.contains(timeWindowsCollection)) {
       domain.notifyTimeWindowsViewWrite();
     }
+    if (collections.contains(projectsCollection)) {
+      domain.notifyProjectsViewWrite();
+    }
   }
 
   Future<bool> _upsert(

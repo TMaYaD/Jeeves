@@ -37,6 +37,7 @@ Map<String, String> get preHostEntityIdByCollection => {
       sprintsCollection: 'pre-host-sprint',
       placesCollection: 'pre-host-place',
       timeWindowsCollection: 'pre-host-window',
+      projectsCollection: 'pre-host-project',
       focusSessionsCollection: _sessionId,
       todoTagsCollection: todoTagIdFor(preHostOutcomeId, _tagId),
       captureOutcomesCollection:
@@ -127,6 +128,11 @@ Future<void> writeRowInEveryCollection(
       '[{"day":1,"start":"11:00","end":"20:00"}]',
       _instant,
     ],
+  );
+  await run(
+    "INSERT INTO projects (id, user_id, name, created_at) "
+    "VALUES (?, ?, 'Move house', ?)",
+    [ids[projectsCollection], preHostUserId, _instant],
   );
   await run(
     "INSERT INTO capture_outcomes (id, capture_id, outcome_id, created_at, user_id) "

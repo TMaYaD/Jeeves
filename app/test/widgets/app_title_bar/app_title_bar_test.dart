@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/widgets/app_title_bar/app_title_bar.dart';
 
@@ -34,7 +35,104 @@ Widget _harness(
       ),
     );
 
+/// A bar mounted as the first child of the body, as a wrapping bar is.
+Widget _inBody(AppTitleBar bar, {double textScale = 1}) => MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: Column(children: [bar, const Expanded(child: SizedBox())]),
+      ),
+    );
+
 void main() {
+  group('menu actions', () {
+    testWidgets('are in the ⋮ on a wide surface, with the page actions in the '
+        'bar', (tester) async {
+      var chosen = 0;
+      await tester.pumpWidget(_harness(
+        AppTitleBar(
+          title: 'Title',
+          leading: AppTitleBarLeading.none,
+          pageActions: [_action('a1')],
+          menuActions: [_action('m1', onPressed: () => chosen++)],
+        ),
+        size: _desktop,
+      ));
+
+      expect(find.byKey(const Key('a1')), findsOneWidget);
+      expect(find.byKey(const Key('m1')), findsNothing);
+
+      await tapBarAction(tester, const Key('m1'));
+
+      expect(chosen, 1);
+    });
+
+    testWidgets('share the ⋮ with the page actions that overflowed',
+        (tester) async {
+      await tester.pumpWidget(_harness(
+        AppTitleBar(
+          title: 'Title',
+          leading: AppTitleBarLeading.none,
+          pageActions: [_action('a1'), _action('a2'), _action('a3')],
+          menuActions: [_action('m1')],
+        ),
+      ));
+
+      await tester.tap(find.byKey(appTitleBarOverflowKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('a3')), findsOneWidget);
+      expect(find.byKey(const Key('m1')), findsOneWidget);
+    });
+  });
+
+  group('wrapTitle', () {
+    final longName = 'Wodehouse ' * 10;
+
+    testWidgets('off, a long title stays on one line in a bar of fixed height',
+        (tester) async {
+      await tester.pumpWidget(_harness(AppTitleBar(title: longName)));
+
+      expect(tester.widget<Text>(find.text(longName)).maxLines, 1);
+      expect(tester.getSize(find.byType(AppTitleBar)).height, kToolbarHeight);
+    });
+
+    testWidgets('on, a short title keeps the usual height', (tester) async {
+      await tester.pumpWidget(
+          _inBody(const AppTitleBar(title: 'Title', wrapTitle: true)));
+
+      expect(tester.getSize(find.byType(AppTitleBar)).height, kToolbarHeight);
+    });
+
+    testWidgets('on, 100 characters are all shown at 320 dp and 130% text',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_inBody(
+        AppTitleBar(
+          title: longName,
+          wrapTitle: true,
+          leading: AppTitleBarLeading.back,
+          overline: const AppTitleBarOverline(label: 'PROJECT'),
+          pinnedAction: _action('capture'),
+          menuActions: [_action('m1')],
+        ),
+        textScale: 1.3,
+      ));
+
+      final title = tester.renderObject<RenderParagraph>(find.text(longName));
+      expect(title.didExceedMaxLines, isFalse);
+      expect(title.size.height, greaterThan(100));
+      expect(tester.getSize(find.byType(AppTitleBar)).height,
+          greaterThanOrEqualTo(title.size.height));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('action budget by breakpoint', () {
     testWidgets('phone shows three actions and no ⋮ when they fit',
         (tester) async {

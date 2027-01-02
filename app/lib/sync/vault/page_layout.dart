@@ -92,6 +92,8 @@ VaultPageKey? pageOwning(Change change) {
       return const VaultPageKey(VaultPageKind.appOwned, 'tags');
     case userPreferencesCollection:
       return const VaultPageKey(VaultPageKind.appOwned, 'preferences');
+    case projectsCollection:
+      return const VaultPageKey(VaultPageKind.appOwned, 'projects');
     case sprintsCollection:
       final started = parseTimestampUtcMs(change.fields['started_at']?.value);
       final date = started == null ? 'undated' : started.substring(0, 10);
@@ -129,6 +131,12 @@ String? linkedTagId(Change change) {
 List<String> linkedEntityRefs(Change change) {
   final tagId = linkedTagId(change);
   if (tagId != null) return ['$tagsCollection/$tagId'];
+  if (change.collection == todosCollection) {
+    final projectId = change.fields['project_id']?.value;
+    if (projectId is String && projectId.isNotEmpty) {
+      return ['$projectsCollection/$projectId'];
+    }
+  }
   if (change.collection == focusSessionTasksCollection) {
     final taskId = change.fields['task_id']?.value;
     if (taskId is String) return ['$vaultOutcomePageNamesCollection/$taskId'];
@@ -245,6 +253,12 @@ PageModel layOutPage(VaultPageKey key, List<Change> entities) {
       if (areas.isNotEmpty) frontmatter['area'] = areas.first;
       final labels = linkedNames(_labelTypes);
       if (labels.isNotEmpty) frontmatter['labels'] = labels;
+      // Shown, never read back: a hand edit of the line is put back.
+      final projectId = rootValue('project_id');
+      for (final change in _liveProjects(sorted)) {
+        if (change.entityId != projectId) continue;
+        frontmatter['project'] = _oneLine(change.fields['name']!.value! as String);
+      }
       final rootChange = root.isEmpty ? null : root.first;
       if (rootChange?.tombstone != null) {
         frontmatter['deleted'] = encodeInstant(DateTime.fromMillisecondsSinceEpoch(
@@ -301,6 +315,19 @@ PageModel layOutPage(VaultPageKey key, List<Change> entities) {
       // Nothing here is shown: every value travels in the block.
       notes = 'Jeeves keeps this page so a new install can bring your data '
           'back. Edits here are not read.\n';
+      final projects = [
+        for (final change in _liveProjects(sorted))
+          (
+            name: _oneLine(change.fields['name']!.value! as String),
+            id: change.entityId,
+          ),
+      ]..sort((a, b) {
+          final byName = a.name.compareTo(b.name);
+          return byName != 0 ? byName : a.id.compareTo(b.id);
+        });
+      if (projects.isNotEmpty) {
+        notes += '\n${projects.map((p) => '- ${p.name}\n').join()}';
+      }
   }
 
   return PageModel(
@@ -310,6 +337,16 @@ PageModel layOutPage(VaultPageKey key, List<Change> entities) {
     block: _blockOf(key, sorted),
   );
 }
+
+/// The Projects among [changes] that are not deleted and have a name.
+Iterable<Change> _liveProjects(List<Change> changes) => changes.where((change) =>
+    change.collection == projectsCollection &&
+    change.tombstone == null &&
+    change.fields['name']?.value is String);
+
+/// A name with its line breaks removed, so it stays on its own line.
+String _oneLine(String name) =>
+    name.replaceAll(RegExp(r'[\r\n\u2028\u2029]+'), ' ');
 
 /// Live Actions as checklist lines: the current one, then planned by position,
 /// then done. Superseded Actions have no line and travel in the block.

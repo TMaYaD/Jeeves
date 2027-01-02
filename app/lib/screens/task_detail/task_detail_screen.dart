@@ -22,6 +22,7 @@ import '../../widgets/async_subject.dart';
 import '../../widgets/meta_chip.dart';
 import '../../widgets/outcome_attribute_strip.dart';
 import '../../widgets/outcome_plan_section.dart';
+import '../../widgets/project_line.dart';
 import '../../widgets/outcome_labels_and_people.dart';
 import '../../widgets/folder_picker.dart';
 import '../../widgets/timeboxed_gate.dart';
@@ -249,16 +250,12 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           return Scaffold(
             backgroundColor: Colors.white,
             appBar: _buildTitleBar(todo, folderTag),
-            body: Column(
+            body: LayoutBuilder(builder: (context, page) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Header Segment
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    border: Border(bottom: BorderSide(color: Color(0xFFF3F4F6))),
-                  ),
+                _Header(
+                  maxHeight: page.maxHeight * 0.6,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -339,7 +336,9 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                         ),
                         maxLines: null,
                       ),
-                      const SizedBox(height: 16),
+                      // Directly under the title. Its own padding is the
+                      // whole gap on either side.
+                      ProjectLine(outcome: todo),
                       BoundOutcomeAttributeStrip(
                         outcome: todo,
                         keyPrefix: 'outcome_attribute',
@@ -541,7 +540,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                   ),
                 ),
               ],
-            ),
+            )),
           );
         },
       ),
@@ -728,6 +727,31 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
       );
     }
     return body;
+  }
+}
+
+/// The part of the screen that stays above the scrolling body. It takes its
+/// own height up to [maxHeight] and scrolls past that, so wrapped names leave
+/// the Plan room on a short screen.
+class _Header extends StatelessWidget {
+  const _Header({required this.maxHeight, required this.child});
+
+  final double maxHeight;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Color(0xFFF3F4F6))),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+        child: child,
+      ),
+    );
   }
 }
 

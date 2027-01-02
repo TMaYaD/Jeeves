@@ -65,7 +65,7 @@ const int deliveryBatchSize = 200;
 typedef UnsentCapture =
     ({String entityId, int createdAtMs, Map<String, Object?> fields});
 
-class SyncHostService implements SyncHost, OutboxDrainer {
+class SyncHostService implements SyncHost, OutboxDrainer, HeldClockReader {
   SyncHostService({
     required SyncDatabase sync,
     required GtdDatabase domain,
@@ -524,6 +524,17 @@ class SyncHostService implements SyncHost, OutboxDrainer {
         tombstone: tombstone,
       );
     }
+  }
+
+  @override
+  Future<Map<String, Hlc>> heldClocks(
+      String collection, String entityId) async {
+    // As for [currentValues]: a write still waiting to be merged counts.
+    await drain();
+    final state = await _readState(collection, entityId);
+    return {
+      for (final field in state.fields.entries) field.key: field.value.hlc,
+    };
   }
 
   @override

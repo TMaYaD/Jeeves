@@ -224,6 +224,7 @@ class TodoDao extends DatabaseAccessor<GtdDatabase> with _$TodoDaoMixin {
         'last_clarified_at': encodeInstant(row.lastClarifiedAt),
         'last_next_action_completion_at':
             encodeInstant(row.lastNextActionCompletionAt),
+        'project_id': row.projectId,
       };
 
   /// The op-log fields a partial [companion] describes: only the columns it
@@ -254,6 +255,7 @@ class TodoDao extends DatabaseAccessor<GtdDatabase> with _$TodoDaoMixin {
         if (companion.lastNextActionCompletionAt.present)
           'last_next_action_completion_at':
               encodeInstant(companion.lastNextActionCompletionAt.value),
+        if (companion.projectId.present) 'project_id': companion.projectId.value,
       };
 
   /// Insert the Outcome [id] from [createColumns], or — when it already exists —
@@ -348,7 +350,7 @@ class TodoDao extends DatabaseAccessor<GtdDatabase> with _$TodoDaoMixin {
       '${effectiveTimeEstimateSql(t)} AS time_estimate, '
       '${effectiveEnergyLevelSql(t)} AS energy_level, '
       '$t.capture_source, $t.location_id, $t.user_id, $t.last_clarified_at, '
-      '$t.last_next_action_completion_at';
+      '$t.last_next_action_completion_at, $t.project_id';
 
   /// The SQL that applies [filter] to a query over `todos`: the Labels, the
   /// energy levels and the time-estimate ceiling, in that order.

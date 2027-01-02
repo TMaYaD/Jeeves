@@ -123,6 +123,8 @@ const int jeevesImportBatchSize = 200;
 /// that stays correct if enforcement is ever switched on.
 const List<String> jeevesExportCollections = <String>[
   tagsCollection,
+  // Before the Outcomes that are in them (issue #1761).
+  projectsCollection,
   todosCollection,
   capturesCollection,
   // The places and the time windows an Action may point at (issue #239),
@@ -767,6 +769,7 @@ Variable<Object> _bind(FieldKind kind, Object? value) => switch (kind) {
 void _notifyAllViews(GtdDatabase db) {
   db.notifyTagsViewWrite();
   db.notifyTodosViewWrite(includeTodoTags: true);
+  db.notifyProjectsViewWrite();
   db.notifyCapturesViewWrite();
   db.notifyPlacesViewWrite();
   db.notifyTimeWindowsViewWrite();

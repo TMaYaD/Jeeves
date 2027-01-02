@@ -1,0 +1,66 @@
+/// Projects (issue #1761): the reads the screens watch and the writes they
+/// make.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../database/daos/project_dao.dart';
+import '../database/gtd_database.dart' show Project;
+import '../models/project_placement.dart';
+import 'auth_provider.dart';
+import 'database_provider.dart';
+
+export '../database/daos/project_dao.dart'
+    show ProjectOutcomes, ProjectWithOpenCount, WaitingOutcome;
+export '../models/project_placement.dart';
+
+/// Every Project with its open count, by name.
+final projectsProvider =
+    StreamProvider.autoDispose<List<ProjectWithOpenCount>>((ref) {
+  return ref.watch(databaseProvider).projectDao.watchProjects();
+});
+
+/// One Project, or null when there is none with that id.
+final projectProvider =
+    StreamProvider.autoDispose.family<Project?, String>((ref, projectId) {
+  return ref.watch(databaseProvider).projectDao.watchProject(projectId);
+});
+
+/// The Outcomes of one Project, in the groups its page shows.
+final projectOutcomesProvider = StreamProvider.autoDispose
+    .family<ProjectOutcomes, String>((ref, projectId) {
+  return ref.watch(databaseProvider).projectDao.watchProjectOutcomes(projectId);
+});
+
+/// The writes of [projectActionsProvider].
+///
+/// Hold on to the object, not to a `ref`: an Undo or a retry runs after the
+/// surface that offered it has closed.
+class ProjectActions {
+  const ProjectActions(this._ref);
+
+  final Ref _ref;
+
+  ProjectDao get _dao => _ref.read(databaseProvider).projectDao;
+
+  Future<PlacementResult> put(String outcomeId, String projectId) =>
+      _dao.putOutcomeInProject(outcomeId: outcomeId, projectId: projectId);
+
+  Future<PlacementResult> putInNew(String outcomeId, String name) =>
+      _dao.putOutcomeInNewProject(
+        outcomeId: outcomeId,
+        name: name,
+        userId: _ref.read(currentUserIdProvider),
+      );
+
+  Future<PlacementResult> takeOut(String outcomeId) =>
+      _dao.takeOutcomeOut(outcomeId: outcomeId);
+
+  Future<void> undo(ProjectPlacement change) => _dao.undoPlacement(change);
+
+  Future<bool> rename(String projectId, String name) =>
+      _dao.renameProject(projectId: projectId, name: name);
+}
+
+final projectActionsProvider =
+    Provider<ProjectActions>((ref) => ProjectActions(ref));

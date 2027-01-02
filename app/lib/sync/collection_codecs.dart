@@ -45,7 +45,7 @@
 /// reading a value this accepts has to accept it too.
 library;
 
-/// The twelve collections this slice carries, named after their tables.
+/// The collections this slice carries, named after their tables.
 const String todosCollection = 'todos';
 const String actionsCollection = 'actions';
 const String tagsCollection = 'tags';
@@ -65,6 +65,7 @@ const String outcomeBypassDecisionsCollection = 'outcome_bypass_decisions';
 const String userPreferencesCollection = 'user_preferences';
 const String placesCollection = 'places';
 const String timeWindowsCollection = 'time_windows';
+const String projectsCollection = 'projects';
 
 /// The filename each Outcome page was first written under (field `file_stem`),
 /// so a session sheet can link to it. It lives only in merge state, with no codec,
@@ -266,6 +267,9 @@ const Map<String, CollectionCodec> collectionCodecs = {
       'user_id': FieldKind.text,
       'last_clarified_at': FieldKind.instant,
       'last_next_action_completion_at': FieldKind.instant,
+      // The Project the Outcome is in (issue #1761). Not required: most
+      // Outcomes have none, and an older peer never sends it.
+      'project_id': FieldKind.text,
     },
     requiredColumns: {'title', 'created_at', 'user_id'},
     identityColumns: ['id'],
@@ -545,6 +549,23 @@ const Map<String, CollectionCodec> collectionCodecs = {
       'updated_at': FieldKind.instant,
     },
     requiredColumns: {'user_id', 'name', 'hours', 'created_at'},
+    identityColumns: ['id'],
+  ),
+  // The Projects (issue #1761). Fields merge last-write-wins and Projects are
+  // never folded by name.
+  projectsCollection: CollectionCodec(
+    collection: projectsCollection,
+    table: 'projects',
+    columns: {
+      'user_id': FieldKind.text,
+      'name': FieldKind.text,
+      'project_place': FieldKind.text,
+      // Declared TEXT on the table, so it passes through opaque.
+      'last_used_at': FieldKind.text,
+      'created_at': FieldKind.instant,
+      'updated_at': FieldKind.instant,
+    },
+    requiredColumns: {'user_id', 'name', 'created_at'},
     identityColumns: ['id'],
   ),
 };
