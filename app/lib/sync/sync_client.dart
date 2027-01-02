@@ -810,38 +810,83 @@ class SyncClient {
     Map<String, Object?> fields = const {},
     Hlc? clock,
     bool Function()? isCancelled,
+  }) =>
+      _captureAtEarlierClock(
+        collection: collection,
+        entityId: entityId,
+        earlierClock: tombstoneClock,
+        removal: true,
+        fields: fields,
+        clock: clock,
+        isCancelled: isCancelled,
+      );
+
+  /// Author fields that keep the clock they were first asserted at, member
+  /// included.
+  ///
+  /// A repair that moves a link to another Tag says nothing new about when the
+  /// link was chosen, so the moved link has to sort against every other choice
+  /// exactly as the original did. The op's own fresh clock names this device;
+  /// [fieldClock] travels on each field, as in
+  /// [captureReassertedTombstone], and is refused on the same terms.
+  Future<String> captureReassertedFields({
+    required String collection,
+    required String entityId,
+    required Hlc fieldClock,
+    required Map<String, Object?> fields,
+    Hlc? clock,
+    bool Function()? isCancelled,
+  }) =>
+      _captureAtEarlierClock(
+        collection: collection,
+        entityId: entityId,
+        earlierClock: fieldClock,
+        removal: false,
+        fields: fields,
+        clock: clock,
+        isCancelled: isCancelled,
+      );
+
+  Future<String> _captureAtEarlierClock({
+    required String collection,
+    required String entityId,
+    required Hlc earlierClock,
+    required bool removal,
+    required Map<String, Object?> fields,
+    required Hlc? clock,
+    required bool Function()? isCancelled,
   }) async {
-    final opClock = clock ?? _implicitStampPast(tombstoneClock);
-    if (!(tombstoneClock < opClock)) {
+    final opClock = clock ?? _implicitStampPast(earlierClock);
+    final subject = removal ? 'a removal re-asserted' : 'fields carried over';
+    if (!(earlierClock < opClock)) {
       if (_clock.canAdvancePastWithinBound(
-        tombstoneClock,
+        earlierClock,
         skewBoundMs: _reducer.futureSkewBoundMs,
       )) {
         throw ArgumentError.value(
-          tombstoneClock,
-          'tombstoneClock',
-          'a removal re-asserted at a clock that is not older than the op\'s own '
-              '($opClock) is not a removal of that link',
+          earlierClock,
+          removal ? 'tombstoneClock' : 'fieldClock',
+          '$subject at a clock that is not older than the op\'s own ($opClock)',
         );
       }
       throw SyncRejection(
         SyncRejectionReason.hlcInTheFuture,
-        'a removal re-asserted at $tombstoneClock has no stamp this device can '
-            'mint that sorts after it',
+        '$subject at $earlierClock: this device can mint no stamp that sorts '
+            'after it',
       );
     }
     final payload = OpPayload(
       collection: collection,
       entityId: entityId,
       hlc: opClock,
-      // A class-4 op needs a clock per field: the removal's own, so the fields
-      // identify the row and revive nothing.
+      // A class-4 op needs a clock per field. A removal's fields carry its own
+      // clock, so they identify the row and revive nothing.
       fields: {
         for (final entry in fields.entries)
-          entry.key: FieldWrite(entry.value, hlc: tombstoneClock),
+          entry.key: FieldWrite(entry.value, hlc: earlierClock),
       },
-      tombstone: true,
-      tombstoneHlc: tombstoneClock,
+      tombstone: removal,
+      tombstoneHlc: removal ? earlierClock : null,
     );
     final wireBytes = payload.encode();
     final decoded = OpPayload.decode(parseBody(frameBody(wireBytes)));
@@ -859,17 +904,18 @@ class SyncClient {
     return opId;
   }
 
-  /// The stamp for a removal whose own clock the caller did not name.
+  /// The stamp for an op at an earlier clock whose own clock the caller did not
+  /// name.
   ///
-  /// The stamp has to sort after the clock the removal is about, so this
+  /// The stamp has to sort after the earlier clock, so this
   /// device's clock is advanced past that clock before the stamp is minted.
   /// The floor is left alone when it is beyond the reducer's skew bound: a
   /// stamp past that bound would be refused by the very reducer that would
   /// apply it, and a device that cannot write at all is worse than one whose
   /// write loses.
-  Hlc _implicitStampPast(Hlc tombstoneClock) {
+  Hlc _implicitStampPast(Hlc earlierClock) {
     _clock.advancePastWithinBound(
-      tombstoneClock,
+      earlierClock,
       skewBoundMs: _reducer.futureSkewBoundMs,
     );
     return _clock.send();

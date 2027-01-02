@@ -50,11 +50,6 @@ class TagWithCount {
   final int count;
 }
 
-/// The clocks of one `todo_tags` link: [stored] is the clock merge state holds,
-/// which a removal names; [chosen] orders the link against other choices. They
-/// differ only for a link a repair moved (`tagLinkChoiceField`).
-typedef LinkClock = ({Hlc stored, Hlc chosen});
-
 @DriftAccessor(tables: [Tags, TodoTags, Todos, CaptureTags, Captures, HabitTags])
 class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   TagDao(super.db);
@@ -363,13 +358,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
     attachedDatabase.opCapture.write(
       collection: todoTagsCollection,
       entityId: todoTagIdFor(todoId, tagId),
-      fields: {
-        'todo_id': todoId,
-        'tag_id': tagId,
-        'user_id': userId,
-        if (assertedAt != null)
-          tagLinkChoiceField: [assertedAt.counter, assertedAt.memberIdHex],
-      },
+      fields: {'todo_id': todoId, 'tag_id': tagId, 'user_id': userId},
       assertedAt: assertedAt,
     );
   }
@@ -962,13 +951,13 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   /// form inside its own scope, and the rehome pass — which repoints a junction
   /// whose `tag_id` has no row in `tags` at all — calls this one.
   ///
-  /// An Outcome named in [linkClocks] has its link moved as of when it was
-  /// chosen, and the old link removed at its own clock, rather than both as of
+  /// An Outcome named in [linkClocks] has its link moved at the clock it was
+  /// chosen at, and the old link removed at that clock, rather than both as of
   /// now.
   Future<void> repointTagReferences({
     required String from,
     required String to,
-    Map<String, LinkClock> linkClocks = const {},
+    Map<String, Hlc> linkClocks = const {},
   }) =>
       attachedDatabase.capturing(() async {
         // The destination was chosen before this scope began. If it has gone
@@ -998,7 +987,7 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
   Future<void> _repointTagReferences({
     required String from,
     required String to,
-    Map<String, LinkClock> linkClocks = const {},
+    Map<String, Hlc> linkClocks = const {},
   }) async {
     final todoJunctions =
         await (select(todoTags)..where((tt) => tt.tagId.equals(from))).get();
@@ -1014,12 +1003,11 @@ class TagDao extends DatabaseAccessor<GtdDatabase> with _$TagDaoMixin {
         mode: InsertMode.insertOrReplace,
       );
       final linkClock = linkClocks[row.todoId];
-      _captureTodoTag(row.todoId, to, row.userId,
-          assertedAt: linkClock?.chosen);
+      _captureTodoTag(row.todoId, to, row.userId, assertedAt: linkClock);
       if (row.id != movedId) {
         await (delete(todoTags)..where((tt) => tt.id.equals(row.id))).go();
       }
-      _tombstoneTodoTag(row.todoId, from, reassertAt: linkClock?.stored);
+      _tombstoneTodoTag(row.todoId, from, reassertAt: linkClock);
     }
 
     final captureJunctions =

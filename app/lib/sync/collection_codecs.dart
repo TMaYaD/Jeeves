@@ -58,15 +58,6 @@ const String tagsCollection = 'tags';
 /// codec's `columns`.
 const String tagMergedIntoField = 'merged_into_tag_id';
 
-/// The `todo_tags` field on a moved Folder or Sublist link that records the
-/// choice it was moved from, as `[counter, memberIdHex]`.
-///
-/// An op's clock names its author, the Device that moved the link, and its
-/// counter is derived from the choice, so the choice travels beside it: it is
-/// ordered by the clock's wall time, this counter and this member. It counts
-/// only at the clock of the link's newest assignment, and it lives only in
-/// merge state.
-const String tagLinkChoiceField = 'chosen_counter_and_member';
 const String capturesCollection = 'captures';
 const String timeLogsCollection = 'time_logs';
 const String sprintsCollection = 'sprints';

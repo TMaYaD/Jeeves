@@ -193,34 +193,6 @@ ORDER BY f.field
     return jsonDecode(row.read<String>('value_json'));
   }
 
-  /// The value of [field] when its clock is the one given. Null otherwise.
-  Future<Object?> readFieldAtClock(
-    String entityId,
-    String field, {
-    required int wallMs,
-    required int counter,
-    required String memberIdHex,
-  }) async {
-    final row = await _db.customSelect(
-      'SELECT f.value_json AS value_json FROM reduced_fields f '
-      'JOIN field_clocks c ON c.collection = f.collection '
-      'AND c.entity_id = f.entity_id AND c.field = f.field '
-      'WHERE f.collection = ? AND f.entity_id = ? AND f.field = ? '
-      'AND c.wall_ms = ? AND c.counter = ? AND c.member_id_hex = ?',
-      variables: [
-        Variable<String>(collection),
-        Variable<String>(entityId),
-        Variable<String>(field),
-        Variable<int>(wallMs),
-        Variable<int>(counter),
-        Variable<String>(memberIdHex),
-      ],
-      readsFrom: {_db.reducedFields, _db.fieldClocks},
-    ).getSingleOrNull();
-    if (row == null) return null;
-    return jsonDecode(row.read<String>('value_json'));
-  }
-
   /// The greatest field clock on record for [entityId], or null if none.
   ///
   /// Read by the domain reconciler to order two links by when each was asserted.

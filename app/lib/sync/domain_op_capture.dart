@@ -47,32 +47,6 @@ import 'ids.dart' show preferenceEntityId;
 import 'sync_client.dart';
 import 'sync_rejection.dart';
 
-/// How many places a chooser can take within one counter of a carried clock:
-/// the values of the first seven hex digits of a member id.
-const int _chooserPlaces = 1 << 28;
-
-/// The largest counter that is spread over [_chooserPlaces]; the product stays
-/// an exact integer on every platform.
-const int _spreadCounterLimit = 1 << 24;
-
-/// The clock an assertion made at [choice] is carried over at by [authorHex].
-///
-/// An op's clock names its author, so the member who made the choice cannot
-/// stay in that place. It is ranked in the counter instead: two choices tied on
-/// wall time and counter, moved to one entity, then compare as the choices did,
-/// whoever authors each move and in whatever order. The higher choice therefore
-/// also beats a removal made at the lower one's clock.
-///
-/// A counter already past [_spreadCounterLimit] is kept as it is.
-Hlc _carriedClock(Hlc choice, String authorHex) => Hlc(
-      choice.wallMs,
-      choice.counter < _spreadCounterLimit
-          ? choice.counter * _chooserPlaces +
-              int.parse(choice.memberIdHex.substring(0, 7), radix: 16)
-          : choice.counter,
-      authorHex,
-    );
-
 /// One coalesced domain effect, ready to be authored as an op.
 class CapturedOp {
   CapturedOp._(this.collection, this.entityId);
@@ -101,15 +75,11 @@ class CapturedOp {
   /// removal — that one is about the removal, not about an earlier link.
   Hlc? reassertedTombstoneClock;
 
-  /// When these fields were first asserted, for a write that carries an earlier
-  /// assertion over to this entity. Null for every other effect.
+  /// The clock these fields were first asserted at, for a write that carries an
+  /// earlier assertion over to this entity. The fields keep it whole, member
+  /// included, and the op's own fresh clock says when the write was carried
+  /// over. Null for every other effect.
   Hlc? assertedAt;
-
-  /// The clock [assertedAt] is carried over at by the author [memberIdHex].
-  Hlc? assertedAtBy(String memberIdHex) {
-    final at = assertedAt;
-    return at == null ? null : _carriedClock(at, memberIdHex);
-  }
 
   @override
   String toString() => tombstone
@@ -468,14 +438,25 @@ class SyncOpCapture extends BufferedDomainOpCapture {
 
   @override
   Future<void> emit(CapturedOp op) async {
+    // An earlier clock, of a removal or of the fields, needs the op class that
+    // can carry it beside the op's own — a class-1 op has no room for it.
     final reassertAt = op.reassertedTombstoneClock;
     if (reassertAt != null) {
-      // A removal re-asserted at an earlier clock needs the op class that can
-      // carry that clock beside the op's own — a class-1 op has no room for it.
       await client.captureReassertedTombstone(
         collection: op.collection,
         entityId: op.entityId,
         tombstoneClock: reassertAt,
+        fields: op.fields,
+        clock: op.clock,
+      );
+      return;
+    }
+    final assertedAt = op.assertedAt;
+    if (assertedAt != null) {
+      await client.captureReassertedFields(
+        collection: op.collection,
+        entityId: op.entityId,
+        fieldClock: assertedAt,
         fields: op.fields,
         clock: op.clock,
       );
@@ -486,22 +467,8 @@ class SyncOpCapture extends BufferedDomainOpCapture {
       entityId: op.entityId,
       fields: op.fields,
       tombstone: op.tombstone,
-      clock: _carriedBy(client, op),
     );
   }
-}
-
-/// [CapturedOp.assertedAtBy] for [client], moving its clock past the result so
-/// that what this device writes next sorts after the write it carried over.
-Hlc? _carriedBy(SyncClient client, CapturedOp op) {
-  final carried = op.assertedAtBy(client.identity.memberIdHex);
-  if (carried != null) {
-    client.clock.advancePastWithinBound(
-      carried,
-      skewBoundMs: defaultFutureSkewBoundMs,
-    );
-  }
-  return carried;
 }
 
 /// Which disposition the routing seam has reached for the ops it is handed.
@@ -772,13 +739,23 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
           fields: op.fields,
           clock: hostClock != null && reassertAt < hostClock ? hostClock : null,
         );
+      } else if (op.assertedAt case final assertedAt?) {
+        // Fields carried over keep their own clock, beside the op's, and the
+        // host's stamp is named on the same terms as for a removal.
+        await client.captureReassertedFields(
+          collection: op.collection,
+          entityId: op.entityId,
+          fieldClock: assertedAt,
+          fields: op.fields,
+          clock: hostClock != null && assertedAt < hostClock ? hostClock : null,
+        );
       } else {
         await client.capture(
           collection: op.collection,
           entityId: op.entityId,
           fields: op.fields,
           tombstone: op.tombstone,
-          clock: hostClock ?? _carriedBy(client, op),
+          clock: hostClock,
         );
       }
     } on SyncRejection {
@@ -826,11 +803,15 @@ class WorkspaceRoutingOpCapture extends BufferedDomainOpCapture {
         ..tombstone = change.tombstone != null
         ..clock = change.authorClock;
       if (change.stampedAt != null) {
-        // The change carries a stamp of its own, so it carries a clock older
-        // than that stamp: a removal re-asserted at the clock of the link it
-        // removes. The tombstone is that clock, and the stamp is when this
-        // device made the removal.
-        op.reassertedTombstoneClock = change.tombstone;
+        // The change carries a stamp of its own, so what it says is older than
+        // that stamp, which is when this device wrote it: a removal re-asserted
+        // at the clock of the link it removes, or a link's fields carried over
+        // at the clock they were asserted at.
+        if (change.tombstone != null) {
+          op.reassertedTombstoneClock = change.tombstone;
+        } else {
+          op.assertedAt = change.highestClock;
+        }
       }
       for (final entry in change.fields.entries) {
         op.fields[entry.key] = entry.value.value;

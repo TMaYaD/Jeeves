@@ -315,8 +315,8 @@ void main() {
           reason: 'the op\'s own clock is when the removal happened');
     });
 
-    test('a moved link is authored at the wall time it was chosen at, naming '
-        'who chose it', () async {
+    test('a moved link is authored by this member, its fields at the clock it '
+        'was chosen at', () async {
       final phone = await enrolledPhone();
       final junctionId = await linkedPhone(phone);
       final link = await linkClock(phone, junctionId);
@@ -328,31 +328,35 @@ void main() {
       ));
 
       // Another member chose it; the op still has to name this one.
-      final chooser = 'f' * link.memberIdHex.length;
-      final chosen = Hlc(link.wallMs, link.counter, chooser);
+      final chosen =
+          Hlc(link.wallMs, link.counter, 'f' * link.memberIdHex.length);
       clock.advance(1000);
       await phone.domain.tagDao.repointTagReferences(
         from: _tagId,
         to: _ownTagId,
-        linkClocks: {_outcomeAfterEnrolment: (stored: link, chosen: chosen)},
+        linkClocks: {_outcomeAfterEnrolment: chosen},
       );
       await phone.stack.defaultClient.flushOutbox();
 
       final movedId = todoTagIdFor(_outcomeAfterEnrolment, _ownTagId);
-      final moved = await linkClock(phone, movedId);
-      // The wall time of the choice, this member, and a counter that ranks the
-      // chooser: never the time of the move.
-      expect(moved.wallMs, link.wallMs);
-      expect(moved.memberIdHex, link.memberIdHex);
-      expect(moved > chosen, isTrue);
+      expect(await linkClock(phone, movedId), chosen);
       final authored = [
         for (final op in server.storedOps)
-          if (op.header?.opClass == opClassContent) await payloadOf(phone, op),
+          if (op.header?.opClass == opClassCompaction)
+            await payloadOf(phone, op),
       ].singleWhere((payload) => payload.entityId == movedId);
-      expect(authored.hlc, moved);
-      expect(authored.fields['chosen_counter_and_member']?.value,
-          [link.counter, chooser]);
-      expect(await tombstoneClock(phone, junctionId), link);
+      expect(authored.hlc.memberIdHex, link.memberIdHex);
+      expect(authored.hlc > chosen, isTrue);
+      expect(authored.tombstone, isFalse);
+      for (final field in authored.fields.keys) {
+        expect(authored.clockFor(field), chosen, reason: field);
+      }
+      expect(await tombstoneClock(phone, junctionId), chosen);
+
+      final affected = await phone.stack.defaultClient.rebuildFromOpLog();
+      await phone.host!.projector.project(affected);
+      expect(await linkClock(phone, movedId), chosen,
+          reason: 'the log holds the moved link at the clock it was chosen at');
     });
 
     test('a removal made after a link moved still removes it', () async {
@@ -372,7 +376,7 @@ void main() {
       await phone.domain.tagDao.repointTagReferences(
         from: _tagId,
         to: _ownTagId,
-        linkClocks: {_outcomeAfterEnrolment: (stored: link, chosen: chosen)},
+        linkClocks: {_outcomeAfterEnrolment: chosen},
       );
       await phone.domain.capturing(() => phone.domain.tagDao
           .unassignTag(_outcomeAfterEnrolment, _ownTagId));

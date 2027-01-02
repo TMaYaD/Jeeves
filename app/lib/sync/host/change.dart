@@ -83,11 +83,11 @@ class Change {
   /// The clock this Device stamped the change with, when the change carries an
   /// older clock.
   ///
-  /// A removal re-asserted at the clock of the link it removes is two things at
-  /// once: the link's own clock (what the removal is about) and the stamp of
-  /// the Device that made the removal (when it happened). Only the second names
-  /// the author, so it is kept apart from the tombstone rather than merged
-  /// into it.
+  /// A removal re-asserted at the clock of the link it removes, or a link's
+  /// fields carried over to another link at the clock they were asserted at, is
+  /// two things at once: that older clock (what the change says) and the stamp
+  /// of the Device that made the change (when it happened). Only the second
+  /// names the author, so it is kept apart from the tombstone and the fields.
   ///
   /// Null for every other change: one that carries its own clocks needs no
   /// separate stamp, and one written by a build that predates this key reads
@@ -115,9 +115,8 @@ class Change {
 
   /// The clock that names this change's author.
   ///
-  /// The stamp, when the change carries one: the tombstone of a re-asserted
-  /// removal names the Device that made the *link*, not the one making the
-  /// removal. Otherwise the highest clock the change carries, which is the
+  /// The stamp, when the change carries one: the older clock beside it names
+  /// the Device that made the *link*, not the one making this change. Otherwise the highest clock the change carries, which is the
   /// clock every change of its kind is identified by.
   Hlc? get authorClock => stampedAt ?? highestClock;
 

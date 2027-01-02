@@ -1124,6 +1124,49 @@ void main() {
         await expectOnly(devices, outcome, survivor);
       });
 
+      // The survivor itself is chosen directly, after the moved link was
+      // removed in favour of another. The direct choice has the higher counter
+      // at one wall millisecond, so it is the later one.
+      test(
+          'a later direct $type choice of the survivor at the same millisecond '
+          'brings it back', () async {
+        final (:workspace, :devices, :outcome, :merged, :survivor, :other) =
+            await threeDevices(deviceCount: 4);
+        // By member id: the other choice has to beat the moved one on their tie.
+        final [first, second, third, repairer] = byMemberId(devices);
+        first.goOffline();
+        second.goOffline();
+        third.goOffline();
+        workspace.clock.advance(60000);
+        await first.domain.tagDao.assignTag(outcome, merged, _userId);
+        await second.domain.tagDao.assignTag(outcome, other, _userId);
+        third.client.clock.send();
+        await third.domain.tagDao.assignTag(outcome, survivor, _userId);
+        workspace.clock.advance(60000);
+        await repairer.domain.tagDao.merge(merged, survivor);
+
+        for (final device in [first, second]) {
+          device.goOnline();
+          await device.client.flushOutbox();
+          device.goOffline();
+        }
+        await settle([repairer]);
+        await expectFiledOnce(repairer, outcome, other);
+
+        third.goOnline();
+        await third.client.flushOutbox();
+        third.goOffline();
+        await settle([repairer]);
+        await expectFiledOnce(repairer, outcome, survivor);
+
+        for (final device in [first, second, third]) {
+          device.goOnline();
+        }
+        await settle(devices);
+
+        await expectOnly(devices, outcome, survivor);
+      });
+
       // Two Devices repair two tied choices without seeing each other's move.
       // Whichever authors the move, the higher choice has to stay on record.
       test(

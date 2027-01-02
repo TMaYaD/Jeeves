@@ -62,35 +62,30 @@ class HostedDomainOpCapture extends BufferedDomainOpCapture {
     final identity = await readClockIdentity(db);
     final stampWith = identity.enrolledMemberIdHex ?? identity.deviceNodeId;
     for (final effect in effects) {
-      // A removal re-asserted at the clock of the link it removes carries two
-      // clocks: the link's own (what the removal is about) and this stamp
-      // (when this device made the removal). The stamp names the author, so
-      // it is kept apart from the tombstone.
+      // A removal re-asserted at the clock of the link it removes, and a link's
+      // fields carried over at the clock they were asserted at, carry two
+      // clocks: that older one (what the change says) and this stamp (when this
+      // device made it). The stamp names the author, so it is kept apart.
       final reassertAt = effect.reassertedTombstoneClock;
-      if (reassertAt != null) {
-        // The stamp has to sort after the removal's own clock, or the op would
-        // carry a stamp older than the link it removes. A link's clock can be
-        // ahead of this device's clock — it was made by a peer, or before a
-        // restart that left this device's wall clock behind — so the clock is
-        // advanced past that floor before the stamp is minted.
+      final assertedAt = effect.assertedAt;
+      final earlierClock = reassertAt ?? assertedAt;
+      if (earlierClock != null) {
+        // The stamp has to sort after the earlier clock, or the op would carry
+        // a stamp older than what it carries, and what this device writes next
+        // would lose to it. That clock can be ahead of this device's — it was
+        // made by a peer, or before a restart that left this device's wall
+        // clock behind — so the clock is advanced past that floor before the
+        // stamp is minted.
         //
         // A floor beyond the skew bound is left where it is: a stamp past the
         // bound would be refused by the reducer that would apply it, and this
         // device's own writes would go with it.
         _clock.advancePastWithinBound(
-          reassertAt,
+          earlierClock,
           skewBoundMs: futureSkewBoundMs,
         );
       }
-      final carried = effect.assertedAtBy(stampWith);
-      // What this device writes next has to sort after what it carried over.
-      if (carried != null) {
-        _clock.advancePastWithinBound(
-          carried,
-          skewBoundMs: futureSkewBoundMs,
-        );
-      }
-      final hlc = carried ?? _clock.send(nodeIdHex: stampWith);
+      final hlc = _clock.send(nodeIdHex: stampWith);
       // A deletion's identity fields carry the deletion's own clock, which
       // the merge hides.
       final tombstone = effect.tombstone ? reassertAt ?? hlc : null;
@@ -98,10 +93,10 @@ class HostedDomainOpCapture extends BufferedDomainOpCapture {
         collection: effect.collection,
         entityId: effect.entityId,
         tombstone: tombstone,
-        stampedAt: effect.tombstone && reassertAt != null ? hlc : null,
+        stampedAt: earlierClock != null ? hlc : null,
         fields: {
           for (final field in effect.fields.entries)
-            field.key: ClockedValue(field.value, tombstone ?? hlc),
+            field.key: ClockedValue(field.value, tombstone ?? assertedAt ?? hlc),
         },
       );
       await db.customStatement(

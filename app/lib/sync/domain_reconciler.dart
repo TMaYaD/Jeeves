@@ -50,7 +50,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
-import '../database/daos/tag_dao.dart' show LinkClock, todoTagIdFor;
+import '../database/daos/tag_dao.dart' show todoTagIdFor;
 import '../database/gtd_database.dart';
 import 'collection_codecs.dart';
 import 'domain_projector.dart';
@@ -177,7 +177,7 @@ class DomainReconciler {
     final outbox = await _outboxLinkClocks();
     for (final entry in contested.entries) {
       final todoId = entry.key;
-      final clocks = <String, LinkClock>{};
+      final clocks = <String, Hlc>{};
       for (final tagId in entry.value) {
         final clock = await _linkClock(linksView, todoId, tagId, outbox);
         if (clock != null) clocks[tagId] = clock;
@@ -185,7 +185,7 @@ class DomainReconciler {
       if (clocks.length != entry.value.length) continue;
 
       int compare(String x, String y) {
-        final byClock = clocks[x]!.chosen.compareTo(clocks[y]!.chosen);
+        final byClock = clocks[x]!.compareTo(clocks[y]!);
         // Greater clock wins; on an exact tie the smaller tag id does.
         return byClock != 0 ? byClock : y.compareTo(x);
       }
@@ -221,50 +221,33 @@ class DomainReconciler {
           // assignment of that link — made elsewhere, while this repair was in
           // flight — beats the removal rather than being buried by it.
           await domain.tagDao
-              .unassignTag(todoId, tagId, reassertAt: current.stored);
+              .unassignTag(todoId, tagId, reassertAt: current);
         }
         domain.notifyTodosViewWrite(includeTodoTags: true);
       });
     }
   }
 
-  /// The clocks of a link's newest assignment.
+  /// The clock of a link's newest assignment.
   ///
   /// The greatest clock on record for it, and the clock of an assignment of it
   /// that is still in the outbox — a local write the drain has not merged yet,
   /// which the reduced state cannot see. The link's own clock is the newer of
   /// the two: it is the assignment the removal has to speak about.
-  Future<LinkClock?> _linkClock(
+  Future<Hlc?> _linkClock(
     CollectionView linksView,
     String todoId,
     String tagId,
-    Map<String, LinkClock> outbox,
+    Map<String, Hlc> outbox,
   ) async {
     final entityId = todoTagIdFor(todoId, tagId);
     final recorded = await linksView.readLatestClock(entityId);
     final pending = outbox[entityId];
     if (recorded == null) return pending;
     final clock = Hlc(recorded.wallMs, recorded.counter, recorded.memberIdHex);
-    if (pending != null && pending.stored > clock) return pending;
-    final choice = await linksView.readFieldAtClock(
-      entityId,
-      tagLinkChoiceField,
-      wallMs: clock.wallMs,
-      counter: clock.counter,
-      memberIdHex: clock.memberIdHex,
-    );
-    return _clocksOfLink(clock, choice);
+    if (pending != null && pending > clock) return pending;
+    return clock;
   }
-
-  static LinkClock _clocksOfLink(Hlc stored, Object? choice) => (
-        stored: stored,
-        chosen: switch (choice) {
-          [final int counter, final String memberIdHex]
-              when memberIdHexPattern.hasMatch(memberIdHex) =>
-            Hlc(stored.wallMs, counter, memberIdHex),
-          _ => stored,
-        },
-      );
 
   /// The clock of the newest assignment of each link that is still in the
   /// outbox, keyed by the link's sync entity id.
@@ -278,11 +261,11 @@ class DomainReconciler {
   /// Only an assignment counts. A change that removes a link says the link is
   /// gone, not that it was filed then, and its clock is the clock of the
   /// removal.
-  Future<Map<String, LinkClock>> _outboxLinkClocks() async {
+  Future<Map<String, Hlc>> _outboxLinkClocks() async {
     final rows = await domain
         .customSelect('SELECT change_json FROM pending_changes')
         .get();
-    final clocks = <String, LinkClock>{};
+    final clocks = <String, Hlc>{};
     for (final row in rows) {
       final Change change;
       try {
@@ -301,12 +284,7 @@ class DomainReconciler {
       }
       if (newest == null) continue;
       final known = clocks[change.entityId];
-      if (known != null && !(newest > known.stored)) continue;
-      final choice = change.fields[tagLinkChoiceField];
-      clocks[change.entityId] = _clocksOfLink(
-        newest,
-        choice?.hlc == newest ? choice?.value : null,
-      );
+      if (known == null || newest > known) clocks[change.entityId] = newest;
     }
     return clocks;
   }
@@ -360,7 +338,7 @@ class DomainReconciler {
   /// would displace a Folder or Sublist the user chose after it, including one
   /// another Device has not delivered yet. A link with no clock is left out and
   /// moves as of now.
-  Future<Map<String, LinkClock>> _exclusiveLinkClocks(
+  Future<Map<String, Hlc>> _exclusiveLinkClocks(
     String deadTagId,
     String survivorId,
   ) async {
@@ -376,7 +354,7 @@ class DomainReconciler {
 
     final linksView = registry.register(todoTagsCollection);
     final outbox = await _outboxLinkClocks();
-    final clocks = <String, LinkClock>{};
+    final clocks = <String, Hlc>{};
     for (final row in links) {
       final todoId = row.read<String>('todo_id');
       final clock = await _linkClock(linksView, todoId, deadTagId, outbox);

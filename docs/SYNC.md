@@ -139,8 +139,8 @@ enrolment. A removal stamped under the device node id is published at its own
 clock, whole, as a class-4 op, so later writes still win the merge. A change
 stamped under a member id that is then never authored (a write made before session
 restore answered "signed out") has its clock handed back to the device node id, so
-the three paths cover it, except a removal re-asserted at a member's link clock,
-whose clock is kept whole: the upload will not find it. A rebuild from the log
+the three paths cover it, except a removal or moved link at a member's link
+clock, which is kept whole: the upload will not find it. A rebuild from the log
 keeps whatever no op names, whichever device stamped it; where an op does, the
 replay decides. A change merged under a
 member id is kept in the sync store until the op-log bridge has authored it,
@@ -212,7 +212,7 @@ representable and folded, not prevented
 **One stored value for Label.** Label is `type='context'`; the reconciler
 retypes any `'label'` Tag to it before folding.
 
-**A merged Tag names its survivor.** The tombstone of a merged or folded Tag carries `merged_into_tag_id` at its own clock; the rehome pass follows it, else `(name, type)`, moving Folder and Sublist links in their original order.
+**A merged Tag names its survivor.** The tombstone of a merged or folded Tag carries `merged_into_tag_id` at its own clock; the rehome pass follows it, else `(name, type)`, moving Folder and Sublist links at their original clocks, in class-4 ops.
 
 **One Folder and one Sublist per Outcome.** A Sublist is a Tag of type
 `'sublist'`. Each Outcome–Folder or Outcome–Sublist link is its own entity:

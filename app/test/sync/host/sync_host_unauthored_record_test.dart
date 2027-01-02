@@ -483,6 +483,44 @@ void main() {
     );
   });
 
+  test('a moved link handed back keeps the clock it was chosen at', () async {
+    final device = await openDeviceSignedInAs(_memberIdHex);
+    final host = device.host!;
+
+    final bridge = WorkspaceRoutingOpCapture()
+      ..onChangesLeftUnauthored = host.restampUnauthoredClocksAsDevice
+      ..onChangeAuthoredOrRefused = host.forgetUnauthored;
+    bridge.unbind();
+    host.localChangeListener = bridge.onLocalChanges;
+
+    final linkClock = await seedLinkedTag(device);
+    const otherTagId = '0190a7c2-0000-7000-8000-0000000000f2';
+    await device.domain.tagDao.upsertTag(const TagsCompanion(
+      id: Value(otherTagId),
+      name: Value('Other Folder'),
+      type: Value('project'),
+      userId: Value(_userId),
+    ));
+
+    device.wall.advance();
+    await device.domain.tagDao.repointTagReferences(
+      from: _tagId,
+      to: otherTagId,
+      linkClocks: {_outcomeA: linkClock},
+    );
+    await bridge.unauthoredHandedBack;
+
+    expect(await recordsOf(device), isEmpty,
+        reason: 'the change will never be authored, so it needs no record');
+    expect(
+      await fieldClockOf(device, todoTagsCollection,
+          todoTagIdFor(_outcomeA, otherTagId), 'todo_id'),
+      linkClock,
+      reason: 'the moved link sorts as the choice it carries, not as a write '
+          'of this device\'s own',
+    );
+  });
+
   test('a change from applyRemote leaves no record', () async {
     final device = await openDeviceSignedInAs(_memberIdHex);
     final host = device.host!;

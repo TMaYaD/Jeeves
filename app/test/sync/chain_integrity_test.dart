@@ -1593,6 +1593,26 @@ void main() {
       );
     });
 
+    test('fields written at an earlier clock keep it when carried over',
+        () async {
+      final chosen = Hlc(workspace.clock.nowMs - 60000, 0, 'f' * 32);
+      await a.client.captureReassertedFields(
+        collection: _harnessCollection,
+        entityId: _docId(workspace),
+        fieldClock: chosen,
+        fields: {'step': 'moved'},
+      );
+
+      final second = await a.clientUnderNewKey();
+      expect(await second.carryOverWritesOfFormerKeys(), 1);
+
+      final rows = await a.outboxRowsOf(second.identity.memberId);
+      final carried = OpPayload.decode(
+          parseBody(splitEnvelope(rows.single.envelope).body));
+      expect(carried.fields['step']!.hlc, chosen);
+      expect(carried.hlc.memberIdHex, second.identity.memberIdHex);
+    });
+
     test('a tombstone is carried over at its original clock', () async {
       await a.client.capture(
         collection: _harnessCollection,
