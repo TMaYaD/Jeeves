@@ -353,6 +353,8 @@ void main() {
       }
       expect(await tombstoneClock(phone, junctionId), chosen);
 
+      // The log gets the op when it is pulled back, not when it is pushed.
+      await phone.stack.defaultClient.pull();
       final affected = await phone.stack.defaultClient.rebuildFromOpLog();
       await phone.host!.projector.project(affected);
       expect(await linkClock(phone, movedId), chosen,
