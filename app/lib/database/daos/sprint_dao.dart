@@ -188,6 +188,41 @@ class SprintDao extends DatabaseAccessor<GtdDatabase> with _$SprintDaoMixin {
         .capturing(() => closeRunningSprintOn(attachedDatabase, ts, userId: userId));
   }
 
+  /// Id of the Sprint the user had running at [at] — the latest begun before
+  /// it, when it has no stored end or a later one — or null.
+  ///
+  /// For an end asked for at [at] and looked up afterwards: a peer may since
+  /// have ended that Sprint, or started another, which [at] would end before it
+  /// began. Instants are stored to the millisecond, so a Sprint begun in that
+  /// of [at] cannot be ordered against it and is not taken.
+  Future<String?> runningSprintIdAt(DateTime at,
+      {required String userId}) async {
+    final latest =
+        await _latestSprintOn(attachedDatabase, userId, startedBefore: at);
+    if (latest == null) return null;
+    final storedEnd = DateTime.tryParse(latest.endedAt ?? '');
+    return storedEnd == null || at.isBefore(storedEnd) ? latest.id : null;
+  }
+
+  /// Ends the Sprint [sprintId] at [now], when it is open or its stored end is
+  /// later: the earlier of two ends stands (`docs/SYNC.md`). Otherwise writes
+  /// and captures nothing.
+  ///
+  /// For a caller that chose the Sprint before it could end it. A peer's end of
+  /// the same Sprint may have arrived since, and a later Sprint that has arrived
+  /// is left running.
+  Future<void> endSprint(String sprintId, {required DateTime now}) {
+    return attachedDatabase.capturing(() async {
+      final sprint = await (select(sprints)
+            ..where((s) => s.id.equals(sprintId)))
+          .getSingleOrNull();
+      if (sprint == null) return;
+      final storedEnd = DateTime.tryParse(sprint.endedAt ?? '');
+      if (storedEnd != null && !now.isBefore(storedEnd)) return;
+      await _endSprintById(attachedDatabase, now, sprintId);
+    });
+  }
+
   /// Ends the running Sprint — the user's latest, when it has no stored end — at
   /// [ts], inside the caller's capturing transaction.
   ///
@@ -201,23 +236,35 @@ class SprintDao extends DatabaseAccessor<GtdDatabase> with _$SprintDaoMixin {
     DateTime ts, {
     required String userId,
   }) async {
-    final latest = await (db.select(db.sprints)
-          ..where((s) => s.userId.equals(userId))
+    final latest = await _latestSprintOn(db, userId);
+    if (latest != null && latest.endedAt == null) {
+      await _endSprintById(db, ts, latest.id);
+    }
+  }
+
+  static Future<Sprint?> _latestSprintOn(GtdDatabase db, String userId,
+      {DateTime? startedBefore}) {
+    final query = db.select(db.sprints)
+      ..where((s) => s.userId.equals(userId));
+    if (startedBefore != null) {
+      query.where((s) =>
+          s.startedAt.isSmallerThanValue(encodeInstant(startedBefore)!));
+    }
+    return (query
           ..orderBy([
             (s) => OrderingTerm.desc(s.startedAt),
             (s) => OrderingTerm.desc(s.id),
           ])
           ..limit(1))
         .getSingleOrNull();
-    if (latest == null || latest.endedAt != null) return;
-    await _endSprintById(db, ts, latest.id);
   }
 
+  /// The caller has read, in the same transaction, that [ts] is this Sprint's
+  /// end: it is open, or its stored end is later.
   static Future<void> _endSprintById(
       GtdDatabase db, DateTime ts, String sprintId) async {
     final endedAtIso = encodeInstant(ts.toUtc())!;
-    await (db.update(db.sprints)
-          ..where((s) => s.id.equals(sprintId) & s.endedAt.isNull()))
+    await (db.update(db.sprints)..where((s) => s.id.equals(sprintId)))
         .write(SprintsCompanion(endedAt: Value(endedAtIso)));
     db.opCapture.write(
       collection: sprintsCollection,

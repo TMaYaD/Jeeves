@@ -994,11 +994,21 @@ class NotificationService {
     );
   }
 
-  /// Cancels both sprint-related notifications.
+  /// Cancels both sprint-related notifications. Each reminder is tried on its
+  /// own, and a failure is logged rather than thrown, because a reminder must
+  /// not stop the record of a Sprint.
   Future<void> cancelSprintNotifications() async {
     if (!localNotificationsSupported) return;
-    await _cancel(_kSprintEndNotificationId);
-    await _cancel(_kBreakEndNotificationId);
+    for (final id in const [
+      _kSprintEndNotificationId,
+      _kBreakEndNotificationId,
+    ]) {
+      try {
+        await _cancel(id);
+      } catch (error) {
+        debugPrint('Sprint reminder $id not cancelled: $error');
+      }
+    }
   }
 
   /// Cancels only the Break-end reminder, leaving a Sprint-end reminder that
