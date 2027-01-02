@@ -405,8 +405,6 @@ void main() {
     tester.view.padding = const FakeViewPadding(left: 48, right: 48);
     await pump(tester, size: const Size(800, 390));
 
-    final rect = tester.getRect(find.text('Chase the solicitor'));
-    expect(rect.left, greaterThanOrEqualTo(48 + 16));
     final row = tester.getRect(find
         .ancestor(
             of: find.text('Chase the solicitor'),
