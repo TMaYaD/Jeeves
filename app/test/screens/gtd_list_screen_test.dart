@@ -66,6 +66,10 @@ List<String> _rowTitles(WidgetTester tester) {
   return [for (final row in drawn) row.$2];
 }
 
+/// How far the list under test is scrolled down.
+double _scrollOffset(WidgetTester tester) =>
+    tester.state<ScrollableState>(find.byType(Scrollable)).position.pixels;
+
 Todo _todo(String id, String title, {String? projectId}) => Todo(
       id: id,
       title: title,
@@ -278,6 +282,66 @@ void main() {
 
       expect(find.byType(LoadingSurface), findsNothing);
       expect(find.text('Pack'), findsOneWidget);
+    });
+
+    testWidgets('the list keeps its place when the Project names arrive', (
+      tester,
+    ) async {
+      final rows = StreamController<List<Todo>>.broadcast();
+      // A broadcast controller, so closing it never waits on the list's
+      // subscription: a failing test must not hang the run.
+      final names = StreamController<Map<String, String>>.broadcast();
+      addTearDown(rows.close);
+      addTearDown(names.close);
+
+      await tester.pumpWidget(
+        _buildGroupingScreen(
+          rows.stream,
+          groupByProject: true,
+          projectNames: names.stream,
+        ),
+      );
+
+      // The list draws its rows: none of them is in a Project, so it waits
+      // for no names.
+      rows.add([for (var i = 0; i < 30; i++) _todo('t$i', 'Task $i')]);
+      await tester.pumpAndSettle();
+      expect(find.byType(LoadingSurface), findsNothing);
+
+      // The user scrolls down the list.
+      await tester.drag(find.byType(ListView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      final place = _scrollOffset(tester);
+      expect(place, greaterThan(0));
+
+      // An Outcome joins a Project: the list needs the Project names now,
+      // and waits for them. Two pumps: the first delivers the rows, the
+      // second draws them.
+      rows.add([
+        _todo('t0', 'Task 0', projectId: 'p1'),
+        for (var i = 1; i < 30; i++) _todo('t$i', 'Task $i'),
+      ]);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(LoadingSurface), findsOneWidget);
+
+      // The names arrive and the list draws again, grouped.
+      names.add({'p1': 'Move house'});
+      await tester.pumpAndSettle();
+      expect(find.byType(LoadingSurface), findsNothing);
+
+      // The user is where they left off: the list did not scroll back to the
+      // top when it gave way to its loading surface.
+      expect(_scrollOffset(tester), closeTo(place, 0.5));
+
+      // The list is grouped: the Project's name is on the first row of its
+      // Outcomes, which is above the place the user is at.
+      await tester.scrollUntilVisible(
+        find.text('Move house'),
+        -200,
+        scrollable: find.byType(Scrollable),
+      );
+      expect(find.text('Move house'), findsOneWidget);
     });
 
     testWidgets('a failed read of the Project names shows the list ungrouped', (

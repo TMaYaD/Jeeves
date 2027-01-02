@@ -47,6 +47,11 @@ final projectNamesProvider = StreamProvider<Map<String, String>>((ref) {
 /// anything: it needs no names, and a list drawn without a database keeps
 /// drawing. A read that failed gets an empty map too, so the list is shown
 /// ungrouped rather than not at all.
+///
+/// A list that waits for the names gives way to a loading surface and is
+/// built again when they arrive. The lists that group keep the user where
+/// they were across that swap: their scroll view carries a `PageStorageKey`,
+/// so the offset is put back.
 Map<String, String>? projectNamesFor(WidgetRef ref, Iterable<Todo> outcomes) {
   if (outcomes.every((outcome) => outcome.projectId == null)) {
     return const <String, String>{};
