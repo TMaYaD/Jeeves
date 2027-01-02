@@ -15,10 +15,10 @@ Where this file and the canvas source differ, this file wins. What a merge does 
 
 | Sections | Slice | Issue |
 |---|---|---|
-| M1, M2, F, P, C, R1, O, X, L | Merge two Outcomes | |
-| M3, S | Merge several selected Outcomes, two at a time | |
-| M1, T, and F, P, C, R1, X and L for Captures | Merge two Captures in the Inbox | |
-| M1, H, and F, P, C, R1, X and L for Habits | Merge two Habits | |
+| M1, M2, F, P, C, R1, O, X, L | Merge two Outcomes into one | [#1864](https://github.com/TMaYaD/Jeeves/issues/1864) |
+| M3, S | Merge several selected Outcomes, two at a time | [#1865](https://github.com/TMaYaD/Jeeves/issues/1865) |
+| M1, T, and F, P, C, R1, X and L for Captures | Merge two Captures in the Inbox | [#1866](https://github.com/TMaYaD/Jeeves/issues/1866) |
+| M1, H, and F, P, C, R1, X and L for Habits | Merge two Habits into one | [#1867](https://github.com/TMaYaD/Jeeves/issues/1867) |
 
 ## M Where a merge starts
 
