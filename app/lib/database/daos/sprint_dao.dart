@@ -188,16 +188,17 @@ class SprintDao extends DatabaseAccessor<GtdDatabase> with _$SprintDaoMixin {
         .capturing(() => closeRunningSprintOn(attachedDatabase, ts, userId: userId));
   }
 
-  /// Id of the Sprint the user had running at [at] — the latest begun by then,
-  /// when it has no stored end or a later one — or null.
+  /// Id of the Sprint the user had running at [at] — the latest begun before
+  /// it, when it has no stored end or a later one — or null.
   ///
   /// For an end asked for at [at] and looked up afterwards: a peer may since
   /// have ended that Sprint, or started another, which [at] would end before it
-  /// began.
+  /// began. Instants are stored to the millisecond, so a Sprint begun in that
+  /// of [at] cannot be ordered against it and is not taken.
   Future<String?> runningSprintIdAt(DateTime at,
       {required String userId}) async {
     final latest =
-        await _latestSprintOn(attachedDatabase, userId, startedBy: at);
+        await _latestSprintOn(attachedDatabase, userId, startedBefore: at);
     if (latest == null) return null;
     final storedEnd = DateTime.tryParse(latest.endedAt ?? '');
     return storedEnd == null || at.isBefore(storedEnd) ? latest.id : null;
@@ -242,12 +243,12 @@ class SprintDao extends DatabaseAccessor<GtdDatabase> with _$SprintDaoMixin {
   }
 
   static Future<Sprint?> _latestSprintOn(GtdDatabase db, String userId,
-      {DateTime? startedBy}) {
+      {DateTime? startedBefore}) {
     final query = db.select(db.sprints)
       ..where((s) => s.userId.equals(userId));
-    if (startedBy != null) {
+    if (startedBefore != null) {
       query.where((s) =>
-          s.startedAt.isSmallerOrEqualValue(encodeInstant(startedBy.toUtc())!));
+          s.startedAt.isSmallerThanValue(encodeInstant(startedBefore)!));
     }
     return (query
           ..orderBy([

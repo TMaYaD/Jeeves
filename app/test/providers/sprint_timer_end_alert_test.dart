@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jeeves/database/gtd_database.dart';
 import 'package:jeeves/models/focus_settings.dart';
+import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/providers/database_provider.dart';
 import 'package:jeeves/providers/focus_settings_provider.dart';
 import 'package:jeeves/providers/sprint_timer_provider.dart';
@@ -96,15 +97,20 @@ void main() {
   late _EndAlerts alerts;
   late ProviderContainer container;
 
+  /// Holds the app clock at one instant, when set.
+  DateTime? heldNow;
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     capture = RecordingDomainOpCapture();
     db = GtdDatabase(NativeDatabase.memory(), opCapture: capture);
     alerts = _EndAlerts();
+    heldNow = null;
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
       focusSettingsProvider.overrideWith(_FixedFocusSettings.new),
       notificationServiceProvider.overrideWithValue(alerts),
+      clockProvider.overrideWithValue(() => heldNow ?? DateTime.now()),
     ]);
     await db.todoDao
         .insertOutcome(id: _outcomeId, title: 'Write', userId: _userId);
@@ -365,6 +371,36 @@ void main() {
   test('a Stop before the record is read still ends a Sprint a peer ended later',
       () async {
     await expectStopToEndTheSprintRunningWhenAsked(peerEndsMine: true);
+  });
+
+  test('a Stop leaves a peer Sprint begun later in its millisecond running',
+      () async {
+    await record(startedMinutesAgo: 5);
+    final mine = (await db.sprintDao.getAllRecords()).single;
+    capture.recorded.clear();
+    final millisecond = DateTime.fromMillisecondsSinceEpoch(
+        DateTime.now().millisecondsSinceEpoch,
+        isUtc: true);
+    heldNow = millisecond.add(const Duration(microseconds: 100));
+    // Begun 800 microseconds after the Stop: both are stored as one instant.
+    await db.into(db.sprints).insert(SprintsCompanion.insert(
+          id: 'peer',
+          userId: _userId,
+          actionId: Value(mine.actionId),
+          startedAt: encodeInstant(
+              millisecond.add(const Duration(microseconds: 900)))!,
+          plannedDurationMinutes: 20,
+        ));
+
+    // No wait since the timer was made: it has not read the record.
+    await timer().stopSprint();
+
+    final sprints = await db.sprintDao.getAllRecords();
+    final closed = sprints.singleWhere((sprint) => sprint.id == mine.id);
+    final peer = sprints.singleWhere((sprint) => sprint.id == 'peer');
+    expect(peer.storedEndedAtUtc, isNull);
+    expect(closed.storedEndedAtUtc, millisecond);
+    expect(capture.forCollection(sprintsCollection).single.entityId, mine.id);
   });
 
   Future<Todo> outcome(String id) async => (await db.todoDao.getTodo(id))!;

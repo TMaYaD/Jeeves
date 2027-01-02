@@ -24,6 +24,7 @@ import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'clock_provider.dart';
 import '../database/daos/sprint_dao.dart';
 import '../database/gtd_database.dart';
 import '../models/focus_settings.dart';
@@ -474,7 +475,8 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
       _stopTicker();
       HapticFeedback.mediumImpact();
       final stoppedSprintId =
-          await _cancelAndEndRunningSprint(db, endedAt: DateTime.now());
+          await _cancelAndEndRunningSprint(db,
+          endedAt: ref.read(clockProvider)());
       await _reload();
       // The TimeLog stays open until the caller closes it; until then the
       // Sprint just stopped must not read as a Break.
@@ -629,7 +631,7 @@ class SprintTimerNotifier extends Notifier<SprintTimerState> {
     try {
       _stopTicker();
       haptic();
-      final endedAt = DateTime.now();
+      final endedAt = ref.read(clockProvider)();
       await _cancelAndEndRunningSprint(db, endedAt: endedAt);
       await _reload();
       // The Break that follows may be the long one, and its length is the
