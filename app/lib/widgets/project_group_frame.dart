@@ -13,10 +13,10 @@ const projectGroupRuleKey = Key('project_group_rule');
 /// addresses its rows by index — Places, whose sections are drawn upside down
 /// — counts the same rows as before.
 ///
-/// The line is drawn under the row, so the Project's icon, which sits on the
-/// line's axis above the first row's title, paints over it rather than being
-/// crossed by it. A row that paints an opaque background would hide the line;
-/// every list that groups by Project draws flat rows.
+/// The line is drawn in the row's own left margin, beside the row's content.
+/// The Project's mark stands with the title, inside the title's column, so
+/// the two never meet. A row that paints an opaque background would hide the
+/// line; every list that groups by Project draws flat rows.
 class ProjectGroupFrame extends StatelessWidget {
   const ProjectGroupFrame({
     super.key,

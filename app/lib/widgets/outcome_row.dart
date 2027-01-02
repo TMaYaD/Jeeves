@@ -201,29 +201,29 @@ class OutcomeRow extends StatelessWidget {
     );
   }
 
-  /// The Project's name, directly above the title and in line with it.
+  /// The Project's mark and name, directly above the title.
   ///
-  /// The icon sits in the 16 px that the row's own left padding leaves — or,
-  /// with a leading widget, in the gap after it — so that the name starts
-  /// exactly where the title starts. The name wraps and is never cut.
-  Widget _projectNameLine() => Stack(
-    clipBehavior: Clip.none,
+  /// The mark leads the name, four pixels away, and the name takes the rest
+  /// of the line so a long name still wraps. Both stand where the title
+  /// stands, inside the title's own column, clear of the rule that joins a
+  /// Project's rows — that rule stands in the row's own margin.
+  Widget _projectNameLine() => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(
-        projectName!,
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: Color(0xFF4A5568),
-        ),
+      const Icon(
+        Icons.account_tree_outlined,
+        size: 14,
+        color: Color(0xFF4A5568),
       ),
-      const Positioned(
-        left: -16,
-        top: 1,
-        child: Icon(
-          Icons.account_tree_outlined,
-          size: 14,
-          color: Color(0xFF4A5568),
+      const SizedBox(width: 4),
+      Expanded(
+        child: Text(
+          projectName!,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF4A5568),
+          ),
         ),
       ),
     ],

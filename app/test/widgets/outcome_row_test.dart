@@ -219,7 +219,7 @@ void main() {
     }
   });
 
-  testWidgets('a Project name sits above the title and starts where it does', (
+  testWidgets('a Project icon and name sit above the title and start where it does', (
     tester,
   ) async {
     // With a leading widget the title moves right; the name has to follow it,
@@ -238,15 +238,23 @@ void main() {
 
       final name = find.text('Move house');
       final title = find.text('Pack');
+      final icon = find.byIcon(Icons.account_tree_outlined);
       expect(name, findsOneWidget);
-      expect(find.byIcon(Icons.account_tree_outlined), findsOneWidget);
+      expect(icon, findsOneWidget);
       expect(
         tester.getBottomLeft(name).dy,
         lessThanOrEqualTo(tester.getTopLeft(title).dy),
       );
+      // The icon starts where the title starts, so the Project's name and
+      // mark stand with the title and never reach into the row's margin.
+      expect(
+        tester.getTopLeft(icon).dx,
+        moreOrLessEquals(tester.getTopLeft(title).dx),
+      );
+      // The name follows the icon.
       expect(
         tester.getTopLeft(name).dx,
-        moreOrLessEquals(tester.getTopLeft(title).dx),
+        moreOrLessEquals(tester.getTopRight(icon).dx + 4),
       );
     }
   });

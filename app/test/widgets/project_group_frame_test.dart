@@ -146,6 +146,38 @@ void main() {
     expect(taps, 1);
   });
 
+  testWidgets("the Project's icon stands clear of the line", (tester) async {
+    await tester.pumpWidget(
+      _host(
+        Column(
+          children: [
+            _framed(
+              isInProject: true,
+              isFirstOfProject: true,
+              child: OutcomeRow(
+                title: 'Pack',
+                priority: null,
+                projectName: 'Move house',
+              ),
+            ),
+            _framed(
+              isInProject: true,
+              isLastOfProject: true,
+              child: OutcomeRow(title: 'Book the van', priority: null),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final icon = tester.getRect(find.byIcon(Icons.account_tree_outlined));
+    final line = tester.getRect(find.byKey(projectGroupLineKey).first);
+    // The line stands in the row's own margin and the icon stands with the
+    // title, so the two never meet.
+    expect(line.overlaps(icon), isFalse);
+    expect(icon.left, greaterThanOrEqualTo(line.right));
+  });
+
   testWidgets('a long Project name wraps at 320 dp with text at 130%', (
     tester,
   ) async {
