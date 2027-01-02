@@ -15,6 +15,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jeeves/database/gtd_database.dart';
+import 'package:jeeves/models/project_placement.dart';
 import 'package:jeeves/models/time_context.dart';
 import 'package:jeeves/models/time_window_hours.dart';
 import 'package:jeeves/providers/clock_provider.dart';
@@ -485,6 +486,68 @@ void main() {
     } finally {
       container.dispose();
       await nextAnswers.close();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }
+  }, timeout: const Timeout(Duration(seconds: 120)));
+
+  testWidgets('one Project in two windows is named in both', (tester) async {
+    final workId = await db.timeWindowDao.createTimeWindow(
+      name: 'Work hours',
+      hours: _workHours,
+      userId: _userId,
+    );
+    final storeId = await db.timeWindowDao.createTimeWindow(
+      name: 'Store hours',
+      hours: _storeHours,
+      userId: _userId,
+    );
+    expect(workId, isNotNull);
+    expect(storeId, isNotNull);
+
+    final workAction = await _seedOutcome(db, 'o1');
+    final storeAction = await _seedOutcome(db, 'o2');
+    await db.actionDao.setTimeWindow(workAction, workId);
+    await db.actionDao.setTimeWindow(storeAction, storeId);
+
+    // Both Outcomes are in one Project.
+    final made = await db.projectDao.putOutcomeInNewProject(
+      outcomeId: 'o1',
+      name: 'Move house',
+      userId: _userId,
+    );
+    expect(made, isA<Placed>());
+    final placed = await db.projectDao.putOutcomeInProject(
+      outcomeId: 'o2',
+      projectId: (made as Placed).change.projectId!,
+    );
+    expect(placed, isA<Placed>());
+
+    final router = GoRouter(
+      initialLocation: '/time',
+      routes: [
+        GoRoute(path: '/time', builder: (_, _) => const TimePageScreen()),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    try {
+      await _settle(tester);
+
+      // The windows still lead, and each names the Project over its own row
+      // of it.
+      expect(find.text('Work hours'), findsOneWidget);
+      expect(find.text('Store hours'), findsOneWidget);
+      expect(find.text('Move house'), findsNWidgets(2));
+      // The marks under the titles are the page's own, unchanged.
+      expect(find.text('On Next'), findsOneWidget);
+      expect(find.text('opens 11:00'), findsOneWidget);
+    } finally {
+      container.dispose();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     }

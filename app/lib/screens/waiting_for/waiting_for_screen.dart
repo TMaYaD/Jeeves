@@ -4,9 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../database/gtd_database.dart';
+import '../../models/project_groups.dart';
 import '../../providers/gtd_lists_provider.dart';
+import '../../providers/projects_provider.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
+import '../../widgets/project_group_frame.dart';
 
 class WaitingForScreen extends ConsumerStatefulWidget {
   const WaitingForScreen({super.key});
@@ -38,18 +41,25 @@ class _WaitingForScreenState extends ConsumerState<WaitingForScreen> {
   @override
   Widget build(BuildContext context) {
     final asyncGrouped = ref.watch(waitingListGroupedProvider);
+    final visibleGroups =
+        asyncGrouped.asData?.value ?? const <Tag, List<Todo>>{};
     final visibleIds = {
-      for (final todos
-          in asyncGrouped.asData?.value.values ?? const <List<Todo>>[])
+      for (final todos in visibleGroups.values)
         for (final t in todos) t.id,
     };
     _selectedIds = _selectedIds.intersection(visibleIds);
     final selectionActive = _selectedIds.isNotEmpty;
+    // Null while the Project names are still on their way: the rows cannot be
+    // grouped without them, and a list drawn half-grouped would jump.
+    final projectNames = projectNamesFor(ref, [
+      for (final todos in visibleGroups.values) ...todos,
+    ]);
     // Flatten the map into its entries so the standard AsyncList builder can
     // own the loading / error / empty surfaces. The data builder reassembles
     // the grouped layout from the entries.
-    final asyncEntries =
-        asyncGrouped.whenData((grouped) => grouped.entries.toList());
+    final asyncEntries = projectNames == null
+        ? const AsyncLoading<List<MapEntry<Tag, List<Todo>>>>()
+        : asyncGrouped.whenData((grouped) => grouped.entries.toList());
 
     return PopScope(
       canPop: !selectionActive,
@@ -81,22 +91,8 @@ class _WaitingForScreenState extends ConsumerState<WaitingForScreen> {
                       SliverToBoxAdapter(
                         child: _SectionHeader(name: entry.key.name),
                       ),
-                      SliverList(
-                        delegate: SliverChildBuilderDelegate(
-                          (_, i) {
-                            final todo = entry.value[i];
-                            return selectableOutcomeRow(
-                              todo: todo,
-                              selectionActive: selectionActive,
-                              selected: _selectedIds.contains(todo.id),
-                              onOpen: () => context.push('/task/${todo.id}'),
-                              onToggle: () => _toggle(todo.id),
-                              onEnterSelection: () => _toggle(todo.id),
-                            );
-                          },
-                          childCount: entry.value.length,
-                        ),
-                      ),
+                      _personSliver(entry.value, projectNames!,
+                          selectionActive: selectionActive),
                     ],
                     const SliverToBoxAdapter(child: SizedBox(height: 24)),
                   ],
@@ -106,6 +102,48 @@ class _WaitingForScreenState extends ConsumerState<WaitingForScreen> {
           ],
         ),
       ),
+      ),
+    );
+  }
+
+  /// The rows under one Person, with the Outcomes of a Project together
+  /// (issue #1342). An Outcome that waits for two People is drawn under both,
+  /// each time with its Project's name.
+  SliverList _personSliver(
+    List<Todo> todos,
+    Map<String, String> projectNames, {
+    required bool selectionActive,
+  }) {
+    // Grouped once, before the delegate is made: the rows are the provider's
+    // rows, only moved into their Projects.
+    final rows = groupedByProject(
+      todos,
+      outcomeOf: (todo) => todo,
+      projectNames: projectNames,
+    );
+    return SliverList(
+      delegate: SliverChildBuilderDelegate(
+        (_, i) {
+          final row = rows[i];
+          final todo = row.item;
+          return ProjectGroupFrame(
+            isInProject: row.projectName != null,
+            isFirstOfProject: row.isFirstOfProject,
+            isLastOfProject: row.isLastOfProject,
+            showsRule: row.startsNoProject,
+            child: selectableOutcomeRow(
+              todo: todo,
+              selectionActive: selectionActive,
+              selected: _selectedIds.contains(todo.id),
+              projectName: row.projectName,
+              showsProjectName: row.isFirstOfProject,
+              onOpen: () => context.push('/task/${todo.id}'),
+              onToggle: () => _toggle(todo.id),
+              onEnterSelection: () => _toggle(todo.id),
+            ),
+          );
+        },
+        childCount: rows.length,
       ),
     );
   }
@@ -123,8 +161,8 @@ class _SectionHeader extends StatelessWidget {
         name,
         style: const TextStyle(
           fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: Color(0xFF9CA3AF),
+          fontWeight: FontWeight.w700,
+          color: Color(0xFF374151),
           letterSpacing: 0.5,
         ),
       ),

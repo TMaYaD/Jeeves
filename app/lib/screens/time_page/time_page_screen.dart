@@ -3,10 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../models/project_groups.dart';
 import '../../providers/clock_provider.dart';
+import '../../providers/projects_provider.dart';
 import '../../providers/time_page_provider.dart';
 import '../../widgets/async_list.dart';
 import '../../widgets/outcome_multi_select.dart';
+import '../../widgets/project_group_frame.dart';
 import '../place_page/place_page_screen.dart' show PlaceMarker;
 
 /// What Jeeves says when nothing carries a time. One of the pool is picked at
@@ -49,13 +52,20 @@ class _TimePageScreenState extends ConsumerState<TimePageScreen> {
   @override
   Widget build(BuildContext context) {
     final groups = ref.watch(timePageGroupsProvider);
+    final visibleGroups = groups.asData?.value ?? const <TimePageGroup>[];
     final visibleIds = {
-      for (final group in groups.asData?.value ?? const <TimePageGroup>[])
+      for (final group in visibleGroups)
         for (final row in group.rows)
           row.todo.id,
     };
     _selectedIds = _selectedIds.intersection(visibleIds);
     final selectionActive = _selectedIds.isNotEmpty;
+    // Null while the Project names are still on their way: the rows cannot be
+    // grouped without them, and a list drawn half-grouped would jump.
+    final projectNames = projectNamesFor(ref, [
+      for (final group in visibleGroups)
+        for (final row in group.rows) row.todo,
+    ]);
 
     return PopScope(
       canPop: !selectionActive,
@@ -76,7 +86,9 @@ class _TimePageScreenState extends ConsumerState<TimePageScreen> {
                 ),
               Expanded(
                 child: AsyncList<TimePageGroup>(
-                  asyncValue: groups,
+                  asyncValue: projectNames == null
+                      ? const AsyncLoading<List<TimePageGroup>>()
+                      : groups,
                   emptyIcon: Icons.schedule_outlined,
                   emptyTitle: timePageEmptyStatePool[ref
                           .watch(clockProvider)()
@@ -93,23 +105,8 @@ class _TimePageScreenState extends ConsumerState<TimePageScreen> {
                             hours: group.hours,
                           ),
                         ),
-                        SliverList(
-                          delegate: SliverChildBuilderDelegate(
-                            (_, i) {
-                              final row = group.rows[i];
-                              return selectableOutcomeRow(
-                                todo: row.todo,
-                                selectionActive: selectionActive,
-                                selected: _selectedIds.contains(row.todo.id),
-                                onOpen: () => context.push('/task/${row.todo.id}'),
-                                onToggle: () => _toggle(row.todo.id),
-                                onEnterSelection: () => _toggle(row.todo.id),
-                                secondary: _TimeMarker(row: row),
-                              );
-                            },
-                            childCount: group.rows.length,
-                          ),
-                        ),
+                        _groupSliver(group, projectNames!,
+                            selectionActive: selectionActive),
                       ],
                       const SliverToBoxAdapter(child: SizedBox(height: 24)),
                     ],
@@ -119,6 +116,49 @@ class _TimePageScreenState extends ConsumerState<TimePageScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// The rows of one time group, with the Outcomes of a Project together
+  /// (issue #1342). A Project that spans two windows is drawn in both, each
+  /// time with only its rows there.
+  SliverList _groupSliver(
+    TimePageGroup group,
+    Map<String, String> projectNames, {
+    required bool selectionActive,
+  }) {
+    // Grouped once, before the delegate is made: the rows are the provider's
+    // rows, only moved into their Projects.
+    final rows = groupedByProject(
+      group.rows,
+      outcomeOf: (row) => row.todo,
+      projectNames: projectNames,
+    );
+    return SliverList(
+      delegate: SliverChildBuilderDelegate(
+        (_, i) {
+          final row = rows[i];
+          final todo = row.item.todo;
+          return ProjectGroupFrame(
+            isInProject: row.projectName != null,
+            isFirstOfProject: row.isFirstOfProject,
+            isLastOfProject: row.isLastOfProject,
+            showsRule: row.startsNoProject,
+            child: selectableOutcomeRow(
+              todo: todo,
+              selectionActive: selectionActive,
+              selected: _selectedIds.contains(todo.id),
+              projectName: row.projectName,
+              showsProjectName: row.isFirstOfProject,
+              onOpen: () => context.push('/task/${todo.id}'),
+              onToggle: () => _toggle(todo.id),
+              onEnterSelection: () => _toggle(todo.id),
+              secondary: _TimeMarker(row: row.item),
+            ),
+          );
+        },
+        childCount: rows.length,
       ),
     );
   }
@@ -146,8 +186,8 @@ class _GroupHeader extends StatelessWidget {
               title,
               style: const TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF9CA3AF),
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF374151),
                 letterSpacing: 0.5,
               ),
             ),
