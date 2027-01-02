@@ -178,8 +178,26 @@ public static extern void mouse_event(uint flags, uint x, uint y, uint data, Sys
 $automation = [System.Windows.Automation.AutomationElement]
 $named = New-Object System.Windows.Automation.PropertyCondition($automation::NameProperty, 'Jeeves')
 $offered = 'Shared through the share sheet'
-$offer = Start-Process $ShareCheck -ArgumentList "offer `"$offered`"" -PassThru
+$offerLog = Join-Path $work 'offer.log'
+# No console of its own, which would take the foreground from its window.
+$offer = Start-Process $ShareCheck -ArgumentList "offer `"$offered`"" -PassThru -NoNewWindow `
+    -RedirectStandardOutput $offerLog
+function Click([System.Windows.Rect]$Box) {
+    [ShareCheck.Mouse]::SetCursorPos([int]($Box.X + $Box.Width / 2), [int]($Box.Y + $Box.Height / 2)) | Out-Null
+    [ShareCheck.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [ShareCheck.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+}
 try {
+    # A person shares by clicking in the app in front of them.
+    $window = New-Object System.Windows.Automation.PropertyCondition($automation::NameProperty, 'Share check')
+    $script:source = $null
+    Wait-For {
+        $script:source = $automation::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $window)
+        $script:source
+    } 30 'share_check offer opened no window.'
+    Start-Sleep -Seconds 2
+    Click $script:source.Current.BoundingRectangle
+
     $script:item = $null
     try {
         Wait-For {
@@ -193,6 +211,7 @@ try {
             [System.Windows.Automation.Condition]::TrueCondition) |
             ForEach-Object { Write-Host "  '$($_.Current.Name)' ($($_.Current.ClassName))" }
         if ($offer.HasExited) { Write-Host "share_check offer ended with $($offer.ExitCode)." }
+        Write-Host "share_check offer said: $(Get-Content -Raw $offerLog)"
         throw
     }
 
@@ -201,10 +220,7 @@ try {
         $press.Invoke()
     }
     else {
-        $box = $script:item.Current.BoundingRectangle
-        [ShareCheck.Mouse]::SetCursorPos([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2)) | Out-Null
-        [ShareCheck.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-        [ShareCheck.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+        Click $script:item.Current.BoundingRectangle
     }
     Wait-For { (Get-Queued).Count -eq 1 } 30 'Nothing was queued after Jeeves was chosen.'
     # The process Windows started for the share ends by itself, and opens no app.

@@ -355,7 +355,6 @@ int QueueIntoApp(const std::wstring& kind, const std::wstring& value,
 // Offers `text` through Windows' own share sheet, over a window of this
 // program's, and keeps serving it until a minute has passed.
 int Offer(const std::wstring& text) {
-  constexpr UINT kShowSheet = WM_APP;
   constexpr UINT kGiveUpMs = 60000;
 
   WNDCLASSW window_class = {};
@@ -364,17 +363,14 @@ int Offer(const std::wstring& text) {
   window_class.lpszClassName = L"ShareCheckOffer";
   ::RegisterClassW(&window_class);
   const HWND window = ::CreateWindowExW(
-      0, window_class.lpszClassName, L"Share check",
+      WS_EX_TOPMOST, window_class.lpszClassName, L"Share check",
       WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 400, 300,
       nullptr, nullptr, window_class.hInstance, nullptr);
   if (window == nullptr) {
     std::printf("No window to share from.\n");
     return 1;
   }
-  ::SetForegroundWindow(window);
   ::SetTimer(window, 1, kGiveUpMs, nullptr);
-  // The sheet opens once the window is running its messages.
-  ::PostMessageW(window, kShowSheet, 0, 0);
 
   try {
     const auto interop = winrt::get_activation_factory<
@@ -389,6 +385,8 @@ int Offer(const std::wstring& text) {
           const transfer::DataPackage data = arguments.Request().Data();
           data.Properties().Title(L"Share check");
           data.SetText(text);
+          std::printf("The sheet asked for what is shared.\n");
+          std::fflush(stdout);
         });
 
     MSG message;
@@ -396,7 +394,12 @@ int Offer(const std::wstring& text) {
     while (::GetMessageW(&message, nullptr, 0, 0) > 0 &&
            !(message.hwnd == window && message.message == WM_TIMER &&
              message.wParam == 1)) {
-      if (message.message == kShowSheet) {
+      // Windows opens the sheet only over the foreground window, which a
+      // click makes this one.
+      if (message.hwnd == window && message.message == WM_LBUTTONUP) {
+        std::printf("Clicked; in the foreground: %s.\n",
+                    ::GetForegroundWindow() == window ? "yes" : "no");
+        std::fflush(stdout);
         winrt::check_hresult(interop->ShowShareUIForWindow(window));
       }
       ::TranslateMessage(&message);
