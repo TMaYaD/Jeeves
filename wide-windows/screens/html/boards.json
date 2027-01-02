@@ -13,7 +13,7 @@
  },
  {
   "name": "Inbox-Open",
-  "title": "Inbox with a Capture open: the clarify questions beside the list, each answer on a number key",
+  "title": "Inbox with a Capture open beside the list. “Clarify” starts its questions",
   "x": 3040,
   "y": 0
  },
@@ -367,7 +367,7 @@
  },
  {
   "name": "Inbox-Mid",
-  "title": "840 with the sidebar folded: the list and the questions",
+  "title": "840 with the sidebar folded: the list and the Capture",
   "x": 3040,
   "y": 0
  },
@@ -379,7 +379,7 @@
  },
  {
   "name": "Inbox-Long",
-  "title": "A long Capture and very many: it wraps in full in both panes. Over 50, the Banner says so",
+  "title": "A long Capture and very many: in full in the list, three lines in its title. Over 50, the Banner says so",
   "x": 1520,
   "y": 1243
  },

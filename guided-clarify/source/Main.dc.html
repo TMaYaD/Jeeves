@@ -6,6 +6,7 @@
 <script src="./support.js"></script>
 <link rel="stylesheet" href="ds/jeeves/tokens.css">
 <link rel="stylesheet" href="ds/jeeves/components/bundle.css">
+<link rel="stylesheet" href="cap.css">
 </head>
 <body>
 <x-dc>
@@ -24,7 +25,7 @@ a{color:var(--jeeves-primary)}a:hover{color:var(--jeeves-primary-hover)}
 .k{min-height:44px;padding:0 12px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--gray-200);border-radius:var(--radius-xs);background:#fff;color:var(--gray-600);font:600 13px var(--font-sans);cursor:pointer}
 </style>
 </helmet>
-<div style="width:390px;height:844px;display:flex;flex-direction:column;background:var(--bg-app);color:var(--ink);font-family:var(--font-sans);overflow:hidden">
+<div style="position:relative;width:390px;height:844px;display:flex;flex-direction:column;background:var(--bg-app);color:var(--ink);font-family:var(--font-sans);overflow:hidden">
 
 <header style="padding:16px 20px 12px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid var(--gray-100)">
 <div style="display:flex;justify-content:space-between;align-items:baseline">
@@ -34,11 +35,16 @@ a{color:var(--jeeves-primary)}a:hover{color:var(--jeeves-primary-hover)}
 <div style="height:4px;border-radius:2px;background:var(--gray-200)"><div style="width:28%;height:4px;border-radius:2px;background:var(--jeeves-primary)"></div></div>
 </header>
 
+<sc-if value="{{onCapture}}" hint-placeholder-val="{{true}}">
+<section class="ec" aria-label="Capture"><div class="ec-top"><span class="ec-eb">{{cardEyebrow}}</span><button class="ec-ed" aria-label="Edit text of the Capture" onClick="{{openEditor}}"><span class="jv-icon" aria-hidden="true" style="font-size:18px">edit</span>Edit text</button></div><div class="ec-tt">{{cardTitle}}</div><sc-if value="{{capNotes}}" hint-placeholder-val="{{false}}"><div class="ec-nt">{{capNotes}}</div></sc-if></section>
+</sc-if>
+<sc-if value="{{onOutcome}}" hint-placeholder-val="{{false}}">
 <div style="margin:12px 20px 0;padding:12px 14px;background:var(--gray-50);border:1px solid var(--gray-100);border-radius:var(--radius-sm)">
 <div style="font-size:11px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:var(--gray-500)">{{cardEyebrow}}</div>
 <div style="font-size:17px;font-weight:600;margin-top:4px">{{cardTitle}}</div>
 <sc-if value="{{cardNote}}" hint-placeholder-val="{{false}}"><div style="font-size:13px;color:var(--gray-500);margin-top:4px">{{cardNote}}</div></sc-if>
 </div>
+</sc-if>
 
 <main style="flex:1;min-height:0;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:12px">
 
@@ -239,6 +245,12 @@ a{color:var(--jeeves-primary)}a:hover{color:var(--jeeves-primary-hover)}
 <button class="t" style="color:var(--gray-600)">Skip<span class="jv-icon" aria-hidden="true">skip_next</span></button>
 </footer>
 </sc-if>
+<sc-if value="{{editing}}" hint-placeholder-val="{{false}}">
+<div class="ec-scrim"></div>
+<section class="ecd sh" role="dialog" aria-modal="true" aria-label="Edit Capture" style="bottom:0"><h2>Edit Capture</h2>
+<div class="ecd-b"><div><label>Title</label><textarea class="f" rows="2" aria-label="Title" value="{{edTitle}}" onChange="{{setEdTitle}}"></textarea></div><div><label>Notes (optional)</label><textarea class="f" rows="3" aria-label="Notes (optional)" value="{{edNotes}}" onChange="{{setEdNotes}}"></textarea></div><sc-if value="{{edBlank}}" hint-placeholder-val="{{false}}"><p role="status" style="margin:0;font-size:13px;font-weight:600;color:var(--gray-600)">A Capture needs a title.</p></sc-if></div>
+<div class="ecd-f"><button onClick="{{cancelEdit}}">Cancel</button><button class="p" onClick="{{saveEdit}}" aria-disabled="{{edBlank}}" style="{{edSaveStyle}}">Save</button></div></section>
+</sc-if>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"start":{"editor":"enum","options":["actionable", "outcome", "existing", "another", "editing", "naming", "order", "pwho", "pplan", "pblocked", "pdefer", "who", "now", "defer", "timectx", "place", "estimate", "donow", "timer", "overtime", "timeup", "person", "followup", "filing"],"default":"actionable"},"$preview":{"width":390,"height":844}}'>
@@ -249,7 +261,7 @@ const DO_NOW = ["Do it now, sir. It's better to get it out of the way.", 'Two mi
 const TIME_UP = ['Time to move on, sir.', 'That will do for now, sir.', 'It has outgrown two minutes, sir.', 'We had best return to it, sir.'];
 
 class Component extends DCLogic {
-  state = { view: null, trail: [] };
+  state = { view: null, trail: [], cap: { title: 'car insurance renewal', notes: '' }, ed: null };
 
   initial() {
     const start = this.props.start || 'actionable';
@@ -360,7 +372,16 @@ class Component extends DCLogic {
     const inOrder = (chain) => () => startWith(v.items.map((o) => o.existing ? o : Object.assign({}, o, { later: false, after: chain && fresh.indexOf(o) > 0 ? fresh[fresh.indexOf(o) - 1].text : null })));
     return Object.assign(flags, {
       cardEyebrow: inPass ? (many ? (current.planning ? 'Planning · ' + v.projectName : v.projectName + (pass.length > 1 ? ' · ' + (v.idx + 1) + ' of ' + pass.length : '')) : 'Outcome') : 'Capture · today 9:14',
-      cardTitle: inPass ? current.text : 'car insurance renewal',
+      cardTitle: inPass ? current.text : this.state.cap.title,
+      onCapture: !inPass, onOutcome: inPass, capNotes: this.state.cap.notes,
+      editing: !!this.state.ed, edTitle: this.state.ed ? this.state.ed.title : '', edNotes: this.state.ed ? this.state.ed.notes : '',
+      edBlank: !!this.state.ed && !this.state.ed.title.trim(),
+      edSaveStyle: this.state.ed && !this.state.ed.title.trim() ? { background: 'var(--gray-200)', color: '#5B6472' } : {},
+      openEditor: () => this.setState({ ed: Object.assign({}, this.state.cap) }),
+      setEdTitle: (e) => this.setState({ ed: { title: e.target.value, notes: this.state.ed.notes } }),
+      setEdNotes: (e) => this.setState({ ed: { title: this.state.ed.title, notes: e.target.value } }),
+      cancelEdit: () => this.setState({ ed: null }),
+      saveEdit: () => { if (this.state.ed.title.trim()) this.setState({ cap: { title: this.state.ed.title.trim(), notes: this.state.ed.notes.trim() }, ed: null }); },
       showFooter: ['timer', 'overtime', 'timeup', 'filed'].indexOf(v.screen) < 0,
       draft: v.draft, projectName: v.projectName, action: v.action, stepText: (v.action || '').trim() || current.text,
       filedTo: v.filedTo, doNowLine: DO_NOW[this.draw], timeUpLine: TIME_UP[this.draw], stayPut: () => {},

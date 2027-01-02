@@ -6,9 +6,19 @@
  },
  "title": "Guided clarify",
  "launch": {
-  "view": "canvas"
+  "view": "canvas",
+  "page": "edit"
  },
- "pages": [],
+ "pages": [
+  {
+   "id": "edit",
+   "name": "The Capture’s page, and Edit text"
+  },
+  {
+   "id": "flow",
+   "name": "Guided clarify"
+  }
+ ],
  "boards": {
   "Main.dc.html": {
    "x": 0,
@@ -16,7 +26,8 @@
    "w": 390,
    "h": 844,
    "title": "1 · Something to do?",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Outcome.dc.html": {
    "x": 470,
@@ -24,7 +35,8 @@
    "w": 390,
    "h": 844,
    "title": "2 · Outcome and next action",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Who.dc.html": {
    "x": 940,
@@ -32,7 +44,8 @@
    "w": 390,
    "h": 844,
    "title": "3 · Who does it?",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "RightNow.dc.html": {
    "x": 1410,
@@ -40,7 +53,8 @@
    "w": 390,
    "h": 844,
    "title": "4 · Right now?",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Estimates.dc.html": {
    "x": 1880,
@@ -48,7 +62,8 @@
    "w": 390,
    "h": 844,
    "title": "5 · Time and energy",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Filing.dc.html": {
    "x": 2350,
@@ -56,7 +71,8 @@
    "w": 390,
    "h": 844,
    "title": "6 · Priority, due, folder, labels",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Defer.dc.html": {
    "x": 0,
@@ -64,7 +80,8 @@
    "w": 390,
    "h": 844,
    "title": "Defer",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "TimeContext.dc.html": {
    "x": 470,
@@ -72,7 +89,8 @@
    "w": 390,
    "h": 844,
    "title": "Time context",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Place.dc.html": {
    "x": 940,
@@ -80,7 +98,8 @@
    "w": 390,
    "h": 844,
    "title": "Place",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "DoItNow.dc.html": {
    "x": 0,
@@ -88,7 +107,8 @@
    "w": 390,
    "h": 844,
    "title": "Under 2 min · confirm",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Timer.dc.html": {
    "x": 470,
@@ -96,7 +116,8 @@
    "w": 390,
    "h": 844,
    "title": "Timer · two minutes",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Overtime.dc.html": {
    "x": 940,
@@ -104,7 +125,8 @@
    "w": 390,
    "h": 844,
    "title": "Timer · extra minute",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "TimeUp.dc.html": {
    "x": 1410,
@@ -112,7 +134,8 @@
    "w": 390,
    "h": 844,
    "title": "Timer · paused at time up",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Person.dc.html": {
    "x": 0,
@@ -120,7 +143,8 @@
    "w": 390,
    "h": 844,
    "title": "Who?",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "FollowUp.dc.html": {
    "x": 470,
@@ -128,7 +152,8 @@
    "w": 390,
    "h": 844,
    "title": "Follow up when?",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "AddAnother.dc.html": {
    "x": 0,
@@ -136,7 +161,8 @@
    "w": 390,
    "h": 844,
    "title": "1 · Add outcomes in place",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "EditInPlace.dc.html": {
    "x": 470,
@@ -144,7 +170,8 @@
    "w": 390,
    "h": 844,
    "title": "Tap one to edit",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Naming.dc.html": {
    "x": 940,
@@ -152,7 +179,8 @@
    "w": 390,
    "h": 844,
    "title": "2 · Name the whole",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Order.dc.html": {
    "x": 1410,
@@ -160,7 +188,8 @@
    "w": 390,
    "h": 844,
    "title": "3 · In what order?",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "ProjectWho.dc.html": {
    "x": 1880,
@@ -168,7 +197,8 @@
    "w": 390,
    "h": 844,
    "title": "4 · Each outcome in turn",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "PlanningStep.dc.html": {
    "x": 2350,
@@ -176,7 +206,8 @@
    "w": 390,
    "h": 844,
    "title": "Tangled: plan it first",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "ProjectWaiting.dc.html": {
    "x": 2820,
@@ -184,7 +215,8 @@
    "w": 390,
    "h": 844,
    "title": "One that has to wait",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "ProjectDefer.dc.html": {
    "x": 3290,
@@ -192,7 +224,8 @@
    "w": 390,
    "h": 844,
    "title": "Someday covers all of it",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Existing.dc.html": {
    "x": 0,
@@ -200,7 +233,8 @@
    "w": 390,
    "h": 844,
    "title": "Add to existing",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
   },
   "Settings.dc.html": {
    "x": 470,
@@ -208,7 +242,360 @@
    "w": 390,
    "h": 844,
    "title": "Settings → Clarify",
-   "is_interactive": true
+   "is_interactive": true,
+   "page": "flow"
+  },
+  "Capture-Page.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "A tap in the Inbox opens the Capture itself, not the questions",
+   "page": "edit"
+  },
+  "Capture-Title.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Tap the title or the notes to change them there, as on an Outcome",
+   "page": "edit"
+  },
+  "Capture-Saved.dc.html": {
+   "x": 940,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Leaving the field saves it. “Clarify” starts the questions",
+   "page": "edit"
+  },
+  "Capture-Clarify.dc.html": {
+   "x": 1410,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "After “Clarify”. Back returns to the Capture",
+   "page": "edit"
+  },
+  "Inbox-Wide.dc.html": {
+   "x": 0,
+   "y": 1244,
+   "w": 1440,
+   "h": 900,
+   "title": "Beside the Inbox a Capture opens the same way. “Clarify” is where an Outcome has Start",
+   "page": "edit"
+  },
+  "Inbox-Wide-Title.dc.html": {
+   "x": 1520,
+   "y": 1244,
+   "w": 1440,
+   "h": 900,
+   "title": "E, or a click, puts the cursor in the title. ⌘Enter saves and starts the questions",
+   "page": "edit"
+  },
+  "Inbox-Wide-Clarify.dc.html": {
+   "x": 3040,
+   "y": 1244,
+   "w": 1440,
+   "h": 900,
+   "title": "After “Clarify”. Back, or Esc, returns to the Capture",
+   "page": "edit"
+  },
+  "Card-Typo.dc.html": {
+   "x": 0,
+   "y": 2544,
+   "w": 390,
+   "h": 844,
+   "title": "The card has “Edit text”, and now shows the notes",
+   "page": "edit"
+  },
+  "Editor.dc.html": {
+   "x": 470,
+   "y": 2544,
+   "w": 390,
+   "h": 844,
+   "title": "“Edit Capture”: a sheet above the keyboard, in the title",
+   "page": "edit"
+  },
+  "Card-Saved.dc.html": {
+   "x": 940,
+   "y": 2544,
+   "w": 390,
+   "h": 844,
+   "title": "Saved: the same question, with the corrected text",
+   "page": "edit"
+  },
+  "Ritual-Wide-Editor.dc.html": {
+   "x": 0,
+   "y": 3788,
+   "w": 1440,
+   "h": 900,
+   "title": "In a ritual: the same card and the same editor",
+   "page": "edit"
+  },
+  "Ritual-Wide-Saved.dc.html": {
+   "x": 1520,
+   "y": 3788,
+   "w": 1440,
+   "h": 900,
+   "title": "Saved: the list on the left has the corrected text too",
+   "page": "edit"
+  },
+  "Form-Before.dc.html": {
+   "x": 0,
+   "y": 5088,
+   "w": 390,
+   "h": 844,
+   "title": "The Capture gets its own card above the Outcome’s fields",
+   "page": "edit"
+  },
+  "Form-Follows.dc.html": {
+   "x": 470,
+   "y": 5088,
+   "w": 390,
+   "h": 844,
+   "title": "Saved: a title you had not touched follows the Capture",
+   "page": "edit"
+  },
+  "Form-Kept.dc.html": {
+   "x": 940,
+   "y": 5088,
+   "w": 390,
+   "h": 844,
+   "title": "Saved: a title you had typed stays as you typed it",
+   "page": "edit"
+  },
+  "Several-Outcomes.dc.html": {
+   "x": 1410,
+   "y": 5088,
+   "w": 390,
+   "h": 844,
+   "title": "Several Outcomes from one Capture: the same card",
+   "page": "edit"
+  },
+  "Page-Empty.dc.html": {
+   "x": 0,
+   "y": 6332,
+   "w": 390,
+   "h": 844,
+   "title": "No notes: “Add notes” is where they would be",
+   "page": "edit"
+  },
+  "Page-Notes.dc.html": {
+   "x": 470,
+   "y": 6332,
+   "w": 390,
+   "h": 844,
+   "title": "Typing notes: “Clarify” stays above the keyboard",
+   "page": "edit"
+  },
+  "Page-Long.dc.html": {
+   "x": 940,
+   "y": 6332,
+   "w": 390,
+   "h": 844,
+   "title": "A long Capture that another app sent: three lines of title, then “Show all”. Notes are never cut, and the page scrolls",
+   "page": "edit"
+  },
+  "Page-Long-Title.dc.html": {
+   "x": 1410,
+   "y": 6332,
+   "w": 390,
+   "h": 844,
+   "title": "Changing a long title shows all of it",
+   "page": "edit"
+  },
+  "Page-Error.dc.html": {
+   "x": 1880,
+   "y": 6332,
+   "w": 390,
+   "h": 844,
+   "title": "Could not save: the text stays as typed",
+   "page": "edit"
+  },
+  "Page-Clarified.dc.html": {
+   "x": 2350,
+   "y": 6332,
+   "w": 390,
+   "h": 844,
+   "title": "Clarified on another device: it can be read, not changed",
+   "page": "edit"
+  },
+  "Card-Long.dc.html": {
+   "x": 0,
+   "y": 7576,
+   "w": 390,
+   "h": 844,
+   "title": "Three lines of title and two of notes, then “Show all”",
+   "page": "edit"
+  },
+  "Card-Long-Open.dc.html": {
+   "x": 470,
+   "y": 7576,
+   "w": 390,
+   "h": 844,
+   "title": "“Show all”: the card and the question scroll together",
+   "page": "edit"
+  },
+  "Card-Busy.dc.html": {
+   "x": 940,
+   "y": 7576,
+   "w": 390,
+   "h": 844,
+   "title": "While an answer is being saved nothing else can be pressed",
+   "page": "edit"
+  },
+  "Sheet-Notes.dc.html": {
+   "x": 1410,
+   "y": 7576,
+   "w": 390,
+   "h": 844,
+   "title": "In the notes: Enter starts a new line",
+   "page": "edit"
+  },
+  "Sheet-Blank.dc.html": {
+   "x": 1880,
+   "y": 7576,
+   "w": 390,
+   "h": 844,
+   "title": "No title: it says why, and Save is unavailable",
+   "page": "edit"
+  },
+  "Sheet-Error.dc.html": {
+   "x": 2350,
+   "y": 7576,
+   "w": 390,
+   "h": 844,
+   "title": "Could not save: the sheet stays open with what was typed",
+   "page": "edit"
+  },
+  "Sheet-Gone.dc.html": {
+   "x": 2820,
+   "y": 7576,
+   "w": 390,
+   "h": 844,
+   "title": "Clarified or removed on another device: the text is kept to copy, and Close replaces Save",
+   "page": "edit"
+  },
+  "Sheet-Long.dc.html": {
+   "x": 3290,
+   "y": 7576,
+   "w": 390,
+   "h": 844,
+   "title": "A long title and notes: each field scrolls, and the buttons stay",
+   "page": "edit"
+  },
+  "Small-Page.dc.html": {
+   "x": 0,
+   "y": 8820,
+   "w": 320,
+   "h": 640,
+   "title": "The Capture’s page",
+   "page": "edit"
+  },
+  "Small-Page-Title.dc.html": {
+   "x": 400,
+   "y": 8820,
+   "w": 320,
+   "h": 640,
+   "title": "Its title, with the keyboard open",
+   "page": "edit"
+  },
+  "Small-Card.dc.html": {
+   "x": 800,
+   "y": 8820,
+   "w": 320,
+   "h": 640,
+   "title": "The card: “Edit text” goes under the line with the age, and the questions scroll",
+   "page": "edit"
+  },
+  "Small-Sheet.dc.html": {
+   "x": 1200,
+   "y": 8820,
+   "w": 320,
+   "h": 640,
+   "title": "The sheet with the keyboard open: the fields scroll, and the buttons stay",
+   "page": "edit"
+  },
+  "Inbox-Wide-Long.dc.html": {
+   "x": 0,
+   "y": 9860,
+   "w": 1440,
+   "h": 900,
+   "title": "A long Capture: “Show all” under three lines of title",
+   "page": "edit"
+  },
+  "Inbox-Wide-Gone.dc.html": {
+   "x": 1520,
+   "y": 9860,
+   "w": 1440,
+   "h": 900,
+   "title": "Clarified on another device while it was open: it leaves the list, and stays open until another is chosen",
+   "page": "edit"
+  },
+  "Inbox-Wide-Form.dc.html": {
+   "x": 3040,
+   "y": 9860,
+   "w": 1440,
+   "h": 900,
+   "title": "With “All on one screen” chosen, “Clarify” opens the same fields in the pane, which scrolls to “Process to”",
+   "page": "edit"
+  },
+  "Ritual-Wide-Focus.dc.html": {
+   "x": 4560,
+   "y": 9860,
+   "w": 1440,
+   "h": 900,
+   "title": "Tab reaches “Edit text”, and the black line shows it",
+   "page": "edit"
+  },
+  "Inbox-Mid-Page.dc.html": {
+   "x": 0,
+   "y": 11160,
+   "w": 840,
+   "h": 900,
+   "title": "840, the sidebar folded: the Capture beside the list",
+   "page": "edit"
+  },
+  "Inbox-Mid-Clarify.dc.html": {
+   "x": 920,
+   "y": 11160,
+   "w": 840,
+   "h": 900,
+   "title": "840, the questions: “Edit text” is an icon with a name",
+   "page": "edit"
+  },
+  "Ritual-Mid-Card.dc.html": {
+   "x": 1840,
+   "y": 11160,
+   "w": 840,
+   "h": 900,
+   "title": "840 in a ritual: the same card",
+   "page": "edit"
+  },
+  "Keys-Capture.dc.html": {
+   "x": 0,
+   "y": 12460,
+   "w": 1440,
+   "h": 900,
+   "title": "? on a Capture: E edits it, ⌘Enter starts clarifying",
+   "page": "edit"
+  },
+  "Keys-Question.dc.html": {
+   "x": 1520,
+   "y": 12460,
+   "w": 1440,
+   "h": 900,
+   "title": "? on a question: E is new here",
+   "page": "edit"
+  },
+  "Inbox-Wide-Menu.dc.html": {
+   "x": 6080,
+   "y": 9860,
+   "w": 1440,
+   "h": 900,
+   "title": "⋮ on a Capture: Clarify and Discard Capture",
+   "page": "edit"
   }
  },
  "order": [
@@ -236,7 +623,51 @@
   "ProjectWaiting.dc.html",
   "ProjectDefer.dc.html",
   "Existing.dc.html",
-  "Settings.dc.html"
+  "Settings.dc.html",
+  "Capture-Page.dc.html",
+  "Capture-Title.dc.html",
+  "Capture-Saved.dc.html",
+  "Capture-Clarify.dc.html",
+  "Inbox-Wide.dc.html",
+  "Inbox-Wide-Title.dc.html",
+  "Inbox-Wide-Clarify.dc.html",
+  "Card-Typo.dc.html",
+  "Editor.dc.html",
+  "Card-Saved.dc.html",
+  "Ritual-Wide-Editor.dc.html",
+  "Ritual-Wide-Saved.dc.html",
+  "Form-Before.dc.html",
+  "Form-Follows.dc.html",
+  "Form-Kept.dc.html",
+  "Several-Outcomes.dc.html",
+  "Page-Empty.dc.html",
+  "Page-Notes.dc.html",
+  "Page-Long.dc.html",
+  "Page-Long-Title.dc.html",
+  "Page-Error.dc.html",
+  "Page-Clarified.dc.html",
+  "Card-Long.dc.html",
+  "Card-Long-Open.dc.html",
+  "Card-Busy.dc.html",
+  "Sheet-Notes.dc.html",
+  "Sheet-Blank.dc.html",
+  "Sheet-Error.dc.html",
+  "Sheet-Gone.dc.html",
+  "Sheet-Long.dc.html",
+  "Small-Page.dc.html",
+  "Small-Page-Title.dc.html",
+  "Small-Card.dc.html",
+  "Small-Sheet.dc.html",
+  "Inbox-Wide-Long.dc.html",
+  "Inbox-Wide-Gone.dc.html",
+  "Inbox-Wide-Form.dc.html",
+  "Ritual-Wide-Focus.dc.html",
+  "Inbox-Mid-Page.dc.html",
+  "Inbox-Mid-Clarify.dc.html",
+  "Ritual-Mid-Card.dc.html",
+  "Keys-Capture.dc.html",
+  "Keys-Question.dc.html",
+  "Inbox-Wide-Menu.dc.html"
  ],
  "notes": {
   "main": {
@@ -244,54 +675,150 @@
    "y": -260,
    "text": "Main path",
    "kind": "title1",
-   "maxW": 2740
+   "maxW": 2740,
+   "page": "flow"
   },
   "later": {
    "x": 0,
    "y": 944,
    "text": "Me: defer, time, place",
    "kind": "title1",
-   "maxW": 1330
+   "maxW": 1330,
+   "page": "flow"
   },
   "two": {
    "x": 0,
    "y": 2148,
    "text": "Me: under two minutes",
    "kind": "title1",
-   "maxW": 1800
+   "maxW": 1800,
+   "page": "flow"
   },
   "else": {
    "x": 0,
    "y": 3352,
    "text": "Someone else",
    "kind": "title1",
-   "maxW": 860
+   "maxW": 860,
+   "page": "flow"
   },
   "proj": {
    "x": 0,
    "y": 4556,
    "text": "Projects",
    "kind": "title1",
-   "maxW": 3680
+   "maxW": 3680,
+   "page": "flow"
   },
   "other": {
    "x": 0,
    "y": 5760,
    "text": "Other",
    "kind": "title1",
-   "maxW": 860
+   "maxW": 860,
+   "page": "flow"
   },
   "decisions": {
    "x": 3370,
    "y": 0,
    "w": 420,
-   "text": "Decisions (for #1186)\n\n• No Reference, no calendar destination, no \"scheduled\".\n• Outcome and next physical action on one screen; the action is an optional note.\n• Final button just says \"File it\".\n• Who: me or someone else.\n• Me: right now, defer, time context or place, then time and energy.\n• Under 2 min, doable now and energy fits: offer a 2-minute timer, plus 1 extra minute.\n• Someone else: who, then follow-up date.\n• Last: Priority, Due date, Folder, Labels.\n• Someday is Defer with no date.\n• Projects: \"Add another outcome\" adds them in place, tap to edit. Then name, order, each outcome in turn.\n• Order: in sequence, any order, or plan it first (adds a planning outcome the others wait on).\n• Sequence and any order: clarify every outcome. Plan first: clarify only the planning outcome.\n• Follow-up issue, not this design: plan-and-clarify flow launched from the planning outcome's notes.\n• A waiting outcome skips \"right now?\" and the timer.\n• Someday covers the whole project.\n• Folder and Labels carry over. Builds on #1340.\n• Back = previous question. Skip keeps today's meaning.\n• Setting: Clarify layout."
+   "text": "Decisions (for #1186)\n\n• No Reference, no calendar destination, no \"scheduled\".\n• Outcome and next physical action on one screen; the action is an optional note.\n• Final button just says \"File it\".\n• Who: me or someone else.\n• Me: right now, defer, time context or place, then time and energy.\n• Under 2 min, doable now and energy fits: offer a 2-minute timer, plus 1 extra minute.\n• Someone else: who, then follow-up date.\n• Last: Priority, Due date, Folder, Labels.\n• Someday is Defer with no date.\n• Projects: \"Add another outcome\" adds them in place, tap to edit. Then name, order, each outcome in turn.\n• Order: in sequence, any order, or plan it first (adds a planning outcome the others wait on).\n• Sequence and any order: clarify every outcome. Plan first: clarify only the planning outcome.\n• Follow-up issue, not this design: plan-and-clarify flow launched from the planning outcome's notes.\n• A waiting outcome skips \"right now?\" and the timer.\n• Someday covers the whole project.\n• Folder and Labels carry over. Builds on #1340.\n• Back = previous question. Skip keeps today's meaning.\n• Setting: Clarify layout.",
+   "page": "flow"
   },
   "lines": {
    "x": 1880,
    "y": 2408,
    "w": 420,
-   "text": "Jeeves lines, one drawn per sitting\n\nOffering the timer\n• Do it now, sir. It's better to get it out of the way.\n• Two minutes, sir. Less time than it takes to file.\n• Might I suggest now, sir? It will be off your mind.\n• A small matter, sir. Shall we dispose of it at once?\n\nTime up\n• Time to move on, sir.\n• That will do for now, sir.\n• It has outgrown two minutes, sir.\n• We had best return to it, sir."
+   "text": "Jeeves lines, one drawn per sitting\n\nOffering the timer\n• Do it now, sir. It's better to get it out of the way.\n• Two minutes, sir. Less time than it takes to file.\n• Might I suggest now, sir? It will be off your mind.\n• A small matter, sir. Shall we dispose of it at once?\n\nTime up\n• Time to move on, sir.\n• That will do for now, sir.\n• It has outgrown two minutes, sir.\n• We had best return to it, sir.",
+   "page": "flow"
+  },
+  "own": {
+   "x": 0,
+   "y": -240,
+   "text": "One Capture, opened from the Inbox or from Search",
+   "kind": "title1",
+   "maxW": 1800,
+   "page": "edit"
+  },
+  "wide": {
+   "x": 0,
+   "y": 1004,
+   "text": "The same beside the Inbox, in a wide window",
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "edit"
+  },
+  "one": {
+   "x": 0,
+   "y": 2304,
+   "text": "Clarify all, and rituals on a phone",
+   "kind": "title1",
+   "maxW": 1330,
+   "page": "edit"
+  },
+  "ritual": {
+   "x": 0,
+   "y": 3548,
+   "text": "A ritual in a wide window",
+   "kind": "title1",
+   "maxW": 2960,
+   "page": "edit"
+  },
+  "all": {
+   "x": 0,
+   "y": 4848,
+   "text": "All on one screen",
+   "kind": "title1",
+   "maxW": 1800,
+   "page": "edit"
+  },
+  "pstates": {
+   "x": 0,
+   "y": 6092,
+   "text": "The Capture’s page: every other state",
+   "kind": "title1",
+   "maxW": 2740,
+   "page": "edit"
+  },
+  "sstates": {
+   "x": 0,
+   "y": 7336,
+   "text": "The card and the sheet: every other state",
+   "kind": "title1",
+   "maxW": 3680,
+   "page": "edit"
+  },
+  "small": {
+   "x": 0,
+   "y": 8580,
+   "text": "320 dp, text at 130%",
+   "kind": "title1",
+   "maxW": 1520,
+   "page": "edit"
+  },
+  "wstates": {
+   "x": 0,
+   "y": 9620,
+   "text": "Wide windows: every other state",
+   "kind": "title1",
+   "maxW": 6000,
+   "page": "edit"
+  },
+  "mid": {
+   "x": 0,
+   "y": 10920,
+   "text": "840 wide",
+   "kind": "title1",
+   "maxW": 2680,
+   "page": "edit"
+  },
+  "keys": {
+   "x": 0,
+   "y": 12220,
+   "text": "The list of keys",
+   "kind": "title1",
+   "maxW": 2960,
+   "page": "edit"
   }
  },
  "designSystems": [
@@ -299,8 +826,8 @@
    "title": "Jeeves Design System",
    "namespace": "jeeves",
    "artifact": "https://claude.ai/code/artifact/f729e987-5974-4568-8d9d-5418b9f4c505",
-   "version": "1797112947-9028",
-   "copiedAt": "2026-12-15T00:00:00Z"
+   "version": "1798795163-c4b5",
+   "copiedAt": "2027-01-02T00:00:00Z"
   }
  ]
 }

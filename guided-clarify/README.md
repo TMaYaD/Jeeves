@@ -1,11 +1,11 @@
 # Guided clarify
 
-Clarifying a Capture by answering one question at a time. Tracking issue: [#1186](https://github.com/TMaYaD/Jeeves/issues/1186).
+Clarifying a Capture by answering one question at a time, and correcting its text. Tracking issues: [#1186](https://github.com/TMaYaD/Jeeves/issues/1186), and [#1829](https://github.com/TMaYaD/Jeeves/issues/1829) for D and E.
 
-- **This file** is the specification: every rule and every string. Section IDs (F, S, P, G, B, X) are what issues cite.
+- **This file** is the specification: every rule and every string. Section IDs (F, D, E, S, P, G, B, X) are what issues cite.
 - **`screens/`** has a picture of every screen; `screens/html/` has the same screens as static HTML.
-- **`source/`** is the design canvas source. `source/Main.dc.html` is a small state machine that holds the exact behaviour. Sample names, dates and pre-filled answers in it are prototype data, not defaults.
-- A [live canvas](https://claude.ai/artifact/JrRo6NaGYNAVSqeePUidsy) exists for people. This folder is the copy to build from.
+- **`source/`** is the design canvas source. `source/Main.dc.html` is a small state machine that holds the exact behaviour of the questions. Sample names, dates and pre-filled answers in it are prototype data, not defaults.
+- A [live canvas](https://claude.ai/artifact/JrRo6NaGYNAVSqeePUidsy) exists for people; it shows the questions as first approved, without D and E. The [canvas with D and E](https://claude.ai/code/artifact/fab49e20-05cb-4e92-baec-92492f62c343) is private. This folder is the copy to build from.
 
 Where this file and the canvas source differ, this file wins.
 
@@ -18,6 +18,7 @@ Where this file and the canvas source differ, this file wins.
 | S6a | Put a Capture out of the way until later today | [#1384](https://github.com/TMaYaD/Jeeves/issues/1384) |
 | P1, P2, P3 (first two choices), P4, P6, P7 | Clarify one Capture into several Outcomes, in order or in any order | [#1385](https://github.com/TMaYaD/Jeeves/issues/1385) |
 | P3c, P5 | Plan a tangled set of Outcomes first, and clarify the rest later | [#1386](https://github.com/TMaYaD/Jeeves/issues/1386) |
+| D1–D8, E1–E8, and the changes to F2–F4 and G1 | Correct the text of a Capture | |
 | X1 (not designed yet) | Plan and clarify a Project from its planning Outcome | [#1387](https://github.com/TMaYaD/Jeeves/issues/1387) |
 
 ## F4 Rules that apply everywhere
@@ -27,16 +28,68 @@ Where this file and the canvas source differ, this file wins.
 - The guided flow's own copy never says "project". The word is allowed elsewhere in the app. One exception since 2026-12-30: P2 may say it (see [Decisions](#decisions)).
 - Answers are phrased as answers ("It's not worth keeping"). The filed message uses the verdict's name ("Capture discarded").
 - Nothing is written before the flow ends. Leaving mid-flow leaves the Capture in the Inbox, unclarified. Back keeps the earlier answers.
-- The Capture's own text is never rewritten (ADR-0023).
+- Clarifying never rewrites the Capture's own text (ADR-0023). What is typed for an Outcome stays with the Outcome. Only the user, on the Capture's page (D2) or with "Edit text" (E), corrects a Capture. Correcting it does not clarify it.
 
 ## Frame
 
 <img src="screens/Main.png" width="260" alt="First question">
 
-- **F1** Header "Clarify Inbox", "<k> of <n> clarified", progress bar. The screen opened from a single Inbox row keeps its own title and shows no counter.
-- **F2** Card under the header. Before "Who does it?": eyebrow "Capture · <relative time>" and the Capture's raw title. From then on: eyebrow "Outcome" and the outcome. In a multi-Outcome pass: "<name> · <i> of <n>" or "Planning · <name>", with an optional note.
-- **F3** Footer Back and Skip. Back returns to the previous question actually visited. Skip keeps the host's meaning. Hidden on the timer screens and the filed screen.
+- **F1** Header "Clarify Inbox", "<k> of <n> clarified", progress bar. The questions for a single Capture, started from its page (D), have the title "Clarify" with a Back arrow, and no counter.
+- **F2** Card under the header. Before "Who does it?": eyebrow "Capture · <relative time>", "Edit text" (E), the Capture's title and its notes (E2). From then on: eyebrow "Outcome" and the outcome. In a multi-Outcome pass: "<name> · <i> of <n>" or "Planning · <name>", with an optional note.
+- **F3** Footer Back and Skip. Back returns to the previous question actually visited. From the first question of a single Capture, Back returns to its page (D6). Skip keeps the host's meaning, and is not there for a single Capture. Hidden on the timer screens and the filed screen.
 - **F4** The rules that apply everywhere, above.
+
+## D The Capture's page
+
+<img src="screens/Capture-Page.png" width="200" alt="A tap in the Inbox opens the Capture itself, not the questions"> <img src="screens/Capture-Title.png" width="200" alt="Tap the title or the notes to change them there, as on an Outcome"> <img src="screens/Capture-Saved.png" width="200" alt="Leaving the field saves it. Clarify starts the questions"> <img src="screens/Capture-Clarify.png" width="200" alt="After Clarify. Back returns to the Capture">
+
+<img src="screens/Inbox-Wide.png" width="560" alt="Beside the Inbox a Capture opens the same way. Clarify is where an Outcome has Start"> <img src="screens/Inbox-Wide-Title.png" width="560" alt="E, or a click, puts the cursor in the title"> <img src="screens/Inbox-Wide-Clarify.png" width="560" alt="After Clarify. Back, or Esc, returns to the Capture">
+
+More screens: [No notes](screens/Page-Empty.png) · [Typing notes](screens/Page-Notes.png) · [A long Capture that another app sent](screens/Page-Long.png) · [Changing a long title shows all of it](screens/Page-Long-Title.png) · [Could not save](screens/Page-Error.png) · [Clarified on another device](screens/Page-Clarified.png) · [320 dp with text at 130%](screens/Small-Page.png) · [the same, with the keyboard open](screens/Small-Page-Title.png) · [Wide: a long Capture](screens/Inbox-Wide-Long.png) · [Wide: clarified on another device while it was open](screens/Inbox-Wide-Gone.png) · [Wide, with "All on one screen"](screens/Inbox-Wide-Form.png) · [840 with the sidebar folded: the page](screens/Inbox-Mid-Page.png) · [and the questions](screens/Inbox-Mid-Clarify.png) · [Wide: the ⋮ menu](screens/Inbox-Wide-Menu.png) · [`?` on a Capture](screens/Keys-Capture.png).
+
+- **D1 Opening.** Choosing one Capture, in the Inbox or in Search, opens its page and not the questions. "Clarify all", the Inbox's "Clarify" and the rituals still go straight to the questions. From top to bottom: Back; "Captured <date>" above the title; the Capture button; where it came from, if another app sent it ("From <app>" and its link, as today); "NOTES" and the notes; and "Clarify".
+- **D2 Editing in place.** The title and the notes are changed where they stand, like an Outcome's: a tap puts the cursor there, and a blue line under the field marks it. Nothing moves. With no notes, "Add notes" stands in their place.
+- **D3 Saving.** Leaving the field, leaving the page or pressing "Clarify" saves. There is no message. A title left blank, or with only spaces, goes back to the last one. Saving follows E5.
+- **D4 "Clarify"** starts the questions or, with "All on one screen", the fields. On a phone it is at the bottom, and above the keyboard while typing. In a wide window it is in the title bar, where an Outcome has Start.
+- **D5 Long text.** The title stops after three lines, with "Show all" under it ("Show less" closes it); with the cursor in it, all of it shows. Notes are never cut. The page scrolls, and "Clarify" stays.
+- **D6 The questions, or the fields, of a single Capture** have the same card and "Edit text" as everywhere (E). Back from the first one, or Esc in a wide window, returns to the page. In a wide window Back is an arrow in place of ×, "Edit text" is in the title bar beside ⋮ (an icon with a name at 840), and the notes are under the title bar, above the question or the fields.
+- **D7 When something goes wrong:**
+
+| What happened | What the page shows |
+|---|---|
+| It could not be saved | "Could not save." / "Try again", under the title bar. The text stays as typed |
+| Clarified on another device | "It was clarified on another device." It can be read, not changed. On a phone "Back to Inbox" takes the place of "Clarify"; in a wide window "Clarify" goes, the Capture leaves the list, and it stays open until another is chosen |
+| Removed on another device | The same, with "It was removed on another device." |
+| Either of these, with text typed and not saved | The text stays as typed and can be copied, with the words of E7 |
+
+- **D8 The ⋮ menu,** in a wide window, has "Clarify" and "Discard Capture". "Discard Capture" does what "It's not worth keeping" does (S1), and says "Capture discarded". It does not ask first, as the answer does not. During the questions the menu has only "Discard Capture", and once the Capture is clarified or removed elsewhere there is no ⋮. On a phone the page has no ⋮: "Clarify" and then "It's not worth keeping" discards it.
+
+## E Edit text
+
+<img src="screens/Card-Typo.png" width="200" alt="The card has Edit text, and shows the notes"> <img src="screens/Editor.png" width="200" alt="Edit Capture: a sheet above the keyboard, in the title"> <img src="screens/Card-Saved.png" width="200" alt="Saved: the same question, with the corrected text">
+
+<img src="screens/Ritual-Wide-Editor.png" width="560" alt="In a ritual: the same card and the same editor"> <img src="screens/Ritual-Wide-Saved.png" width="560" alt="Saved: the list on the left has the corrected text too">
+
+<img src="screens/Form-Before.png" width="200" alt="All on one screen: the Capture gets its own card above the Outcome's fields"> <img src="screens/Form-Follows.png" width="200" alt="Saved: a title you had not touched follows the Capture"> <img src="screens/Form-Kept.png" width="200" alt="Saved: a title you had typed stays as you typed it"> <img src="screens/Several-Outcomes.png" width="200" alt="Several Outcomes from one Capture: the same card">
+
+More screens: [Long text in the card](screens/Card-Long.png) · [after "Show all"](screens/Card-Long-Open.png) · [While an answer is being saved](screens/Card-Busy.png) · [In the notes](screens/Sheet-Notes.png) · [No title](screens/Sheet-Blank.png) · [Could not save](screens/Sheet-Error.png) · [Clarified or removed on another device](screens/Sheet-Gone.png) · [Long text in the sheet](screens/Sheet-Long.png) · [320 dp with text at 130%: the card](screens/Small-Card.png) · [and the sheet](screens/Small-Sheet.png) · [Tab reaches "Edit text"](screens/Ritual-Wide-Focus.png) · [840 in a ritual](screens/Ritual-Mid-Card.png) · [`?` on a question](screens/Keys-Question.png).
+
+- **E1 The button** "Edit text", with a pencil, is in the Capture's card on every clarify screen that shows the Capture: both layouts, several Outcomes, and the rituals. Screen readers hear "Edit text of the Capture". It is not there once the card shows the Outcome (Back returns to the Capture), nor when an existing Outcome is clarified again. While an answer is being saved it is unavailable, like everything else on the screen.
+- **E2 The card** shows at most three lines of title and two of notes. When either is cut, "Show all" opens the card, which then scrolls with the question, and "Show less" closes it. At 320 dp with text at 130% "Edit text" goes under the line with the age. In a wide ritual the card stays white, and its line "Captured <date>" is above the title.
+- **E3 "All on one screen"** shows the same card above the Outcome's fields. With several Outcomes it takes the place of the "CAPTURE" box.
+- **E4 The editor** is headed "Edit Capture" and has "Title", "Notes (optional)", "Cancel" and "Save". It opens with the cursor at the end of the title. On a phone it is a sheet from the bottom, above the keyboard. In a wide window it opens beside the Capture (L9 of [Wide windows](../wide-windows/README.md)). Long text scrolls in its field, and the buttons stay. In the notes Enter starts a new line.
+- **E5 Saving** writes only the fields that were changed, and the latest save wins. The Capture stays in the Inbox, in its place, with its time, Labels, Folder, Area and source. The user is back at the same question. There is no message: the corrected text shows in the card, and in the list beside it. The old text is not kept.
+- **E6 What the Outcome's fields do.** A field that still has the Capture's old text takes the new text. A field the user changed stays as it is. This includes the notes that "Add notes" (S2) takes from the Capture.
+- **E7 When it cannot be saved:**
+
+| What happened | What the editor shows |
+|---|---|
+| The title is blank or only spaces | "A Capture needs a title." under the field, and "Save" is unavailable |
+| Saving failed | "Could not save. Try again." The editor stays open with the text |
+| Clarified on another device | "This Capture was clarified on another device, so this cannot be saved. You can still copy your text." The text stays, and "Close" takes the place of both buttons |
+| Removed on another device | The same, with "removed" for "clarified" |
+
+- **E8 Leaving and keys.** "Cancel", Back and Esc discard without asking. Once something is typed, a tap outside does nothing. On the questions E opens the editor; on the Capture's page it puts the cursor in the title. ⌘Enter (Ctrl on Windows and Linux) is "Save" in the editor and "Clarify" on the page. `?` lists both.
 
 ## Single Outcome
 
@@ -154,7 +207,7 @@ Sub "All optional." Rows in this order: Priority, Due date, Folder, Labels, each
 
 ### S15 Filed
 
-A check mark and one of: "Filed to Next Action", "Filed to Waiting For", "Filed to Someday", "Filed as Already done", "Made a Habit", "Capture discarded", "Added to the Outcome". Sub "The next Capture follows straight away." About one second, or a tap. From a single Inbox row it returns to the Inbox.
+A check mark and one of: "Filed to Next Action", "Filed to Waiting For", "Filed to Someday", "Filed as Already done", "Made a Habit", "Capture discarded", "Added to the Outcome". Sub "The next Capture follows straight away." About one second, or a tap. For a single Capture it returns to the Inbox.
 
 ## Several Outcomes
 
@@ -215,12 +268,12 @@ A multi-Outcome sitting writes everything at the end, in one transaction.
 
 <img src="screens/Settings.png" width="260" alt="Settings">
 
-**G1** Section "CLARIFY · LAYOUT": "One question at a time" ("Jeeves asks, you answer.") and "All on one screen" ("Every field and destination together."). Guided is the default, and the preference syncs. Clarify Mode (1-1 / n-m) applies only to "All on one screen"; under it: "Today's 1-1 / n-m setting applies to “All on one screen”. Asking one question at a time, Jeeves always lets you name several outcomes." (The second sentence ships with P1.)
+**G1** Section "CLARIFY · LAYOUT": "One question at a time" ("Jeeves asks, you answer.") and "All on one screen" ("Every field and destination together."), which shows the Capture above its fields (E3). Guided is the default, and the preference syncs. Clarify Mode (1-1 / n-m) applies only to "All on one screen"; under it: "Today's 1-1 / n-m setting applies to “All on one screen”. Asking one question at a time, Jeeves always lets you name several outcomes." (The second sentence ships with P1.)
 
 ## B Left to the builder
 
 - **B1** Pickers behind "Pick a date", "From a date, or other hours", "Somewhere new", Priority, Due date, Folder and Labels: the existing ones.
-- **B2** Wide screens: one centred column at phone width.
+- **B2** Wide screens: [Wide windows and the keyboard](../wide-windows/README.md), I and R.
 - **B3** Chips in S9 may wrap.
 
 ## Decisions
@@ -238,6 +291,23 @@ A multi-Outcome sitting writes everything at the end, in one transaction.
 - P2 uses the find-or-name list of [Projects](../projects/README.md), C1 to C3, in place of the chips, which do not hold 50 to 60 Projects. The word "Project" is allowed on this one screen (F4).
 - P6: when adding to a Project the user already has, the Someday answer is not shown. The new Outcomes go where that Project is.
 
+**2027-01-02**, by the board, for [#1829](https://github.com/TMaYaD/Jeeves/issues/1829):
+
+- One Capture, opened outside a ritual and "Clarify all", opens its own page. It is edited in place like an Outcome, and a button starts clarifying (D1, D2, D4).
+- The editor is a sheet on a phone and opens beside the Capture in a wide window (E4). It is headed "Edit Capture"; its button says "Edit text".
+- The card shows at most two lines of notes, and three of title with "Show all" (E2).
+- The ⋮ menu of a Capture has "Clarify" and "Discard Capture" (D8).
+- If the Capture is clarified or removed on another device during the edit, the editor stays open, says so and keeps the text (E7). The brief suggested closing it.
+
+**2027-01-02**, by the designer, for the same issue. Merging this design confirms them. Those most worth a look:
+
+- The page saves on leaving a field (D3), while the editor has "Save" and "Cancel" (E4). The brief rejected saving on leaving for the clarify screen, where an Outcome's title could replace the Capture's. The page has no Outcome fields, so it works like an Outcome's.
+- Search opens the page too (D1).
+- No "Edit text" once the card shows the Outcome (E1).
+- "Cancel", Back and Esc discard without asking (E8).
+- Two devices: only changed fields are written, and the latest save wins (E5).
+- "Phone" and "wide window" mean the size of the window, never the platform.
+
 ## What this changes in the issues
 
 | Issue | What the design means for it |
@@ -248,6 +318,26 @@ A multi-Outcome sitting writes everything at the end, in one transaction.
 | [#1175](https://github.com/TMaYaD/Jeeves/issues/1175), [#1176](https://github.com/TMaYaD/Jeeves/issues/1176): people from the phone's contacts | S13 uses the same Waiting For picker, so they apply there too |
 | [#1170](https://github.com/TMaYaD/Jeeves/issues/1170): the running Sprint in the Ceremony shell | Its indicator stays visible beside the two-minute timer (S11) and does not merge with it |
 | [#1246](https://github.com/TMaYaD/Jeeves/issues/1246): the number of Priority levels | The Priority row in S14 uses the shared picker, so it offers the new levels |
+
+For [#1829](https://github.com/TMaYaD/Jeeves/issues/1829):
+
+| Issue | What the design means for it |
+|---|---|
+| [#1829](https://github.com/TMaYaD/Jeeves/issues/1829): "Edit text" on the screen that an Inbox row opens | An Inbox row opens the Capture's page, edited in place (D). Its scope grows by that page, in Search too |
+| [#1829](https://github.com/TMaYaD/Jeeves/issues/1829): "Cancelling or going back without saving changes nothing" | True of the editor (E8). On the page, going back saves (D3) |
+| [#1842](https://github.com/TMaYaD/Jeeves/issues/1842): choosing a Capture opens its questions beside the list | It opens its page, and "Clarify" opens the questions (D1, D4). A long title stops after three lines there |
+| [#1852](https://github.com/TMaYaD/Jeeves/issues/1852): the questions beside the list in a ritual | The card has "Edit text", the notes, and its "Captured" line above the title (E2) |
+| [#1855](https://github.com/TMaYaD/Jeeves/issues/1855): the keys of the questions | E is new (E8) |
+| [#1827](https://github.com/TMaYaD/Jeeves/issues/1827): the same correction in the vault folder | No change. Neither waits for the other |
+
+[Wide windows and the keyboard](../wide-windows/README.md) is changed in the same pull request: I1, I2, R2, K2, and four pictures.
+
+On `main`:
+
+- `docs/REQUIREMENTS.md`: the user can correct a Capture, and clarifying still cannot. An Inbox row and a Search result open the Capture's page. "Edits to a removed item are dropped" gets an exception: text typed for a Capture that was clarified or removed elsewhere stays on the screen to be copied. Nothing is written, as today.
+- `docs/DESIGN.md`: the Capture's page, the card and the editor, and Search ("Capture → clarify").
+- `CONTEXT.md`, Capture: the user can correct a Capture; clarification never rewrites it.
+- ADR-0023 still holds: it is about clarifying. Whether it needs a note is the board's choice.
 
 ## Not decided
 

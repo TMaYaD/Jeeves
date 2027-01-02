@@ -148,5 +148,269 @@
   "title": "Settings → Clarify",
   "x": 470,
   "y": 6020
+ },
+ {
+  "name": "Capture-Page",
+  "title": "A tap in the Inbox opens the Capture itself, not the questions",
+  "x": 0,
+  "y": 0
+ },
+ {
+  "name": "Capture-Title",
+  "title": "Tap the title or the notes to change them there, as on an Outcome",
+  "x": 470,
+  "y": 0
+ },
+ {
+  "name": "Capture-Saved",
+  "title": "Leaving the field saves it. “Clarify” starts the questions",
+  "x": 940,
+  "y": 0
+ },
+ {
+  "name": "Capture-Clarify",
+  "title": "After “Clarify”. Back returns to the Capture",
+  "x": 1410,
+  "y": 0
+ },
+ {
+  "name": "Inbox-Wide",
+  "title": "Beside the Inbox a Capture opens the same way. “Clarify” is where an Outcome has Start",
+  "x": 0,
+  "y": 1244
+ },
+ {
+  "name": "Inbox-Wide-Title",
+  "title": "E, or a click, puts the cursor in the title. ⌘Enter saves and starts the questions",
+  "x": 1520,
+  "y": 1244
+ },
+ {
+  "name": "Inbox-Wide-Clarify",
+  "title": "After “Clarify”. Back, or Esc, returns to the Capture",
+  "x": 3040,
+  "y": 1244
+ },
+ {
+  "name": "Card-Typo",
+  "title": "The card has “Edit text”, and now shows the notes",
+  "x": 0,
+  "y": 2544
+ },
+ {
+  "name": "Editor",
+  "title": "“Edit Capture”: a sheet above the keyboard, in the title",
+  "x": 470,
+  "y": 2544
+ },
+ {
+  "name": "Card-Saved",
+  "title": "Saved: the same question, with the corrected text",
+  "x": 940,
+  "y": 2544
+ },
+ {
+  "name": "Ritual-Wide-Editor",
+  "title": "In a ritual: the same card and the same editor",
+  "x": 0,
+  "y": 3788
+ },
+ {
+  "name": "Ritual-Wide-Saved",
+  "title": "Saved: the list on the left has the corrected text too",
+  "x": 1520,
+  "y": 3788
+ },
+ {
+  "name": "Form-Before",
+  "title": "The Capture gets its own card above the Outcome’s fields",
+  "x": 0,
+  "y": 5088
+ },
+ {
+  "name": "Form-Follows",
+  "title": "Saved: a title you had not touched follows the Capture",
+  "x": 470,
+  "y": 5088
+ },
+ {
+  "name": "Form-Kept",
+  "title": "Saved: a title you had typed stays as you typed it",
+  "x": 940,
+  "y": 5088
+ },
+ {
+  "name": "Several-Outcomes",
+  "title": "Several Outcomes from one Capture: the same card",
+  "x": 1410,
+  "y": 5088
+ },
+ {
+  "name": "Page-Empty",
+  "title": "No notes: “Add notes” is where they would be",
+  "x": 0,
+  "y": 6332
+ },
+ {
+  "name": "Page-Notes",
+  "title": "Typing notes: “Clarify” stays above the keyboard",
+  "x": 470,
+  "y": 6332
+ },
+ {
+  "name": "Page-Long",
+  "title": "A long Capture that another app sent: three lines of title, then “Show all”. Notes are never cut, and the page scrolls",
+  "x": 940,
+  "y": 6332
+ },
+ {
+  "name": "Page-Long-Title",
+  "title": "Changing a long title shows all of it",
+  "x": 1410,
+  "y": 6332
+ },
+ {
+  "name": "Page-Error",
+  "title": "Could not save: the text stays as typed",
+  "x": 1880,
+  "y": 6332
+ },
+ {
+  "name": "Page-Clarified",
+  "title": "Clarified on another device: it can be read, not changed",
+  "x": 2350,
+  "y": 6332
+ },
+ {
+  "name": "Card-Long",
+  "title": "Three lines of title and two of notes, then “Show all”",
+  "x": 0,
+  "y": 7576
+ },
+ {
+  "name": "Card-Long-Open",
+  "title": "“Show all”: the card and the question scroll together",
+  "x": 470,
+  "y": 7576
+ },
+ {
+  "name": "Card-Busy",
+  "title": "While an answer is being saved nothing else can be pressed",
+  "x": 940,
+  "y": 7576
+ },
+ {
+  "name": "Sheet-Notes",
+  "title": "In the notes: Enter starts a new line",
+  "x": 1410,
+  "y": 7576
+ },
+ {
+  "name": "Sheet-Blank",
+  "title": "No title: it says why, and Save is unavailable",
+  "x": 1880,
+  "y": 7576
+ },
+ {
+  "name": "Sheet-Error",
+  "title": "Could not save: the sheet stays open with what was typed",
+  "x": 2350,
+  "y": 7576
+ },
+ {
+  "name": "Sheet-Gone",
+  "title": "Clarified or removed on another device: the text is kept to copy, and Close replaces Save",
+  "x": 2820,
+  "y": 7576
+ },
+ {
+  "name": "Sheet-Long",
+  "title": "A long title and notes: each field scrolls, and the buttons stay",
+  "x": 3290,
+  "y": 7576
+ },
+ {
+  "name": "Small-Page",
+  "title": "The Capture’s page",
+  "x": 0,
+  "y": 8820
+ },
+ {
+  "name": "Small-Page-Title",
+  "title": "Its title, with the keyboard open",
+  "x": 400,
+  "y": 8820
+ },
+ {
+  "name": "Small-Card",
+  "title": "The card: “Edit text” goes under the line with the age, and the questions scroll",
+  "x": 800,
+  "y": 8820
+ },
+ {
+  "name": "Small-Sheet",
+  "title": "The sheet with the keyboard open: the fields scroll, and the buttons stay",
+  "x": 1200,
+  "y": 8820
+ },
+ {
+  "name": "Inbox-Wide-Long",
+  "title": "A long Capture: “Show all” under three lines of title",
+  "x": 0,
+  "y": 9860
+ },
+ {
+  "name": "Inbox-Wide-Gone",
+  "title": "Clarified on another device while it was open: it leaves the list, and stays open until another is chosen",
+  "x": 1520,
+  "y": 9860
+ },
+ {
+  "name": "Inbox-Wide-Form",
+  "title": "With “All on one screen” chosen, “Clarify” opens the same fields in the pane, which scrolls to “Process to”",
+  "x": 3040,
+  "y": 9860
+ },
+ {
+  "name": "Ritual-Wide-Focus",
+  "title": "Tab reaches “Edit text”, and the black line shows it",
+  "x": 4560,
+  "y": 9860
+ },
+ {
+  "name": "Inbox-Mid-Page",
+  "title": "840, the sidebar folded: the Capture beside the list",
+  "x": 0,
+  "y": 11160
+ },
+ {
+  "name": "Inbox-Mid-Clarify",
+  "title": "840, the questions: “Edit text” is an icon with a name",
+  "x": 920,
+  "y": 11160
+ },
+ {
+  "name": "Ritual-Mid-Card",
+  "title": "840 in a ritual: the same card",
+  "x": 1840,
+  "y": 11160
+ },
+ {
+  "name": "Keys-Capture",
+  "title": "? on a Capture: E edits it, ⌘Enter starts clarifying",
+  "x": 0,
+  "y": 12460
+ },
+ {
+  "name": "Keys-Question",
+  "title": "? on a question: E is new here",
+  "x": 1520,
+  "y": 12460
+ },
+ {
+  "name": "Inbox-Wide-Menu",
+  "title": "⋮ on a Capture: Clarify and Discard Capture",
+  "x": 6080,
+  "y": 9860
  }
 ]
