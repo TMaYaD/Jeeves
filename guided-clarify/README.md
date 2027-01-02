@@ -18,7 +18,12 @@ Where this file and the canvas source differ, this file wins.
 | S6a | Put a Capture out of the way until later today | [#1384](https://github.com/TMaYaD/Jeeves/issues/1384) |
 | P1, P2, P3 (first two choices), P4, P6, P7 | Clarify one Capture into several Outcomes, in order or in any order | [#1385](https://github.com/TMaYaD/Jeeves/issues/1385) |
 | P3c, P5 | Plan a tangled set of Outcomes first, and clarify the rest later | [#1386](https://github.com/TMaYaD/Jeeves/issues/1386) |
-| D1–D8, E1–E8, and the changes to F2–F4 and G1 | Correct the text of a Capture | |
+| E1–E7, E8 (without the E key), F2, F4, G1 | Correct the text of a Capture while clarifying it | [#1829](https://github.com/TMaYaD/Jeeves/issues/1829) |
+| D1–D5, D6 and D7 (on a phone), E5, F1 and F3 (a single Capture) | Open a Capture on its own page and correct it there | [#1863](https://github.com/TMaYaD/Jeeves/issues/1863) |
+| D1, D4–D8 (in a wide window) | Clarify a Capture beside the Inbox | [#1842](https://github.com/TMaYaD/Jeeves/issues/1842) |
+| D1 (Search, in a wide window) | Keep the search results beside what I open | [#1836](https://github.com/TMaYaD/Jeeves/issues/1836) |
+| E2 (in a wide ritual) | See every Capture while I process my Inbox in a ritual | [#1852](https://github.com/TMaYaD/Jeeves/issues/1852) |
+| E8 (the keys) | Do a ritual from the keyboard | [#1855](https://github.com/TMaYaD/Jeeves/issues/1855) |
 | X1 (not designed yet) | Plan and clarify a Project from its planning Outcome | [#1387](https://github.com/TMaYaD/Jeeves/issues/1387) |
 
 ## F4 Rules that apply everywhere
