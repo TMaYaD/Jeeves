@@ -30,6 +30,11 @@ class _TimeCheckStepState extends ConsumerState<TimeCheckStep> {
     final available = ref.read(focusSessionPlanningProvider).availableMinutes;
     _hoursCtrl = TextEditingController(text: (available ~/ 60).toString());
     _minutesCtrl = TextEditingController(text: (available % 60).toString());
+    // A day timeline may still hold the last answer. Asked after the frame: a
+    // provider cannot be invalidated while widgets are building.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.invalidate(calendarAvailableProvider);
+    });
     ref.read(calendarTimelineProvider.notifier).refresh();
   }
 

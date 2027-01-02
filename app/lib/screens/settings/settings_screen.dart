@@ -79,6 +79,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _vaultPickerPending = false;
 
   @override
+  void initState() {
+    super.initState();
+    // The day timeline under this screen holds the last answer. Asked after
+    // the frame: a provider cannot be invalidated while widgets are building.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.invalidate(calendarAvailableProvider);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final devUnlocked = ref.watch(devOptionsUnlockedProvider);
     return Scaffold(

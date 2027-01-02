@@ -24,8 +24,8 @@ const kCalendarOfferDismissedKey = 'calendar_offer_dismissed';
 final calendarSourceProvider =
     Provider<CalendarSource>((ref) => createPlatformCalendarSource());
 
-/// Whether this device has a calendar to read. Asked again each time a screen
-/// that needs it opens: a check that failed once must not hide the calendar
+/// Whether this device has a calendar to read. Settings and the Time Check ask
+/// again when they open: a check that failed once must not hide the calendar
 /// until a restart.
 final calendarAvailableProvider = FutureProvider.autoDispose<bool>(
   (ref) => ref.watch(calendarSourceProvider).isAvailable(),

@@ -86,6 +86,7 @@ void main() {
           builder: (_, _) => const FocusSessionPlanningScreen(),
         ),
         GoRoute(path: '/focus', builder: (_, _) => const SizedBox()),
+        GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
         GoRoute(path: '/shutdown', builder: (_, _) => const SizedBox()),
       ],
     );
@@ -579,6 +580,56 @@ void main() {
       }
     });
   }
+
+  // The timeline under Settings keeps asking whether there is a calendar, so
+  // the answer is still held when Settings opens again.
+  testWidgets('a calendar that was not found is looked for again when '
+      'Settings opens over the timeline', (tester) async {
+    await setUpApp(prefs: {}, available: false);
+    try {
+      await openStep(tester, 6);
+
+      router.push('/settings');
+      await _pumpFrames(tester);
+      expect(find.byKey(const Key('calendar_timeline_toggle')), findsNothing);
+      router.pop();
+      await _pumpFrames(tester);
+
+      calendar.available = true;
+      router.push('/settings');
+      await _pumpFrames(tester);
+
+      await tester.scrollUntilVisible(
+          find.byKey(const Key('calendar_timeline_toggle')), 200,
+          scrollable: find.byType(Scrollable).last);
+      expect(find.byKey(const Key('calendar_timeline_toggle')), findsOneWidget);
+    } finally {
+      await teardownApp(tester);
+    }
+  });
+
+  testWidgets('a calendar that was not found is looked for again when the '
+      'Time check opens while something else holds the answer',
+      (tester) async {
+    await setUpApp(prefs: {}, available: false);
+    // Stands for a day timeline mounted under the ceremony.
+    final held = container.listen(calendarAvailableProvider, (_, _) {});
+    try {
+      await openStep(tester, 4);
+      expect(find.textContaining('You can show it in Settings'), findsNothing);
+      container.read(focusSessionPlanningProvider.notifier).goToStep(6);
+      await _pumpFrames(tester);
+
+      calendar.available = true;
+      container.read(focusSessionPlanningProvider.notifier).goToStep(4);
+      await _pumpFrames(tester);
+
+      expect(container.read(calendarOfferProvider).asData?.value, isTrue);
+    } finally {
+      held.close();
+      await teardownApp(tester);
+    }
+  });
 
   testWidgets('with no calendar the Time check still asks for the time',
       (tester) async {
