@@ -36,6 +36,8 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-choose-folder.ps1"
+      - "infra/ci/windows-hold-file.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
       - "infra/ci/windows-toast-launch-check.ps1"
@@ -75,6 +77,8 @@ on:
       - "infra/ci/macos-sandbox-denials.sh"
       - "infra/ci/share-to-jeeves.swift"
       - "infra/ci/windows-app-check.ps1"
+      - "infra/ci/windows-choose-folder.ps1"
+      - "infra/ci/windows-hold-file.ps1"
       - "infra/ci/windows-single-copy-check.sh"
       - "infra/ci/windows-sync-check.sh"
       - "infra/ci/windows-toast-launch-check.ps1"
@@ -227,6 +231,7 @@ jobs:
               - 'app/lib/services/ritual_notification_response_handler.dart'
               - 'app/lib/services/windows_toasts.dart'
               - 'app/lib/services/windows_shell.dart'
+              - 'app/lib/sync/desktop_folder_access.dart'
               - 'app/lib/providers/notification_permission_provider.dart'
               - 'app/lib/providers/location_source_provider.dart'
               - 'app/lib/services/geofence_registrar_io.dart'
@@ -255,11 +260,19 @@ jobs:
               - 'infra/ci/windows-sprint-indicator-check.ps1'
               - 'app/lib/services/sprint_indicator*.dart'
               - 'app/lib/providers/sprint_indicator_host.dart'
+              - 'infra/ci/windows-hold-file.ps1'
+              - 'infra/ci/windows-choose-folder.ps1'
+              - 'app/lib/sync/vault/**'
+              - 'app/lib/providers/vault_sync_provider.dart'
+              - 'app/test/sync/vault/**'
               - 'Makefile'
               - '.github/workflows/flutter-ci.yml'
             # What can break the Linux app: as for the Windows app.
             linux:
               - 'app/linux/**'
+              - 'app/lib/sync/desktop_folder_access.dart'
+              - 'app/lib/sync/vault/**'
+              - 'app/lib/providers/vault_sync_provider.dart'
               - 'infra/ci/linux-app-check.sh'
               - 'infra/ci/linux-sync-check.sh'
               - 'infra/ci/linux-with-keyring.sh'
@@ -821,6 +834,12 @@ jobs:
         working-directory: app
         run: flutter build windows --debug
 
+      # Real NTFS and real Windows file locking, which the Linux suite cannot
+      # show.
+      - name: Check the vault folder on Windows
+        working-directory: app
+        run: flutter test test/sync/vault/vault_folder_test.dart test/sync/vault/vault_folder_windows_test.dart test/sync/vault/vault_plugin_behaviour_test.dart
+
       # The real app over the real store, in this order, with no network: the
       # last step finds that what the first one left behind survived the app
       # closing. The runner is thrown away afterwards, which is what makes its
@@ -877,7 +896,7 @@ jobs:
         working-directory: app
         run: flutter build windows --release -t integration_test/windows_sync_journey.dart --dart-define=JEEVES_DISPOSABLE_STORE=true --dart-define=JEEVES_API_URL=http://localhost:8000
 
-      - name: Sync from the app
+      - name: Sync and use a vault folder from the app
         run: ./infra/ci/windows-sync-check.sh app/build/windows/x64/runner/Release/jeeves.exe
         shell: bash
 
@@ -1045,6 +1064,20 @@ jobs:
 
       - name: Sign in and sync with a second device
         run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh sync "$JOURNEY_APP"
+
+      - name: Install the desktop portal and its folder dialog
+        run: sudo apt-get install -y xdg-desktop-portal xdg-desktop-portal-gtk xdotool imagemagick
+
+      - name: Keep a vault folder from the app
+        run: dbus-run-session -- ./infra/ci/linux-with-keyring.sh xvfb-run -a ./infra/ci/linux-sync-check.sh vault "$JOURNEY_APP"
+
+      - name: Keep the pictures of the folder dialog
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-folder-dialog
+          path: ${{ runner.temp }}/folder-dialog-*.png
+          if-no-files-found: ignore
 
       # Only now: installed earlier, dunst would answer in the checks above,
       # which show the app with a session bus and no notification server.

@@ -9,7 +9,8 @@
 ///       --dart-define=JEEVES_DISPOSABLE_STORE=true \
 ///       --dart-define=JEEVES_API_URL=http://localhost:8000
 ///
-/// The runs that sync are in `sync_journey.dart`. The others are Linux's own:
+/// The runs that sync are in `sync_journey.dart` and the vault's in
+/// `vault_journey.dart`. The others are Linux's own:
 ///
 /// - `no-keyring`: with nothing serving the Secret Service, the app says that
 ///   sign-in needs a keyring and keeps working.
@@ -26,6 +27,7 @@ import 'package:jeeves/services/notification_service.dart';
 import '../test/live_server/app_journey.dart';
 import 'desktop_app.dart';
 import 'sync_journey.dart';
+import 'vault_journey.dart';
 
 const String _noKeyringRun = 'no-keyring';
 const String _notifyRun = 'notify';
@@ -93,10 +95,14 @@ void main() {
     (tester) => reported(tester, run, () {
       final body = run == _noKeyringRun
           ? _noKeyring
-          : syncRuns[run] ?? (throw StateError('No run named "$run"'));
+          : syncRuns[run] ??
+              vaultRuns[run] ??
+              (throw StateError('No run named "$run"'));
       return body(tester);
     }),
-    beforeStart: run == _noKeyringRun || syncRunsOnANewDevice.contains(run)
+    beforeStart: run == _noKeyringRun ||
+            syncRunsOnANewDevice.contains(run) ||
+            vaultRunsOnANewDevice.contains(run)
         ? emptyTheApp
         : null,
   );

@@ -149,6 +149,14 @@ bool isUsableOutcomePageStem(Object? stem) =>
     !stem.startsWith('.') &&
     !RegExp(r'[/\\\[\]|#^\x00-\x1f\x7f]').hasMatch(stem);
 
+/// Whether Windows can hold a file called [stem] plus an extension. A device
+/// name is taken whatever follows its first dot.
+bool isWindowsFileStem(String stem) {
+  if (RegExp(r'[<>:"/\\|?*\x00-\x1f\x7f]').hasMatch(stem)) return false;
+  final name = stem.split('.').first.trim().toLowerCase();
+  return !RegExp(r'^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$').hasMatch(name);
+}
+
 /// The filename stem a page's own [block] records for [outcomeId], or null when
 /// it records none the block's clock stamped.
 String? recordedOutcomePageStem(List<BlockEntry>? block, String outcomeId) {
