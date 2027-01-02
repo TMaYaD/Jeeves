@@ -3811,6 +3811,11 @@ class SyncClient {
   /// below the effective chain head. The head never moves back, so the scan,
   /// which looks only just past it, never looks at them again (#1134).
   ///
+  /// Only a row whose position a logged change or a stored attestation accounts
+  /// for is finished with. A prune being judged can carry the scan, and so the
+  /// log, past a position, and then be refused with its attestations unstored.
+  /// A row there keeps its marker, so what it owes stays accused.
+  ///
   /// A row carrying *take upstream* is also stamped released. Unmarked but not
   /// released, the recovery later in the same pull would merge it without
   /// writing it to the log. Released, it is merged only if the log holds its
@@ -3841,7 +3846,11 @@ class SyncClient {
           .get();
       if (rows.isEmpty) return;
       var releasedAny = false;
+      final finished = <(QuarantineRow, StoredChainOp?)>[];
       for (final row in rows) {
+        final stored = await _storedAtAuthorSeq(authorMemberId, row.authorSeq!);
+        if (stored == null && await _attestedAt(row) == null) continue;
+        finished.add((row, stored));
         final answered = row.resolution == AlarmResolution.tookUpstream.code;
         releasedAny |= answered;
         await (_db.update(_db.quarantinedOps)..where((r) => r.id.equals(row.id)))
@@ -3851,8 +3860,7 @@ class SyncClient {
         ));
       }
       if (releasedAny) await _settleAuthorAlarms(authorMemberId, _now());
-      for (final row in rows) {
-        final stored = await _storedAtAuthorSeq(authorMemberId, row.authorSeq!);
+      for (final (row, stored) in finished) {
         if (stored == null) {
           if (await _attestedOtherwise(row)) {
             await _accuseAttestedOtherwise(row);
@@ -3874,13 +3882,18 @@ class SyncClient {
   /// Whether a verified prune attested other bytes than the held [row] at its
   /// position.
   Future<bool> _attestedOtherwise(QuarantineRow row) async {
+    final attested = await _attestedAt(row);
+    return attested != null &&
+        !sameBytes(attested, envelopeHash(row.envelope));
+  }
+
+  /// The envelope hash a prune attested at the held [row]'s position, or null.
+  Future<Uint8List?> _attestedAt(QuarantineRow row) async {
     final author = row.authorMemberId!;
-    final attested = (await _attestedPositions(
+    return (await _attestedPositions(
       author,
       head: await _chainHead(author),
     )).attested[row.authorSeq];
-    return attested != null &&
-        !sameBytes(attested, envelopeHash(row.envelope));
   }
 
   Future<void> _accuseAttestedOtherwise(QuarantineRow row) => _raiseAlarm(
@@ -7132,9 +7145,10 @@ class SyncClient {
     });
   }
 
-  /// The changes of [author] taken upstream that were released unmerged
-  /// because the log holds another change at their position, and that the User
-  /// has not yet refused. Rejecting the fork is what refuses them.
+  /// The changes of [author] taken upstream that were released while the log
+  /// holds another change at their position, and that the User has not yet
+  /// refused. Rejecting the fork is what refuses them. One that was merged
+  /// without being logged counts: a rebuild no longer replays it.
   Future<List<QuarantineRow>> _droppedChanges(String? author) async {
     if (author == null) return const [];
     final rows = await (_db.select(_db.quarantinedOps)
@@ -7142,8 +7156,7 @@ class SyncClient {
               row.workspaceId.equals(workspaceId) &
               row.authorMemberId.equals(author) &
               row.resolution.equals(AlarmResolution.tookUpstream.code) &
-              row.releasedAt.isNotNull() &
-              row.resolutionProjectedAt.isNull()))
+              row.releasedAt.isNotNull()))
         .get();
     return [
       for (final row in rows)
