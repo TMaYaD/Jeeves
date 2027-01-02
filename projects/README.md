@@ -59,7 +59,7 @@ Part of the same work, with no section here: [#1189](https://github.com/TMaYaD/J
 
 <img src="screens/Small-Page.png" width="200" alt="The Project page"> <img src="screens/Small-Order.png" width="200" alt="What needs what"> <img src="screens/Small-Outcome.png" width="200" alt="The Outcome’s screen"> <img src="screens/Small-Hold.png" width="200" alt="The Someday/Maybe question">
 
-More screens: [The selection bar: a count and four words](screens/Small-Bulk.png).
+More screens: [The selection bar: a count, and the words under it](screens/Small-Bulk.png).
 
 **G12** One plain error, not in Jeeves's voice, for any change that could not be saved: "That change was not saved. Nothing was altered." / "Try again" ([screen](screens/State-Error.png)).
 
@@ -133,7 +133,7 @@ More screens: [No Projects yet: the same sheet, with nothing to list](screens/In
 - **C3 Made for 50 to 60 Projects.** The field stays while the list scrolls. "Last used" has three, then "All 58" by name. With seven or fewer there is no "Last used". Each row says "3 open", "No Outcomes" or "Someday/Maybe".
 - **C4 The cost is said first:** "Moving it cuts its ties to the rest of Village concert." No dialog; Undo puts back the Project and the ties. "Take it out of Village concert" is at the foot.
 - **C5 An Outcome goes where its Project is.** From Someday/Maybe into a Project on Next, it comes to Next; into one in Someday/Maybe, it leaves Next. The sheet says so before the choice, and nothing is asked. Taken out of a Project in Someday/Maybe, it stays in Someday/Maybe by itself.
-- **C6 Several at once.** The selection bar has a word under each glyph: Folder, Project, Labels, Status. When they are in different Projects, none is ticked and the sheet names what is lost.
+- **C6 Several at once.** The selection bar has the count with × and "Select all", and on a second line a word under each glyph: Folder, Project, Labels, Status, and from two selected Merge ([Merge two into one](../merge-two/README.md), M3). When they are in different Projects, none is ticked and the sheet names what is lost.
 - **C7 "Add Outcomes"** on the Project page lists open Outcomes, "With no Project" first, then "In another Project" with the cost on the row.
 
 Jeeves's lines, no Projects yet: "No Projects as yet, sir." · "You have none so far, sir."
@@ -272,6 +272,10 @@ More screens: [Dragging into a loop: refused before you let go](screens/Wide-Dra
 
 - On the drawing Enter opens the Outcome, as in every list, and A opens "Starts after" (W3). This replaces Enter for "Starts after" and O for the Outcome, as O is Folder everywhere.
 - Beside its list an Outcome closes with ×, and Now has the tabs Plan and Schedule (pictures `Wide-Outcome` and `Day-Now`).
+
+**2027-01-02**, from [Merge two into one](../merge-two/README.md):
+
+- The selection bar has two lines on a phone, and a fifth word, "Merge", from two selected (C6).
 
 ## What this changes in the issues
 

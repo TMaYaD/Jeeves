@@ -35,7 +35,7 @@ Where this file and the canvas source differ, this file wins.
 <img src="screens/Main.png" width="260" alt="First question">
 
 - **F1** Header "Clarify Inbox", "<k> of <n> clarified", progress bar. The questions for a single Capture, started from its page (D), have the title "Clarify" with a Back arrow, and no counter.
-- **F2** Card under the header. Before "Who does it?": eyebrow "Capture · <relative time>", "Edit text" (E), the Capture's title and its notes (E2). From then on: eyebrow "Outcome" and the outcome. In a multi-Outcome pass: "<name> · <i> of <n>" or "Planning · <name>", with an optional note.
+- **F2** Card under the header. Before "Who does it?": eyebrow "Capture · <relative time>", "Edit text" (E), the Capture's title and its notes (E2). A Capture merged from several shows every text, each with its date ([Merge two into one](../merge-two/README.md), T2, T3). From then on: eyebrow "Outcome" and the outcome. In a multi-Outcome pass: "<name> · <i> of <n>" or "Planning · <name>", with an optional note.
 - **F3** Footer Back and Skip. Back returns to the previous question actually visited. From the first question of a single Capture, Back returns to its page (D6). Skip keeps the host's meaning, and is not there for a single Capture. Hidden on the timer screens and the filed screen.
 - **F4** The rules that apply everywhere, above.
 
@@ -307,6 +307,10 @@ A multi-Outcome sitting writes everything at the end, in one transaction.
 - "Cancel", Back and Esc discard without asking (E8).
 - Two devices: only changed fields are written, and the latest save wins (E5).
 - "Phone" and "wide window" mean the size of the window, never the platform.
+
+**2027-01-02**, from [Merge two into one](../merge-two/README.md):
+
+- The card shows every text of a Capture merged from several (F2).
 
 ## What this changes in the issues
 

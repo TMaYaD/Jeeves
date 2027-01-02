@@ -118,9 +118,9 @@ More screens: [Nothing chosen: the list has the whole page](screens/Next-Closed.
 | Another device removed it | "It went to Trash on another device." / Restore |
 
 - **L6 Differences.** Waiting For: the Person and the follow-up lead the open Outcome, and the button is "It has come". Someday/Maybe and its Sublists: the Sublist is a line, and the button is "Move to Next". A Folder groups its Outcomes by list. Done: "Done today at 09:50" and "Took 50m", read only, with "Restore". Trash: "In Trash since yesterday" and "It was on Next", with "Restore". Search: the words stay in the field, and the arrow keys move in the results while you type. Places and Time: the whole page until an Outcome opens, then a list. Habits: the same, with Start only for a Habit that has a time.
-- **L7 Selecting several.** The title becomes "3 selected" with × and "Select all". Status, Folder, Labels and Project sit under the list they act on. In two panes the open Outcome stays open; on one page it closes. Ctrl-click (⌘-click on a Mac) ticks a row; ⇧-click ticks up to it.
+- **L7 Selecting several.** The title becomes "3 selected" with × and "Select all". Status, Folder, Labels and Project, and from two ticked Merge ([Merge two into one](../merge-two/README.md), M3), sit under the list they act on. In two panes the open Outcome stays open; on one page it closes. Ctrl-click (⌘-click on a Mac) ticks a row; ⇧-click ticks up to it.
 - **L8 The filter** stays open beside the list. Opening an Outcome takes its place until it is closed. From 840 to 1199 it is a drawer over the page.
-- **L9 A row's menu** opens with a right-click, a long press, `.` or ⇧F10: Start focus, Done, Move to another list…, Priority…, Energy…, Time estimate…, Folder…, Project…, Starts after…, Labels…, Select and Trash, each with its key. Sheets that rise from the bottom on a phone, and pickers, open beside what was chosen. Their answers have number keys, and a picker with many finds as you type.
+- **L9 A row's menu** opens with a right-click, a long press, `.` or ⇧F10: Start focus, Done, Move to another list…, Priority…, Energy…, Time estimate…, Folder…, Project…, Starts after…, Labels…, Merge with…, Select and Trash, each with its key except Merge with… ([Merge two into one](../merge-two/README.md), M2). Sheets that rise from the bottom on a phone, and pickers, open beside what was chosen. Their answers have number keys, and a picker with many finds as you type.
 - **L10 A change that could not be saved** says so in the pane where it was made: "That change was not saved. Nothing was altered." / "Try again". An empty list says so once, in the middle: "Nothing on Next" / "Clarify a Capture to add one." Long names wrap in full in the list and stop after three lines in the title.
 
 ## I Inbox
@@ -325,6 +325,8 @@ On a phone or a tablet these rows are not shown.
 - If the Capture key is taken when Jeeves starts, Settings carries a 1 and nothing interrupts (C5).
 
 **2027-01-02,** by the board, for [#1829](https://github.com/TMaYaD/Jeeves/issues/1829): a single Capture opens its own page, and its questions start from there (I1). The rest is in [Guided clarify](../guided-clarify/README.md), D and E.
+
+**2027-01-02,** from [Merge two into one](../merge-two/README.md): "Merge" is last in the selection bar, from two ticked (L7), and "Merge with…" is in a row's menu, with no key (L9).
 
 The brief's open questions: 1 is K6, 2 and 3 are M1 and M2, 4 is N3, 5 is C1, 6 is F2, and 7 is the order under "Who builds what".
 

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The confirmation</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/jeeves/colors_and_type.css">
+<link rel="stylesheet" href="mg.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400..800&amp;family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="jv ph" style="width: 320px; height: 740px">
+<div class="sm" style="width: 246.2px; height: 569.2px; zoom: 1.3; position: relative; overflow: hidden; display: flex; flex-direction: column; background: #fff"><div class="bar"><button class="ib" aria-label="Close, nothing is merged"><span class="ms s24" aria-hidden="true">close</span></button><div style="flex: 1; min-width: 0"><h1 class="ttl">Merge two Outcomes</h1></div></div><section class="sec"><span class="eb">Which one stays?</span><div class="two" role="radiogroup" aria-label="Which one stays?"><button class="mc on" role="radio" aria-checked="true"><span class="rd on" aria-hidden="true"></span><span class="g"><span style="display: flex; gap: 8px"><span class="n" aria-hidden="true">1</span><span class="rt">Call the plumber</span></span><span class="rm">Next · Household · 2 Jan</span></span><span class="st">Stays</span></button><button class="mc" role="radio" aria-checked="false"><span class="rd" aria-hidden="true"></span><span class="g"><span style="display: flex; gap: 8px"><span class="n" aria-hidden="true">2</span><span class="rt">Ring the plumber about the leak</span></span><span class="rm">Next · Household · 29 Dec</span></span><span class="st">Goes</span></button></div></section><section class="sec"><label class="eb" for="mt">Title</label><textarea id="mt" class="ta" rows="1" value="{{title}}"></textarea></section><section class="sec"><span class="eb">Time estimate</span><div class="vals" role="radiogroup" aria-label="Time estimate"><button class="mv" role="radio" aria-checked="false" aria-label="30m, from Call the plumber"><span class="rd" aria-hidden="true"></span><span class="g">30m</span><span class="n" aria-hidden="true">1</span></button><button class="mv on" role="radio" aria-checked="true" aria-label="1h, from Ring the plumber about the leak"><span class="rd on" aria-hidden="true"></span><span class="g">1h</span><span class="n" aria-hidden="true">2</span></button></div></section><section class="sec"><span class="eb">Next action</span><div class="vals st1" role="radiogroup" aria-label="Next action"><button class="mv on" role="radio" aria-checked="true" aria-label="Find the number of the last one, from Call the plumber"><span class="rd on" aria-hidden="true"></span><span class="g">Find the number of the last one</span><span class="n" aria-hidden="true">1</span></button><button class="mv" role="radio" aria-checked="false" aria-label="Ask Jeeves who is good, from Ring the plumber about the leak"><span class="rd" aria-hidden="true"></span><span class="g">Ask Jeeves who is good</span><span class="n" aria-hidden="true">2</span></button></div><p class="help" style="margin-top: 6px">The other goes to History as Abandoned.</p></section><section class="sec"><span class="eb">Kept from both</span><p class="keep">Logged time, History, Labels and what each was captured from.</p></section><div style="height: 20px; flex: none"></div><div class="foot"><button class="btn p full">Merge…</button></div><div class="scrim"></div><div class="dlg" role="alertdialog" aria-labelledby="dt" aria-describedby="dd"><h2 id="dt">Merge into “Call the plumber”?</h2><p id="dd">“Ring the plumber about the leak” goes, and so do the values you did not choose. This cannot be undone.</p><div class="ac"><button class="btn o">Cancel</button><button class="btn p">Merge</button></div></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":320,"height":740}}'>
+class Component extends DCLogic {
+  renderVals() { return {"title": "Call the plumber", "notes": "He left his card in the kitchen drawer.\n\nIt drips behind the washing machine. Worse at night."}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Only Captures in the Inbox are offered</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/jeeves/colors_and_type.css">
+<link rel="stylesheet" href="mg.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400..800&amp;family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="jv ph" style="width: 360px; height: 800px">
+<div class="bar"><button class="ib" aria-label="Back"><span class="ms s24" aria-hidden="true">arrow_back</span></button><div style="flex: 1; min-width: 0"><h1 class="ttl">Clarify</h1></div><button class="ib" aria-label="Capture"><span class="ms fill s24" aria-hidden="true">move_to_inbox</span></button><button class="ib" aria-label="More"><span class="ms s24" aria-hidden="true">more_vert</span></button></div><div style="padding: 12px 16px 20px"><div class="cc"><div class="eb">Capture · yesterday 6:05 PM</div><p class="tx" style="margin-top: 4px">Is the cellar damp or is it me</p></div><h1 class="q" style="margin: 18px 0 12px">Is there something to do about this?</h1><div style="display: flex; flex-direction: column; gap: 10px"><button class="pick"><span class="ms " style="color: var(--pri)" aria-hidden="true">bolt</span><span class="g">Yes, something needs doing</span></button><button class="pick"><span class="ms " aria-hidden="true">repeat</span><span class="g">Yes, again and again</span></button><h3 class="eb" style="margin-top: 8px">Nothing to do</h3><button class="pick"><span class="ms " style="color: #15803D" aria-hidden="true">task_alt</span><span class="g">It’s already done</span></button><button class="pick"><span class="ms " style="color: var(--err)" aria-hidden="true">delete</span><span class="g">It’s not worth keeping</span></button></div></div><div class="scrim"></div><div class="sheet" role="dialog" aria-label="Merge with" style="top: 64px; overflow: hidden; display: flex; flex-direction: column; padding-bottom: 0"><div class="grab" style="flex: none"></div><h2 class="sht">Merge “Is the cellar damp or is it me” with…</h2><p class="help" style="margin: 2px 0 12px">The two become one. Next you choose which one stays.</p><div class="inp foc"><span class="ms " aria-hidden="true">search</span><input aria-label="Find a Capture" placeholder="Find a Capture" value="" style="border: 0; outline: 0; background: none; flex: 1; min-width: 0; font-weight: 600"></div><div style="overflow: hidden; flex: 1; margin-top: 8px"><button class="row" style="padding: 8px 0"><span class="g"><span class="rt">Ring Tuppy about the swimming bath</span><span class="rm">Today, 9:12 AM</span></span><span class="ms " style="color: var(--faint)" aria-hidden="true">chevron_right</span></button><button class="row" style="padding: 8px 0"><span class="g"><span class="rt">New strings for the banjolele</span><span class="rm">Today, 8:40 AM</span></span><span class="ms " style="color: var(--faint)" aria-hidden="true">chevron_right</span></button><button class="row" style="padding: 8px 0"><span class="g"><span class="rt">The cellar smells. Ask someone</span><span class="rm">Today, 7:50 AM</span></span><span class="ms " style="color: var(--faint)" aria-hidden="true">chevron_right</span></button><button class="row" style="padding: 8px 0"><span class="g"><span class="rt">The vicar’s ladder</span><span class="rm">31 Dec, 4:20 PM</span></span><span class="ms " style="color: var(--faint)" aria-hidden="true">chevron_right</span></button></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":360,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,874 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2027-01-02T07:30:00Z"
+ },
+ "title": "Jeeves: Merge two into one",
+ "launch": {
+  "view": "canvas",
+  "page": "phone"
+ },
+ "pages": [
+  {
+   "id": "phone",
+   "name": "Outcomes"
+  },
+  {
+   "id": "series",
+   "name": "Three or more"
+  },
+  {
+   "id": "captures",
+   "name": "Captures"
+  },
+  {
+   "id": "habits",
+   "name": "Habits"
+  },
+  {
+   "id": "wide",
+   "name": "Wide windows"
+  },
+  {
+   "id": "small",
+   "name": "Small and large text"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "“Merge with…” in the menu of an Outcome",
+   "page": "phone"
+  },
+  "Find-All.dc.html": {
+   "x": 440,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "Before you type: every other Outcome, newest first",
+   "page": "phone"
+  },
+  "Find-Typed.dc.html": {
+   "x": 880,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "Typing finds it. Done Outcomes come last, under their own heading",
+   "page": "phone"
+  },
+  "Merge-One.dc.html": {
+   "x": 1320,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "The usual merge: only the time estimate differs",
+   "page": "phone"
+  },
+  "Confirm.dc.html": {
+   "x": 1760,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "It always asks: the one that goes, by name, and “This cannot be undone.”",
+   "page": "phone"
+  },
+  "Result.dc.html": {
+   "x": 2200,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "Merged: the Outcome that stays, and what became of the other",
+   "page": "phone"
+  },
+  "Merge-Try.dc.html": {
+   "x": 0,
+   "y": 1220,
+   "w": 360,
+   "h": 891,
+   "title": "Try it: choose the other one, and the rest follows",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "Merge-Few.dc.html": {
+   "x": 440,
+   "y": 1220,
+   "w": 360,
+   "h": 1085,
+   "title": "Some things differ. What only one of them has is one line each, under “Also kept”",
+   "page": "phone"
+  },
+  "Merge-All.dc.html": {
+   "x": 880,
+   "y": 1220,
+   "w": 360,
+   "h": 2076,
+   "title": "Everything differs: the same page, longer",
+   "page": "phone"
+  },
+  "Find-Same.dc.html": {
+   "x": 0,
+   "y": 3716,
+   "w": 360,
+   "h": 800,
+   "title": "Two with the same title: the list, the Folder and the date tell them apart",
+   "page": "phone"
+  },
+  "Find-None.dc.html": {
+   "x": 440,
+   "y": 3716,
+   "w": 360,
+   "h": 800,
+   "title": "Nothing found",
+   "page": "phone"
+  },
+  "Find-Only.dc.html": {
+   "x": 880,
+   "y": 3716,
+   "w": 360,
+   "h": 800,
+   "title": "The only Outcome in Jeeves",
+   "page": "phone"
+  },
+  "Merge-Nothing.dc.html": {
+   "x": 0,
+   "y": 4936,
+   "w": 360,
+   "h": 800,
+   "title": "Nothing differs: the page still asks which one stays",
+   "page": "phone"
+  },
+  "Merge-Same.dc.html": {
+   "x": 440,
+   "y": 4936,
+   "w": 360,
+   "h": 800,
+   "title": "Two with the same title",
+   "page": "phone"
+  },
+  "Confirm-Same.dc.html": {
+   "x": 880,
+   "y": 4936,
+   "w": 360,
+   "h": 800,
+   "title": "The same title: the confirmation adds the list and the date",
+   "page": "phone"
+  },
+  "Merge-Done.dc.html": {
+   "x": 1320,
+   "y": 4936,
+   "w": 360,
+   "h": 800,
+   "title": "One open, one done: Open is selected first",
+   "page": "phone"
+  },
+  "Merge-Done-Focus.dc.html": {
+   "x": 1760,
+   "y": 4936,
+   "w": 360,
+   "h": 800,
+   "title": "Done is chosen while a Focus runs on one of them",
+   "page": "phone"
+  },
+  "Merge-Ties.dc.html": {
+   "x": 2200,
+   "y": 4936,
+   "w": 360,
+   "h": 800,
+   "title": "Both in one Project: the ties that go are named first",
+   "page": "phone"
+  },
+  "Merge-Focus.dc.html": {
+   "x": 2640,
+   "y": 4936,
+   "w": 360,
+   "h": 800,
+   "title": "A Focus is running on one of them",
+   "page": "phone"
+  },
+  "Merge-Long.dc.html": {
+   "x": 3080,
+   "y": 4936,
+   "w": 360,
+   "h": 800,
+   "title": "Two long titles: in full, never cut",
+   "page": "phone"
+  },
+  "Confirm-Long.dc.html": {
+   "x": 3520,
+   "y": 4936,
+   "w": 360,
+   "h": 800,
+   "title": "The confirmation names them in full as well",
+   "page": "phone"
+  },
+  "Merge-Keyboard.dc.html": {
+   "x": 3960,
+   "y": 4936,
+   "w": 360,
+   "h": 800,
+   "title": "Two long notes with the keyboard open: the field grows to the space there is, then scrolls",
+   "page": "phone"
+  },
+  "Merge-Changed.dc.html": {
+   "x": 0,
+   "y": 6156,
+   "w": 360,
+   "h": 800,
+   "title": "A value was changed on another device while the page was open",
+   "page": "phone"
+  },
+  "Merge-Gone.dc.html": {
+   "x": 440,
+   "y": 6156,
+   "w": 360,
+   "h": 800,
+   "title": "One of them is gone: the page closes, and nothing is merged",
+   "page": "phone"
+  },
+  "Merge-Error.dc.html": {
+   "x": 880,
+   "y": 6156,
+   "w": 360,
+   "h": 800,
+   "title": "The merge could not be saved",
+   "page": "phone"
+  },
+  "Series-Select.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "Three selected in Next: Merge is the last word in the bar",
+   "page": "series"
+  },
+  "Series-First.dc.html": {
+   "x": 440,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "The first two in the order of the list, and what comes after them",
+   "page": "series"
+  },
+  "Series-Confirm.dc.html": {
+   "x": 880,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "Each merge has its own confirmation",
+   "page": "series"
+  },
+  "Series-Second.dc.html": {
+   "x": 1320,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "The second page: one side is the result of the first",
+   "page": "series"
+  },
+  "Series-End.dc.html": {
+   "x": 1760,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "All three are one: back on the list",
+   "page": "series"
+  },
+  "Series-Stop.dc.html": {
+   "x": 0,
+   "y": 1220,
+   "w": 360,
+   "h": 800,
+   "title": "Stopped after the first: back on the list, and what stayed as it was",
+   "page": "series"
+  },
+  "Series-One.dc.html": {
+   "x": 440,
+   "y": 1220,
+   "w": 360,
+   "h": 800,
+   "title": "One selected: there is no Merge, as it takes two",
+   "page": "series"
+  },
+  "Capture-Menu.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "“Merge with…” in the menu of the Clarify screen",
+   "page": "captures"
+  },
+  "Capture-Find.dc.html": {
+   "x": 440,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "Only Captures in the Inbox are offered",
+   "page": "captures"
+  },
+  "Capture-Merge.dc.html": {
+   "x": 880,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "The usual merge of two Captures: only the title to settle",
+   "page": "captures"
+  },
+  "Capture-Confirm.dc.html": {
+   "x": 1320,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "It says what goes, and that its text stays",
+   "page": "captures"
+  },
+  "Capture-Result.dc.html": {
+   "x": 1760,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "Back at the question, with both texts",
+   "page": "captures"
+  },
+  "Capture-Inbox.dc.html": {
+   "x": 2200,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "In the Inbox they are one row, with the earlier date",
+   "page": "captures"
+  },
+  "Capture-All-Menu.dc.html": {
+   "x": 0,
+   "y": 1220,
+   "w": 360,
+   "h": 800,
+   "title": "In Clarify all: the same menu, on the Capture in front of you",
+   "page": "captures"
+  },
+  "Capture-All.dc.html": {
+   "x": 440,
+   "y": 1220,
+   "w": 360,
+   "h": 800,
+   "title": "Merged in Clarify all: one fewer to clarify, and the same question again",
+   "page": "captures"
+  },
+  "Capture-Outcome.dc.html": {
+   "x": 880,
+   "y": 1220,
+   "w": 360,
+   "h": 800,
+   "title": "Clarified: the Outcome shows both under “Captured from 2 captures”",
+   "page": "captures"
+  },
+  "Capture-Merge-All.dc.html": {
+   "x": 0,
+   "y": 2440,
+   "w": 360,
+   "h": 800,
+   "title": "Both have a Folder and an Area, and they differ",
+   "page": "captures"
+  },
+  "Capture-Titled.dc.html": {
+   "x": 440,
+   "y": 2440,
+   "w": 360,
+   "h": 800,
+   "title": "A new title was typed: it stands first, and both texts stay as they were",
+   "page": "captures"
+  },
+  "Capture-Gone.dc.html": {
+   "x": 880,
+   "y": 2440,
+   "w": 360,
+   "h": 800,
+   "title": "Clarified on another device meanwhile: the page closes",
+   "page": "captures"
+  },
+  "Capture-Only.dc.html": {
+   "x": 1320,
+   "y": 2440,
+   "w": 360,
+   "h": 800,
+   "title": "The only Capture in the Inbox",
+   "page": "captures"
+  },
+  "Habit-Menu.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "“Merge with…” in the menu of a Habit",
+   "page": "habits"
+  },
+  "Habit-Find.dc.html": {
+   "x": 440,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "Every other Habit, newest first. Archived ones come last",
+   "page": "habits"
+  },
+  "Habit-Merge.dc.html": {
+   "x": 880,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "The usual merge of two Habits: the repeat rule, and the streak said first",
+   "page": "habits"
+  },
+  "Habit-Confirm.dc.html": {
+   "x": 1320,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "The same confirmation",
+   "page": "habits"
+  },
+  "Habit-Result.dc.html": {
+   "x": 1760,
+   "y": 0,
+   "w": 360,
+   "h": 800,
+   "title": "Merged: the Habit that stays, with the new streak",
+   "page": "habits"
+  },
+  "Habit-Paused.dc.html": {
+   "x": 0,
+   "y": 1220,
+   "w": 360,
+   "h": 800,
+   "title": "One active, one paused: Active is selected first",
+   "page": "habits"
+  },
+  "Habit-Measured.dc.html": {
+   "x": 440,
+   "y": 1220,
+   "w": 360,
+   "h": 866,
+   "title": "Done-or-not into measured: those Check-ins wait for an amount",
+   "page": "habits"
+  },
+  "Habit-Waiting.dc.html": {
+   "x": 880,
+   "y": 1220,
+   "w": 360,
+   "h": 800,
+   "title": "Merged, with Check-ins that wait for an amount",
+   "page": "habits"
+  },
+  "Habit-Units.dc.html": {
+   "x": 1320,
+   "y": 1220,
+   "w": 360,
+   "h": 866,
+   "title": "Two units: one never becomes the other",
+   "page": "habits"
+  },
+  "Habit-Anchors.dc.html": {
+   "x": 1760,
+   "y": 1220,
+   "w": 360,
+   "h": 800,
+   "title": "A circle of anchors: the one that goes is named first",
+   "page": "habits"
+  },
+  "Habit-All.dc.html": {
+   "x": 2200,
+   "y": 1220,
+   "w": 360,
+   "h": 1764,
+   "title": "Everything differs",
+   "page": "habits"
+  },
+  "Wide-Menu.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "In a row’s menu, after Labels…, and with no key of its own",
+   "page": "wide"
+  },
+  "Wide-Find.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "The picker opens beside the row. Type, ↑ ↓ and Enter",
+   "page": "wide"
+  },
+  "Wide-Merge.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "The page beside the list, where the Outcome was",
+   "page": "wide"
+  },
+  "Wide-Confirm.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "The confirmation over the window. Cancel has the keyboard first",
+   "page": "wide"
+  },
+  "Wide-Result.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Merged: the one that stays, open beside the list",
+   "page": "wide"
+  },
+  "Merge-1200.dc.html": {
+   "x": 0,
+   "y": 1320,
+   "w": 1200,
+   "h": 900,
+   "title": "1200: the sidebar and two panes",
+   "page": "wide"
+  },
+  "Merge-840.dc.html": {
+   "x": 1280,
+   "y": 1320,
+   "w": 840,
+   "h": 900,
+   "title": "840 with the sidebar folded: the list and the page",
+   "page": "wide"
+  },
+  "Merge-840-Open.dc.html": {
+   "x": 2200,
+   "y": 1320,
+   "w": 840,
+   "h": 900,
+   "title": "840 with the sidebar open: the page takes the list’s place",
+   "page": "wide"
+  },
+  "Wide-Select.dc.html": {
+   "x": 0,
+   "y": 2640,
+   "w": 1440,
+   "h": 900,
+   "title": "Three ticked: Merge is last in the bar under the list",
+   "page": "wide"
+  },
+  "Wide-Series.dc.html": {
+   "x": 1520,
+   "y": 2640,
+   "w": 1440,
+   "h": 900,
+   "title": "A selection in a wide window: the count, and the list still ticked beside it",
+   "page": "wide"
+  },
+  "Wide-Capture.dc.html": {
+   "x": 0,
+   "y": 3960,
+   "w": 1440,
+   "h": 900,
+   "title": "A Capture: the page beside the Inbox",
+   "page": "wide"
+  },
+  "Wide-Capture-Result.dc.html": {
+   "x": 1520,
+   "y": 3960,
+   "w": 1440,
+   "h": 900,
+   "title": "Back at the questions beside the Inbox, with both texts",
+   "page": "wide"
+  },
+  "Wide-Ritual.dc.html": {
+   "x": 3040,
+   "y": 3960,
+   "w": 1440,
+   "h": 900,
+   "title": "In the Weekly Review: the merged Capture, and one fewer to clarify",
+   "page": "wide"
+  },
+  "Wide-Habit.dc.html": {
+   "x": 4560,
+   "y": 3960,
+   "w": 1440,
+   "h": 900,
+   "title": "A Habit: the page beside the list",
+   "page": "wide"
+  },
+  "Small-Find.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 320,
+   "h": 740,
+   "title": "Finding the other one",
+   "page": "small"
+  },
+  "Small-Merge.dc.html": {
+   "x": 400,
+   "y": 0,
+   "w": 320,
+   "h": 1330,
+   "title": "The page: short values go one below the other when they no longer fit side by side",
+   "page": "small"
+  },
+  "Small-Confirm.dc.html": {
+   "x": 800,
+   "y": 0,
+   "w": 320,
+   "h": 740,
+   "title": "The confirmation",
+   "page": "small"
+  },
+  "Small-Select.dc.html": {
+   "x": 1200,
+   "y": 0,
+   "w": 320,
+   "h": 740,
+   "title": "The selection bar: the words go on a line of their own",
+   "page": "small"
+  },
+  "Small-Capture.dc.html": {
+   "x": 1600,
+   "y": 0,
+   "w": 320,
+   "h": 841,
+   "title": "Two texts in the card",
+   "page": "small"
+  },
+  "Small-Habit.dc.html": {
+   "x": 2000,
+   "y": 0,
+   "w": 320,
+   "h": 1155,
+   "title": "Two Habits",
+   "page": "small"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Find-All.dc.html",
+  "Find-Typed.dc.html",
+  "Merge-One.dc.html",
+  "Confirm.dc.html",
+  "Result.dc.html",
+  "Merge-Try.dc.html",
+  "Merge-Few.dc.html",
+  "Merge-All.dc.html",
+  "Find-Same.dc.html",
+  "Find-None.dc.html",
+  "Find-Only.dc.html",
+  "Merge-Nothing.dc.html",
+  "Merge-Same.dc.html",
+  "Confirm-Same.dc.html",
+  "Merge-Done.dc.html",
+  "Merge-Done-Focus.dc.html",
+  "Merge-Ties.dc.html",
+  "Merge-Focus.dc.html",
+  "Merge-Long.dc.html",
+  "Confirm-Long.dc.html",
+  "Merge-Keyboard.dc.html",
+  "Merge-Changed.dc.html",
+  "Merge-Gone.dc.html",
+  "Merge-Error.dc.html",
+  "Series-Select.dc.html",
+  "Series-First.dc.html",
+  "Series-Confirm.dc.html",
+  "Series-Second.dc.html",
+  "Series-End.dc.html",
+  "Series-Stop.dc.html",
+  "Series-One.dc.html",
+  "Capture-Menu.dc.html",
+  "Capture-Find.dc.html",
+  "Capture-Merge.dc.html",
+  "Capture-Confirm.dc.html",
+  "Capture-Result.dc.html",
+  "Capture-Inbox.dc.html",
+  "Capture-All-Menu.dc.html",
+  "Capture-All.dc.html",
+  "Capture-Outcome.dc.html",
+  "Capture-Merge-All.dc.html",
+  "Capture-Titled.dc.html",
+  "Capture-Gone.dc.html",
+  "Capture-Only.dc.html",
+  "Habit-Menu.dc.html",
+  "Habit-Find.dc.html",
+  "Habit-Merge.dc.html",
+  "Habit-Confirm.dc.html",
+  "Habit-Result.dc.html",
+  "Habit-Paused.dc.html",
+  "Habit-Measured.dc.html",
+  "Habit-Waiting.dc.html",
+  "Habit-Units.dc.html",
+  "Habit-Anchors.dc.html",
+  "Habit-All.dc.html",
+  "Wide-Menu.dc.html",
+  "Wide-Find.dc.html",
+  "Wide-Merge.dc.html",
+  "Wide-Confirm.dc.html",
+  "Wide-Result.dc.html",
+  "Merge-1200.dc.html",
+  "Merge-840.dc.html",
+  "Merge-840-Open.dc.html",
+  "Wide-Select.dc.html",
+  "Wide-Series.dc.html",
+  "Wide-Capture.dc.html",
+  "Wide-Capture-Result.dc.html",
+  "Wide-Ritual.dc.html",
+  "Wide-Habit.dc.html",
+  "Small-Find.dc.html",
+  "Small-Merge.dc.html",
+  "Small-Confirm.dc.html",
+  "Small-Select.dc.html",
+  "Small-Capture.dc.html",
+  "Small-Habit.dc.html"
+ ],
+ "notes": {
+  "phone-t0": {
+   "x": 0,
+   "y": -240,
+   "text": "Two Outcomes into one: the main flow",
+   "kind": "title1",
+   "maxW": 2560,
+   "page": "phone"
+  },
+  "phone-t1": {
+   "x": 0,
+   "y": 980,
+   "text": "Try it, and the same page with more to settle",
+   "kind": "title1",
+   "maxW": 1240,
+   "page": "phone"
+  },
+  "phone-t2": {
+   "x": 0,
+   "y": 3476,
+   "text": "Finding the other one: the rarer cases",
+   "kind": "title1",
+   "maxW": 1240,
+   "page": "phone"
+  },
+  "phone-t3": {
+   "x": 0,
+   "y": 4696,
+   "text": "The page: the rarer cases",
+   "kind": "title1",
+   "maxW": 4320,
+   "page": "phone"
+  },
+  "phone-t4": {
+   "x": 0,
+   "y": 5916,
+   "text": "When something else happens",
+   "kind": "title1",
+   "maxW": 1240,
+   "page": "phone"
+  },
+  "series-t5": {
+   "x": 0,
+   "y": -240,
+   "text": "Three into one, from a selection",
+   "kind": "title1",
+   "maxW": 2120,
+   "page": "series"
+  },
+  "series-t6": {
+   "x": 0,
+   "y": 980,
+   "text": "Stopping partway, and one selected",
+   "kind": "title1",
+   "maxW": 1240,
+   "page": "series"
+  },
+  "captures-t7": {
+   "x": 0,
+   "y": -240,
+   "text": "Two Captures into one",
+   "kind": "title1",
+   "maxW": 2560,
+   "page": "captures"
+  },
+  "captures-t8": {
+   "x": 0,
+   "y": 980,
+   "text": "In Clarify all, and afterwards",
+   "kind": "title1",
+   "maxW": 1240,
+   "page": "captures"
+  },
+  "captures-t9": {
+   "x": 0,
+   "y": 2200,
+   "text": "The rarer cases",
+   "kind": "title1",
+   "maxW": 1680,
+   "page": "captures"
+  },
+  "habits-t10": {
+   "x": 0,
+   "y": -240,
+   "text": "Two Habits into one",
+   "kind": "title1",
+   "maxW": 2120,
+   "page": "habits"
+  },
+  "habits-t11": {
+   "x": 0,
+   "y": 980,
+   "text": "The rarer cases",
+   "kind": "title1",
+   "maxW": 2560,
+   "page": "habits"
+  },
+  "wide-t12": {
+   "x": 0,
+   "y": -240,
+   "text": "Two Outcomes, at 1440",
+   "kind": "title1",
+   "maxW": 7520,
+   "page": "wide"
+  },
+  "wide-t13": {
+   "x": 0,
+   "y": 1080,
+   "text": "At 1200 and at 840",
+   "kind": "title1",
+   "maxW": 3040,
+   "page": "wide"
+  },
+  "wide-t14": {
+   "x": 0,
+   "y": 2400,
+   "text": "A selection",
+   "kind": "title1",
+   "maxW": 2960,
+   "page": "wide"
+  },
+  "wide-t15": {
+   "x": 0,
+   "y": 3720,
+   "text": "Captures and Habits",
+   "kind": "title1",
+   "maxW": 6000,
+   "page": "wide"
+  },
+  "small-t16": {
+   "x": 0,
+   "y": -240,
+   "text": "320 dp wide, with text at 130%",
+   "kind": "title1",
+   "maxW": 2320,
+   "page": "small"
+  }
+ },
+ "designSystems": [
+  {
+   "title": "Jeeves Design System",
+   "namespace": "jeeves",
+   "artifact": "https://claude.ai/code/artifact/f729e987-5974-4568-8d9d-5418b9f4c505",
+   "version": "1798795163-c4b5",
+   "copiedAt": "2027-01-02T07:26:23Z"
+  }
+ ]
+}
