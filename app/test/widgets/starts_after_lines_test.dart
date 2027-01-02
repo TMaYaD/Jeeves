@@ -149,4 +149,50 @@ void main() {
     expect(find.byKey(const Key('starts_after_line')), findsNothing);
     await leave(tester);
   });
+
+  // The Daily Planning sheet covers the screen's snack bars, so what can be
+  // done about a change has to be inside it.
+  group('a change made in the Daily Planning sheet', () {
+    setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
+    tearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+
+    Future<void> tap(WidgetTester tester, Finder finder) async {
+      await tester.tap(finder);
+      await drainRealAsync(tester);
+    }
+
+    /// Opens the sheet of "Book the van" and unticks "Get quotes".
+    Future<void> untick(WidgetTester tester) async {
+      await pumpPeek(tester, 'van');
+      await tap(tester, find.byKey(const Key('starts_after_line')));
+      await tap(tester, find.byKey(const Key('starts_after_option_quotes')));
+      await tap(tester, find.byKey(const Key('starts_after_save')));
+    }
+
+    Future<List<String>> links(WidgetTester tester) async =>
+        (await tester.runAsync(() => storedLinks(db)))!;
+
+    testWidgets('can be undone while the sheet is open', (tester) async {
+      await untick(tester);
+      expect(find.text('Book the van starts after nothing'), findsOneWidget);
+
+      await tap(tester, find.text('Undo'));
+
+      expect(await links(tester), contains('van>quotes'));
+      expect(find.byType(OutcomePeekSheet), findsOneWidget);
+      expect(find.text('Undo'), findsNothing);
+      await leave(tester);
+    });
+
+    testWidgets('can still be undone once the sheet closes', (tester) async {
+      await untick(tester);
+
+      await tap(tester, find.byIcon(Icons.close));
+      expect(find.byType(OutcomePeekSheet), findsNothing);
+      await tap(tester, find.text('Undo'));
+
+      expect(await links(tester), contains('van>quotes'));
+      await leave(tester);
+    });
+  });
 }

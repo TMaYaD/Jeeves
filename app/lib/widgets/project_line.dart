@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 
 import '../database/gtd_database.dart' show Todo;
 import '../providers/projects_provider.dart';
+import 'line_notice.dart';
 import 'project_picker_sheet.dart';
 
 const projectChangedSnackBarKey = Key('project_changed');
@@ -22,14 +23,6 @@ const projectNotSavedSnackBarKey = Key('project_not_saved');
 /// Shown when a Project write did not happen.
 const projectNotSavedMessage =
     'That change was not saved. Nothing was altered.';
-
-/// What there is to say about a change, and what can be done about it.
-typedef _Notice = ({
-  Key key,
-  String message,
-  String actionLabel,
-  VoidCallback onAction,
-});
 
 class ProjectLine extends ConsumerStatefulWidget {
   const ProjectLine({
@@ -55,7 +48,7 @@ class _ProjectLineState extends ConsumerState<ProjectLine> {
 
   /// The notice drawn under the line, and the messenger that gets it if the
   /// line goes before it is acted on.
-  _Notice? _notice;
+  LineNotice? _notice;
   ScaffoldMessengerState? _messenger;
 
   Todo get outcome => widget.outcome;
@@ -67,14 +60,14 @@ class _ProjectLineState extends ConsumerState<ProjectLine> {
     if (notice != null && messenger != null) {
       // Not during the build that is removing this line.
       WidgetsBinding.instance
-          .addPostFrameCallback((_) => _showSnackBar(messenger, notice));
+          .addPostFrameCallback((_) => showNoticeSnackBar(messenger, notice));
     }
     _focus.dispose();
     super.dispose();
   }
 
   /// Draws [notice] under the line. False if the line has gone.
-  bool _showUnderLine(_Notice notice) {
+  bool _showUnderLine(LineNotice notice) {
     if (!mounted) return false;
     _messenger?.hideCurrentSnackBar();
     setState(() => _notice = notice);
@@ -138,7 +131,7 @@ class _ProjectLineState extends ConsumerState<ProjectLine> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         row,
-        _NoticeUnderLine(
+        NoticeUnderLine(
           notice: notice,
           onAction: () {
             setState(() => _notice = null);
@@ -185,7 +178,7 @@ class _ProjectChange {
   final ScaffoldMessengerState? messenger;
 
   /// Set for a line that draws its own notices.
-  final bool Function(_Notice)? showUnderLine;
+  final bool Function(LineNotice)? showUnderLine;
 
   final NavigatorState navigator;
   final String outcomeId;
@@ -288,7 +281,7 @@ class _ProjectChange {
     required String actionLabel,
     required VoidCallback onAction,
   }) {
-    final _Notice notice = (
+    final LineNotice notice = (
       key: key,
       message: message,
       actionLabel: actionLabel,
@@ -296,44 +289,6 @@ class _ProjectChange {
     );
     if (showUnderLine?.call(notice) ?? false) return;
     final messenger = this.messenger;
-    if (messenger != null) _showSnackBar(messenger, notice);
-  }
-}
-
-void _showSnackBar(ScaffoldMessengerState messenger, _Notice notice) {
-  if (!messenger.mounted) return;
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      key: notice.key,
-      content: Text(notice.message),
-      action: SnackBarAction(
-          label: notice.actionLabel, onPressed: notice.onAction),
-    ));
-}
-
-class _NoticeUnderLine extends StatelessWidget {
-  const _NoticeUnderLine({required this.notice, required this.onAction});
-
-  final _Notice notice;
-  final VoidCallback onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      liveRegion: true,
-      child: Row(
-        key: notice.key,
-        children: [
-          Expanded(
-            child: Text(
-              notice.message,
-              style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
-            ),
-          ),
-          TextButton(onPressed: onAction, child: Text(notice.actionLabel)),
-        ],
-      ),
-    );
+    if (messenger != null) showNoticeSnackBar(messenger, notice);
   }
 }

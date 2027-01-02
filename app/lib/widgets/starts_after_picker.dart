@@ -11,6 +11,7 @@ import '../database/gtd_database.dart' show Todo;
 import '../models/intent.dart';
 import '../providers/projects_provider.dart';
 import 'anchored_picker.dart';
+import 'line_notice.dart';
 import 'project_line.dart'
     show projectNotSavedMessage, projectNotSavedSnackBarKey;
 
@@ -24,22 +25,24 @@ String joinTitles(List<String> titles) => titles.length < 2
     ? titles.join()
     : '${titles.sublist(0, titles.length - 1).join(', ')} and ${titles.last}';
 
-/// Shows [message] with one action.
+/// Shows [message] with one action: by [showUnderLine] for a line that draws its
+/// own notices, and in a snack bar otherwise, or once that line has gone.
 void sayStartsAfter(
   ScaffoldMessengerState? messenger, {
   required Key key,
   required String message,
   required String actionLabel,
   required VoidCallback onAction,
+  bool Function(LineNotice)? showUnderLine,
 }) {
-  if (messenger == null || !messenger.mounted) return;
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      key: key,
-      content: Text(message),
-      action: SnackBarAction(label: actionLabel, onPressed: onAction),
-    ));
+  final LineNotice notice = (
+    key: key,
+    message: message,
+    actionLabel: actionLabel,
+    onAction: onAction,
+  );
+  if (showUnderLine?.call(notice) ?? false) return;
+  if (messenger != null) showNoticeSnackBar(messenger, notice);
 }
 
 /// Writes one change of what [outcomeId] starts after, then says [message] with
@@ -53,6 +56,7 @@ Future<void> applyStartsAfter({
   List<String> add = const [],
   List<String> remove = const [],
   VoidCallback? choosing,
+  bool Function(LineNotice)? showUnderLine,
 }) async {
   void notSaved(VoidCallback retry) => sayStartsAfter(
         messenger,
@@ -60,6 +64,7 @@ Future<void> applyStartsAfter({
         message: projectNotSavedMessage,
         actionLabel: 'Try again',
         onAction: retry,
+        showUnderLine: showUnderLine,
       );
   Future<void> apply() => applyStartsAfter(
         actions: actions,
@@ -69,6 +74,7 @@ Future<void> applyStartsAfter({
         add: add,
         remove: remove,
         choosing: choosing,
+        showUnderLine: showUnderLine,
       );
   Future<void> undo(StartsAfterChange change) async {
     try {
@@ -90,6 +96,7 @@ Future<void> applyStartsAfter({
           message: message,
           actionLabel: 'Undo',
           onAction: () => unawaited(undo(change)),
+          showUnderLine: showUnderLine,
         );
       case LinksRefused():
         notSaved(choosing ?? () => unawaited(apply()));
@@ -112,6 +119,7 @@ Future<void> chooseStartsAfter(
   required String outcomeId,
   Rect? lineRect,
   FocusNode? lineFocus,
+  bool Function(LineNotice)? showUnderLine,
 }) {
   // Read before the first `await`: the caller may be gone by the time Undo or
   // "Try again" is tapped.
@@ -137,6 +145,7 @@ Future<void> chooseStartsAfter(
       add: choice.add,
       remove: choice.remove,
       choosing: () => unawaited(pick()),
+      showUnderLine: showUnderLine,
     );
   }
 
