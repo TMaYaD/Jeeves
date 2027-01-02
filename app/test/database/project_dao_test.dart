@@ -385,8 +385,8 @@ void main() {
   });
 
   group('reads', () {
-    test('watchProjects orders by name without case, with open counts',
-        () async {
+    test('watchProjects orders by name without case, with open and done '
+        'counts', () async {
       await project('p-2', 'village concert');
       await project('p-1', 'Zebra');
       await project('p-3', 'Allotment');
@@ -400,6 +400,57 @@ void main() {
       expect([for (final p in projects) p.project.name],
           ['Allotment', 'village concert', 'Zebra']);
       expect([for (final p in projects) p.openCount], [2, 0, 0]);
+      // The done one is counted done; the trashed one in neither.
+      expect([for (final p in projects) p.doneCount], [1, 0, 0]);
+    });
+
+    test('watchProjects counts both ways, and a trashed Outcome in neither',
+        () async {
+      await project('p-1', 'Move house');
+      await project('p-2', 'Village concert');
+      await project('p-3', 'Allotment');
+      await project('p-4', 'Zebra');
+      // Four open and fifteen done.
+      for (var i = 0; i < 4; i++) {
+        await outcome('open-$i', projectId: 'p-1');
+      }
+      for (var i = 0; i < 15; i++) {
+        await outcome('done-$i',
+            projectId: 'p-1', doneAt: encodeInstant(_ts));
+      }
+      // Only trashed ones: neither count.
+      await outcome('trashed', projectId: 'p-2', intent: 'trash');
+      // Done and trashed counts as trashed.
+      await outcome('trashed-done',
+          projectId: 'p-2', intent: 'trash', doneAt: encodeInstant(_ts));
+      // p-3 has none. An Outcome whose Project is gone adds no row.
+      await outcome('orphan', projectId: 'gone');
+
+      final projects = await db.projectDao.watchProjects().first;
+
+      expect([for (final p in projects) p.project.name],
+          ['Allotment', 'Move house', 'Village concert', 'Zebra']);
+      expect([for (final p in projects) (p.openCount, p.doneCount)],
+          [(0, 0), (4, 15), (0, 0), (0, 0)]);
+    });
+
+    test('watchProjects emits the new counts when an Outcome is completed',
+        () async {
+      await project('p-1', 'Move house');
+      await outcome('o-1', projectId: 'p-1');
+      await outcome('o-2', projectId: 'p-1');
+
+      final emissions = <(int, int)>[];
+      final subscription = db.projectDao.watchProjects().listen((rows) =>
+          emissions.add((rows.single.openCount, rows.single.doneCount)));
+      addTearDown(subscription.cancel);
+      await pumpEventQueue();
+
+      await (db.update(db.todos)..where((t) => t.id.equals('o-1')))
+          .write(TodosCompanion(doneAt: Value(encodeInstant(_ts))));
+      await pumpEventQueue();
+
+      expect(emissions, [(2, 0), (1, 1)]);
     });
 
     test('watchProjectOutcomes sorts Outcomes into the four groups', () async {

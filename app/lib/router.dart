@@ -20,6 +20,7 @@ import 'screens/next/next_screen.dart';
 import 'screens/folder/folder_screen.dart';
 import 'screens/periodic_review/periodic_review_screen.dart';
 import 'screens/project/project_screen.dart';
+import 'screens/projects/projects_screen.dart';
 import 'screens/place_management/place_management_screen.dart';
 import 'screens/place_page/place_page_screen.dart';
 import 'screens/planning/focus_session_planning_screen.dart';
@@ -216,6 +217,12 @@ final appRouter = GoRouter(
           path: '/sublists/:id',
           builder: (context, state) =>
               SublistScreen(sublistTagId: state.pathParameters['id']!),
+        ),
+        // Every Project on one tab (#1333). The Project's own page stays
+        // outside the shell, pushed over this tab.
+        GoRoute(
+          path: '/projects',
+          builder: (context, state) => const ProjectsScreen(),
         ),
         GoRoute(
           path: '/habits',

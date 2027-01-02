@@ -326,4 +326,14 @@ void main() {
         .toSet();
     expect(top, containsAll({'/task/:id', '/projects/:id'}));
   });
+
+  test('/projects is a tab inside the ShellRoute (issue #1333)', () {
+    // The Projects tab is a drawer destination, so it renders inside the
+    // AppShell; the Project's own page stays at the top level, pushed over it.
+    final shell =
+        appRouter.configuration.routes.whereType<ShellRoute>().single;
+    final paths = shell.routes.whereType<GoRoute>().map((r) => r.path).toSet();
+    expect(paths, contains('/projects'));
+    expect(paths, isNot(contains('/projects/:id')));
+  });
 }

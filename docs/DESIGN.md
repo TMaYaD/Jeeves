@@ -169,6 +169,7 @@ different meaning uses a different glyph.
 *   **`Icons.inbox_outlined`** — the **Inbox as a destination**: drawer nav,
     empty states, and "Captured from" provenance. An action and the place it
     delivers to must not share a glyph.
+*   **`Icons.account_tree_outlined`** — a **Project**, everywhere; never the Folder glyph.
 *   **`Icons.filter_alt_outlined` / `Icons.filter_alt`** — the **filter**
     sidebar's pinned title-bar slot: outlined with no filter set, filled while
     one is.
@@ -622,6 +623,7 @@ Paths are under `app/lib/`; DPR means Daily Planning and ES means Evening Shutdo
 | Places — `screens/place_page/place_page_screen.dart` | Place name, Outcome or Habit, and a marker: "On Next", "Elsewhere" or "Habit"; a "Near each other" line over a group of two or more | Grouped by the Places that are near each other; inside a group, the Places in name order, then the pins, each under its own name | Open detail; long-press multi-selects |
 | Location-unknown line — [`location_unknown_line.dart`](../app/lib/widgets/location_unknown_line.dart) | One calm line from a pool, drawn once, and "Allow location" only where the permission is refused | Above the Next list, only when an Outcome on Next has a Place | Ask again, or open the app's settings where the OS will not ask |
 | Next all-hidden empty state — [`next_empty_state.dart`](../app/lib/screens/next/next_empty_state.dart) | Jeeves pair from a pool, drawn once; Time and Places links | Replaces Next's empty state only when Next has Outcomes and time or place hides every one | Go to the time page or the place page |
+| Projects tab — `screens/projects/projects_screen.dart` | Name and counts | Flat rows, or placeholder rows while loading; empty: a Jeeves line from a pool, the ways that work now, and "Go to Next" | A tap opens the Project |
 | Habit list and detail — `screens/habits/habits_screen.dart` | Title, Place, anchor, state; notes, Check-in, Repeat, Area, Labels, Place, energy, estimate | Detail beside the list from 840 px; theme colours | Edit in place; sheets with Done/Cancel; pause, archive, restore |
 | Check-in calendar — `screens/habits/habit_calendar_screen.dart` | Month of day marks (done, partial, missed, not due, paused, away, before the Habit); "5 of 8", "2×", repeat-changed flag; legend | Round marks by shape, never colour; missed is never red; one painter for month, year and strip; phone layout on every width | Title opens the year; a day opens the day sheet: add, change, remove at once with no confirmation or undo |
 | Add to an existing Outcome — `widgets/capture_note_draft_screen.dart` | Title, notes draft | Full page | Save; Save anyway when the notes changed elsewhere; Link only (n-m) |
