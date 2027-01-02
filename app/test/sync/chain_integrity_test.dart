@@ -26,6 +26,7 @@ import 'package:jeeves/providers/sync_status_provider.dart';
 import 'package:jeeves/sync/alarm_resolution.dart';
 import 'package:jeeves/sync/chain_verifier.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
+import 'package:jeeves/sync/control_payload.dart';
 import 'package:jeeves/sync/domain_projector.dart';
 import 'package:jeeves/sync/enrolment_state.dart';
 import 'package:jeeves/sync/envelope.dart';
@@ -4021,6 +4022,537 @@ void main() {
         isNotNull,
         reason: 'a scan that did not examine the row does not clear its '
             'marker',
+      );
+    });
+
+    // --- A held change whose place in the chain is already taken (#1134) ---
+
+    /// Leaves the change after the hole answered for and marked for release,
+    /// with the release itself killed by a storage fault.
+    Future<void> takeUpstreamWithoutReleasing() async {
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      // The first write of the marker is the decision's; the second is the
+      // scan's.
+      seams.failUpdateOf('quarantined_ops', 'release_started_at', occurrence: 2);
+      await expectLater(
+        a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream),
+        throwsA(isA<SqliteException>()),
+      );
+      final row = (await a.client.quarantined()).single;
+      expect(row.releaseStartedAt, isNotNull);
+      expect(row.resolution, AlarmResolution.tookUpstream.code);
+      expect(
+        await a.client.acceptedChainHoles(authorMemberId: peer.memberId),
+        hasLength(1),
+      );
+    }
+
+    /// A held change and a second change the same author signed for the same
+    /// position. They write different fields: on a shared one the later write
+    /// would hide a change merged that should not have been.
+    ///
+    /// The change before them never arrives, so the first of the two is held.
+    Future<({Uint8List withheld, Uint8List held, Uint8List rival})>
+        holdOneOfTwoClaimants() async {
+      final first = await _op(workspace, peer, 'one');
+      final withheld = await _op(workspace, peer, 'two');
+      final held = await _op(workspace, peer, 'held',
+          field: 'held_only', advance: false);
+      final rival = await _op(workspace, peer, 'rival', advance: false);
+      final appended = await peerSession.postOps(
+        workspace.workspaceId,
+        [first, withheld, held],
+      );
+      workspace.server.omitSeqs.add(appended[1].seq);
+      await a.sync();
+      return (withheld: withheld, held: held, rival: rival);
+    }
+
+    /// Pulls [rival] into the log beside the change the accepted hole was
+    /// recorded from, as a client did before it refused a contesting change
+    /// (#1116). Devices already in that state still have to be finished with.
+    ///
+    /// The refusal reads the change the hole names, so the hole names none for
+    /// the length of the pull.
+    Future<void> syncWithRivalLogged(Uint8List rival) async {
+      final holes = a.database.acceptedChainHoles;
+      // The hole in front of the held change is the latest one.
+      final hole = (await a.database.select(holes).get()).reduce((x, y) =>
+          x.firstMissingAuthorSeq > y.firstMissingAuthorSeq ? x : y);
+      Future<void> nameRow(int rowId) => (a.database.update(holes)
+            ..where((row) => row.firstMissingAuthorSeq
+                .equals(hole.firstMissingAuthorSeq)))
+          .write(AcceptedChainHolesCompanion(
+            definingQuarantineOpRowId: Value(rowId),
+          ));
+      await nameRow(-1);
+      workspace.server.injectUnchecked(workspace.workspaceId, rival);
+      await a.sync();
+      await nameRow(hole.definingQuarantineOpRowId);
+    }
+
+    test('a change taken upstream whose position another change took is '
+        'finished with, and the accusation settles', () async {
+      final ops = await holdOneOfTwoClaimants();
+      await takeUpstreamWithoutReleasing();
+
+      await syncWithRivalLogged(ops.rival);
+
+      final row = (await a.client.quarantined()).single;
+      expect(row.releaseStartedAt, isNull);
+      expect(row.releasedAt, isNotNull);
+      expect(row.resolution, AlarmResolution.tookUpstream.code);
+      expect(row.envelope, ops.held);
+      final logged = await a.loggedOps();
+      final atPosition = logged.singleWhere(
+          (op) => op.authorSeq == firstPeerContentAuthorSeq + 2);
+      expect(atPosition.envelope, ops.rival);
+      expect(atPosition.appliedAt, isNotNull);
+      expect(logged.where((op) => sameBytes(op.envelope, ops.held)), isEmpty);
+      expect(await _doc(a, workspace), {'step': 'rival'});
+
+      final alarms = await a.alarmsByKind();
+      final gap = alarms[IntegrityAlarmKind.authorChainGap.code]!;
+      expect(gap.resolvedAt, isNotNull);
+      expect(gap.resolution, AlarmResolution.tookUpstream.code);
+      final fork = alarms[IntegrityAlarmKind.authorChainFork.code]!;
+      expect(fork.resolvedAt, isNull);
+      expect(fork.occurrenceCount, 1);
+      expect(fork.quarantineOpRowId, row.id);
+
+      // Nothing is left to release, so a further pull runs no release scan.
+      seams.chainScan.hold = Completer<void>()..complete();
+      await a.sync();
+      expect(seams.chainScan.reached.isCompleted, isFalse);
+      expect(
+        (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!
+            .occurrenceCount,
+        1,
+      );
+
+      await a.client.rebuildFromOpLog();
+      expect(await _doc(a, workspace), {'step': 'rival'});
+    });
+
+    test('the accusation over a dropped change stands when another take '
+        'upstream finishes in the same pull', () async {
+      final first = await _todoOp(workspace, peer, _todoId('one'), 'one');
+      final withheld = await _todoOp(workspace, peer, _todoId('two'), 'two');
+      final third = await _todoOp(workspace, peer, _todoId('three'), 'three');
+      final appended = await peerSession.postOps(
+        workspace.workspaceId,
+        [first, withheld, third],
+      );
+      workspace.server.omitSeqs.add(appended[1].seq);
+      await a.sync();
+
+      // An earlier take upstream whose projection failed: still owed.
+      final original = a.client.projector!;
+      a.client.projector = _FailingOnceProjector(original);
+      await expectLater(
+        a.client.resolveAlarm(
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!.id,
+          AlarmResolution.tookUpstream,
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      final alsoWithheld = await _op(workspace, peer, 'two more');
+      final held = await _op(workspace, peer, 'held',
+          field: 'held_only', advance: false);
+      final rival = await _op(workspace, peer, 'rival', advance: false);
+      final later = await peerSession.postOps(
+        workspace.workspaceId,
+        [alsoWithheld, held],
+      );
+      workspace.server.omitSeqs.add(later[0].seq);
+      a.client.projector = _FailingOnceProjector(original);
+      await expectLater(a.sync(), throwsA(isA<StateError>()));
+      a.client.projector = original;
+
+      seams.failUpdateOf('quarantined_ops', 'release_started_at', occurrence: 2);
+      await expectLater(
+        a.client.resolveAlarm(
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!.id,
+          AlarmResolution.tookUpstream,
+        ),
+        throwsA(isA<SqliteException>()),
+      );
+      Future<QuarantineRow> rowHolding(Uint8List envelope) async =>
+          (await a.client.quarantined())
+              .singleWhere((r) => sameBytes(r.envelope, envelope));
+      expect((await rowHolding(third)).resolutionProjectedAt, isNull);
+      expect((await rowHolding(held)).releaseStartedAt, isNotNull);
+
+      await syncWithRivalLogged(rival);
+
+      final dropped = await rowHolding(held);
+      expect(dropped.releasedAt, isNotNull);
+      expect((await rowHolding(third)).resolutionProjectedAt, isNotNull);
+      expect(await _todoTitles(a), ['one', 'three']);
+      final alarms = await a.alarmsByKind();
+      expect(
+        alarms[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt,
+        isNotNull,
+      );
+      final fork = alarms[IntegrityAlarmKind.authorChainFork.code]!;
+      expect(fork.resolvedAt, isNull);
+      expect(fork.quarantineOpRowId, dropped.id);
+
+      await a.sync();
+      expect(
+        (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!
+            .resolvedAt,
+        isNull,
+      );
+
+      // Only the User closes it, and then it holds no later accusation open.
+      await a.client.resolveAlarm(fork.id, AlarmResolution.rejectedPermanently);
+      expect(
+        (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!
+            .resolvedAt,
+        isNotNull,
+      );
+      expect(
+        (await rowHolding(held)).resolution,
+        AlarmResolution.rejectedPermanently.code,
+      );
+    });
+
+    test('a change taken upstream that was served again is finished with',
+        () async {
+      await withholdTheMiddleChange();
+      final held = (await a.client.quarantined()).single;
+      await takeUpstreamWithoutReleasing();
+
+      await a.client.resetCursorForReplay();
+      await a.sync();
+
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => r.id == held.id);
+      expect(row.releaseStartedAt, isNull);
+      expect(row.releasedAt, isNotNull);
+      final logged = (await a.loggedOps()).singleWhere(
+          (op) => op.authorSeq == firstPeerContentAuthorSeq + 2);
+      expect(logged.envelope, held.envelope);
+      expect(logged.appliedAt, isNotNull);
+      final alarms = await a.alarmsByKind();
+      expect(
+        alarms[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt,
+        isNotNull,
+      );
+      expect(alarms[IntegrityAlarmKind.authorChainFork.code], isNull);
+      expect(await _doc(a, workspace), {'step': 'three'});
+    });
+
+    test('a change the User has not answered for stays held when another '
+        'change took its position', () async {
+      final ops = await holdOneOfTwoClaimants();
+      final held = (await a.client.quarantined()).single;
+      // The hole was accepted and the release marked, with no answer on the
+      // row itself.
+      await (a.database.update(a.database.quarantinedOps)
+            ..where((row) => row.id.equals(held.id)))
+          .write(QuarantinedOpsCompanion(
+        releaseStartedAt: Value(workspace.clock.asDateTime),
+      ));
+      await a.database.into(a.database.acceptedChainHoles).insert(
+            AcceptedChainHolesCompanion.insert(
+              workspaceId: workspace.workspaceId,
+              authorMemberId: peer.memberId,
+              firstMissingAuthorSeq: firstPeerContentAuthorSeq + 1,
+              lastMissingAuthorSeq: firstPeerContentAuthorSeq + 1,
+              lastMissingEnvelopeHash: envelopeHash(ops.withheld),
+              definingQuarantineOpRowId: held.id,
+              decidedAt: workspace.clock.asDateTime,
+            ),
+          );
+
+      await syncWithRivalLogged(ops.rival);
+
+      final row = (await a.client.quarantined()).single;
+      expect(row.releaseStartedAt, isNull);
+      expect(row.releasedAt, isNull);
+      expect(row.resolution, isNull);
+      expect(await _doc(a, workspace), {'step': 'rival'});
+      final alarms = await a.alarmsByKind();
+      final gap = alarms[IntegrityAlarmKind.authorChainGap.code]!;
+      expect(gap.resolvedAt, isNull);
+      expect(
+        alarms[IntegrityAlarmKind.authorChainFork.code]!.resolvedAt,
+        isNull,
+      );
+
+      // The held change conflicts with the log, so answering the gap neither
+      // merges nor decides it.
+      await a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
+      final answered = (await a.client.quarantined()).single;
+      expect(answered.releasedAt, isNull);
+      expect(answered.resolution, isNull);
+      expect(await _doc(a, workspace), {'step': 'rival'});
+      expect(
+        (await a.loggedOps()).where((op) => sameBytes(op.envelope, ops.held)),
+        isEmpty,
+      );
+      final after = await a.alarmsByKind();
+      expect(after[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt, isNull);
+      final fork = after[IntegrityAlarmKind.authorChainFork.code]!;
+      expect(fork.resolvedAt, isNull);
+
+      await a.client.resolveAlarm(fork.id, AlarmResolution.rejectedPermanently);
+      final closed = await a.alarmsByKind();
+      expect(
+        closed[IntegrityAlarmKind.authorChainFork.code]!.resolvedAt,
+        isNotNull,
+      );
+      expect(
+        closed[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt,
+        isNotNull,
+      );
+      expect(await _doc(a, workspace), {'step': 'rival'});
+    });
+
+    /// Holds a change for a position a prune attested other bytes for, with
+    /// the change before it still missing.
+    Future<({Uint8List withheld, Uint8List held})> holdAChangeAPruneDisputes()
+        async {
+      final first = await _op(workspace, peer, 'one');
+      final withheld = await _op(workspace, peer, 'two');
+      final held =
+          await _op(workspace, peer, 'held', field: 'held_only');
+      final appended = await peerSession.postOps(
+        workspace.workspaceId,
+        [first, withheld],
+      );
+      workspace.server.omitSeqs.add(appended[1].seq);
+      // A prune attests the position of the change to be held, with other bytes.
+      await workspace.b.client.capturePrune(PrunePayload(
+        compactionOpId: const Uuid().v4(),
+        targets: [
+          PruneTarget(
+            seq: appended[1].seq + 1,
+            authorMemberId: peer.memberId,
+            authorSeq: firstPeerContentAuthorSeq + 2,
+            envelopeHash: Uint8List(32),
+          ),
+        ],
+      ));
+      final authored = await workspace.b.client.authoredEnvelopes();
+      workspace.server
+          .injectUnchecked(workspace.workspaceId, authored.last);
+      await a.sync();
+      workspace.server.injectUnchecked(workspace.workspaceId, held);
+      await a.sync();
+      return (withheld: withheld, held: held);
+    }
+
+    test('a held change a prune attested other bytes for is finished with, and '
+        'the divergence is accused', () async {
+      final held = (await holdAChangeAPruneDisputes()).held;
+
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      // The answer cannot apply the change, so the accusation stands until the
+      // next pull.
+      await expectLater(
+        a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream),
+        throwsA(anything),
+      );
+      await a.sync();
+
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, held));
+      expect(row.releaseStartedAt, isNull);
+      expect(row.releasedAt, isNotNull);
+      expect(
+        (await a.loggedOps()).where((op) => sameBytes(op.envelope, held)),
+        isEmpty,
+      );
+      expect(await _doc(a, workspace), isNot(containsPair('held_only', 'held')));
+      final alarms = await a.alarmsByKind();
+      final settled = alarms[IntegrityAlarmKind.authorChainGap.code]!;
+      expect(settled.resolvedAt, isNotNull);
+      expect(settled.resolution, AlarmResolution.tookUpstream.code);
+      final divergence =
+          alarms[IntegrityAlarmKind.pruneAttestationDivergence.code]!;
+      expect(divergence.resolvedAt, isNull);
+      expect(divergence.occurrenceCount, 1);
+      expect(divergence.quarantineOpRowId, row.id);
+      expect(alarms[IntegrityAlarmKind.authorChainFork.code], isNull);
+      expect((await a.client.health()).clean, isFalse);
+    });
+
+    test('a gap answer does not merge an unanswered change a prune attested '
+        'other bytes for', () async {
+      final ops = await holdAChangeAPruneDisputes();
+      final held = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, ops.held));
+      // The hole was accepted and the release marked, with no answer on the
+      // row itself.
+      await (a.database.update(a.database.quarantinedOps)
+            ..where((row) => row.id.equals(held.id)))
+          .write(QuarantinedOpsCompanion(
+        releaseStartedAt: Value(workspace.clock.asDateTime),
+      ));
+      await a.database.into(a.database.acceptedChainHoles).insert(
+            AcceptedChainHolesCompanion.insert(
+              workspaceId: workspace.workspaceId,
+              authorMemberId: peer.memberId,
+              firstMissingAuthorSeq: firstPeerContentAuthorSeq + 1,
+              lastMissingAuthorSeq: firstPeerContentAuthorSeq + 1,
+              lastMissingEnvelopeHash: envelopeHash(ops.withheld),
+              definingQuarantineOpRowId: held.id,
+              decidedAt: workspace.clock.asDateTime,
+            ),
+          );
+      await a.sync();
+
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      expect(gap.resolvedAt, isNull);
+      await a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream);
+
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => r.id == held.id);
+      expect(row.releasedAt, isNotNull);
+      expect(row.resolution, AlarmResolution.tookUpstream.code);
+      expect(
+        (await a.loggedOps()).where((op) => sameBytes(op.envelope, ops.held)),
+        isEmpty,
+      );
+      expect(await _doc(a, workspace), isNot(containsPair('held_only', 'held')));
+      final alarms = await a.alarmsByKind();
+      expect(
+        alarms[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt,
+        isNotNull,
+      );
+      expect(
+        alarms[IntegrityAlarmKind.pruneAttestationDivergence.code]!.resolvedAt,
+        isNull,
+      );
+    });
+
+    test('a change taken upstream that a refused prune carried the chain past '
+        'stays owed', () async {
+      // A participant writes content and may not prune.
+      final member = await AuthorFixture.create(
+        seed: Uint8List.fromList(List<int>.generate(32, (index) => index + 17)),
+      );
+      final session =
+          await workspace.enrolFixture(member, role: roleParticipant);
+      await a.sync();
+      final first = await _op(workspace, member, 'one');
+      final withheld = await _op(workspace, member, 'two');
+      final held =
+          await _op(workspace, member, 'held', field: 'held_only');
+      final next =
+          await _op(workspace, member, 'next', field: 'next_only');
+      final appended = await session.postOps(
+        workspace.workspaceId,
+        [first, withheld, held, next],
+      );
+      workspace.server.omitSeqs.add(appended[1].seq);
+      await a.sync();
+
+      final gap =
+          (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!;
+      seams.failUpdateOf('quarantined_ops', 'release_started_at', occurrence: 2);
+      await expectLater(
+        a.client.resolveAlarm(gap.id, AlarmResolution.tookUpstream),
+        throwsA(isA<SqliteException>()),
+      );
+
+      // The prune attests the held change, so the change after it is released
+      // while the prune is judged. The prune is then refused, and what it
+      // attested is not stored.
+      final prune = await member.nextEnvelope(
+        workspace.workspaceId,
+        opClass: opClassPrune,
+        payload: PrunePayload(
+          compactionOpId: const Uuid().v4(),
+          targets: [
+            PruneTarget(
+              seq: appended[2].seq,
+              authorMemberId: member.memberId,
+              authorSeq: firstPeerContentAuthorSeq + 2,
+              envelopeHash: envelopeHash(held),
+            ),
+          ],
+        ).encode(),
+      );
+      workspace.server.injectUnchecked(workspace.workspaceId, prune);
+      await a.sync();
+
+      expect(
+        (await a.loggedOps()).where((op) => sameBytes(op.envelope, next)),
+        hasLength(1),
+      );
+      expect(await a.client.prunedAttestations(), isEmpty);
+
+      // Nothing accounts for the held change, so it is not finished with.
+      await a.sync();
+      final row = (await a.client.quarantined())
+          .singleWhere((r) => sameBytes(r.envelope, held));
+      expect(row.releasedAt, isNull);
+      expect(row.releaseStartedAt, isNotNull);
+      expect(row.resolution, AlarmResolution.tookUpstream.code);
+      expect(
+        (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!
+            .resolvedAt,
+        isNull,
+      );
+    });
+
+    test('the accusation over a dropped change that had been merged before '
+        'also waits for the User', () async {
+      final ops = await holdOneOfTwoClaimants();
+      await takeUpstreamWithoutReleasing();
+      // An earlier build merged a held change without logging it and recorded
+      // that on the row.
+      final held = (await a.client.quarantined()).single;
+      await (a.database.update(a.database.quarantinedOps)
+            ..where((row) => row.id.equals(held.id)))
+          .write(QuarantinedOpsCompanion(
+        resolutionProjectedAt: Value(workspace.clock.asDateTime),
+      ));
+      await syncWithRivalLogged(ops.rival);
+
+      // A later take upstream for the same author settles.
+      peer.nextAuthorSeq = firstPeerContentAuthorSeq + 3;
+      peer.lastEnvelopeHash = envelopeHash(ops.rival);
+      final lost = await _op(workspace, peer, 'lost');
+      final after = await _op(workspace, peer, 'after');
+      final later = await peerSession.postOps(
+        workspace.workspaceId,
+        [lost, after],
+      );
+      workspace.server.omitSeqs.add(later[0].seq);
+      await a.sync();
+      await a.client.resolveAlarm(
+        (await a.alarmsByKind())[IntegrityAlarmKind.authorChainGap.code]!.id,
+        AlarmResolution.tookUpstream,
+      );
+
+      final alarms = await a.alarmsByKind();
+      expect(
+        alarms[IntegrityAlarmKind.authorChainGap.code]!.resolvedAt,
+        isNotNull,
+      );
+      final fork = alarms[IntegrityAlarmKind.authorChainFork.code]!;
+      expect(fork.resolvedAt, isNull);
+
+      await a.client.resolveAlarm(fork.id, AlarmResolution.rejectedPermanently);
+      expect(
+        (await a.alarmsByKind())[IntegrityAlarmKind.authorChainFork.code]!
+            .resolvedAt,
+        isNotNull,
+      );
+      expect(
+        (await a.client.quarantined())
+            .singleWhere((r) => r.id == held.id)
+            .resolution,
+        AlarmResolution.rejectedPermanently.code,
       );
     });
 

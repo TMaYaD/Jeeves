@@ -2333,6 +2333,7 @@ class SyncClient {
       _chainSuccessorReplayRetryRequired = false;
       for (final author in await _authorsWithInterruptedChainReplay()) {
         affected.addAll(await _releaseChainSuccessors(author));
+        await _closeUnreleasableReplays(author);
       }
     }
     // A verdict-changing event (a resolved control fork, a late control op, a
@@ -3941,11 +3942,109 @@ class SyncClient {
         .write(const QuarantinedOpsCompanion(releaseStartedAt: Value(null)));
   }
 
+  /// Finish with the marked rows that can no longer be released: those at or
+  /// below the effective chain head. The head never moves back, so the scan,
+  /// which looks only just past it, never looks at them again (#1134).
+  ///
+  /// Only a row whose position a logged change or a stored attestation accounts
+  /// for is finished with. A prune being judged can carry the scan, and so the
+  /// log, past a position, and then be refused with its attestations unstored.
+  /// A row there keeps its marker, so what it owes stays accused.
+  ///
+  /// A row carrying *take upstream* is also stamped released. Unmarked but not
+  /// released, the recovery later in the same pull would merge it without
+  /// writing it to the log. Released, it is merged only if the log holds its
+  /// bytes. A row with no answer only loses the marker: it stays held, and the
+  /// User can still answer for it.
+  ///
+  /// Where the log holds other bytes at the row's position, the author signed
+  /// two changes for it, and `author_chain_fork` names the one left out. Where
+  /// it holds none and a prune attested other bytes there,
+  /// `prune_attestation_divergence` names it.
+  ///
+  /// Not part of [_releaseChainSuccessors]: a scan can run while a prune is
+  /// still being judged ([_provisionalPrune]), which raises the effective head
+  /// and can yet be refused. The pull tail judges none.
+  Future<void> _closeUnreleasableReplays(String authorMemberId) async {
+    // One transaction over the head, the rows and the writes: a decision
+    // commits its hole and its marker together, so the head read here counts
+    // that hole. Attested positions can carry it over the row at once.
+    await _db.transaction(() async {
+      final head = await effectiveChainHeadSeq(authorMemberId);
+      final rows = await (_db.select(_db.quarantinedOps)
+            ..where((row) =>
+                row.workspaceId.equals(workspaceId) &
+                row.authorMemberId.equals(authorMemberId) &
+                row.releasedAt.isNull() &
+                row.releaseStartedAt.isNotNull() &
+                row.authorSeq.isSmallerOrEqualValue(head)))
+          .get();
+      if (rows.isEmpty) return;
+      var releasedAny = false;
+      final finished = <(QuarantineRow, StoredChainOp?)>[];
+      for (final row in rows) {
+        final stored = await _storedAtAuthorSeq(authorMemberId, row.authorSeq!);
+        if (stored == null && await _attestedAt(row) == null) continue;
+        finished.add((row, stored));
+        final answered = row.resolution == AlarmResolution.tookUpstream.code;
+        releasedAny |= answered;
+        await (_db.update(_db.quarantinedOps)..where((r) => r.id.equals(row.id)))
+            .write(QuarantinedOpsCompanion(
+          releaseStartedAt: const Value(null),
+          releasedAt: answered ? Value(_now()) : const Value.absent(),
+        ));
+      }
+      if (releasedAny) await _settleAuthorAlarms(authorMemberId, _now());
+      for (final (row, stored) in finished) {
+        if (stored == null) {
+          if (await _attestedOtherwise(row)) {
+            await _accuseAttestedOtherwise(row);
+          }
+          continue;
+        }
+        if (sameBytes(stored.envelope, row.envelope)) continue;
+        await _raiseAlarm(
+          IntegrityAlarmKind.authorChainFork,
+          authorMemberId: authorMemberId,
+          detail: 'author_seq ${row.authorSeq} is taken by a second change the '
+              'author signed, so the held change can no longer be released',
+          quarantineOpRowId: row.id,
+        );
+      }
+    });
+  }
+
+  /// Whether a verified prune attested other bytes than the held [row] at its
+  /// position.
+  Future<bool> _attestedOtherwise(QuarantineRow row) async {
+    final attested = await _attestedAt(row);
+    return attested != null &&
+        !sameBytes(attested, envelopeHash(row.envelope));
+  }
+
+  /// The envelope hash a prune attested at the held [row]'s position, or null.
+  Future<Uint8List?> _attestedAt(QuarantineRow row) async {
+    final author = row.authorMemberId!;
+    return (await _attestedPositions(
+      author,
+      head: await _chainHead(author),
+    )).attested[row.authorSeq];
+  }
+
+  Future<void> _accuseAttestedOtherwise(QuarantineRow row) => _raiseAlarm(
+        IntegrityAlarmKind.pruneAttestationDivergence,
+        authorMemberId: row.authorMemberId,
+        detail: 'the held change at author_seq ${row.authorSeq} is not '
+            'the one a verified prune attested there',
+        quarantineOpRowId: row.id,
+      );
+
   /// Whether any row is mid-interrupted-replay — the restart-safe half of the
   /// chain-successor re-arm, counterpart to [_hasOpsAwaitingEpoch].
   ///
   /// A row released to a claimant by a rolled-back replay reads
-  /// `released_at IS NULL AND release_started_at IS NOT NULL`. A standing fork
+  /// `released_at IS NULL AND release_started_at IS NOT NULL`, until it is
+  /// released or its position is taken ([_closeUnreleasableReplays]). A standing fork
   /// never carries `release_started_at`, so this stays false for it and the
   /// re-arm reintroduces none of the churn AC-4 forbids. The `LIMIT 1` gates a
   /// pull that interrupted nothing out of the scan entirely.
@@ -6202,16 +6301,17 @@ class SyncClient {
   /// refusal the User can undo by restoring the Grant, so it is re-asked
   /// rather than taken as recorded.
   ///
-  /// **A released change the log does not hold is finished too.** The release
-  /// put the change through the ordinary receive path, and the log is where
-  /// that path writes it; a change that is not there was refused at the slot it
-  /// would have taken, and the receive path said so under its own name
-  /// ([IntegrityAlarmKind.authorChainSlotCollision]). Such a change can never
+  /// **A released change the log does not hold is finished too.** Either the
+  /// release put the change through the ordinary receive path and it was
+  /// refused at the slot it would have taken, under its own name
+  /// ([IntegrityAlarmKind.authorChainSlotCollision]), or the log gave its
+  /// position to other bytes before the release reached it, and
+  /// [_closeUnreleasableReplays] released it. Such a change can never
   /// reach the domain store — the held-change path refuses to merge what the
   /// log does not hold, because a rebuild from the log would not reproduce it
   /// — so no projection is owed for it, and the accusation the decision was
-  /// holding open must not wait for one that cannot happen. The slot-collision
-  /// alarm stands in its own right.
+  /// holding open must not wait for one that cannot happen. The alarm that
+  /// names why stands in its own right.
   ///
   /// A change that is **still held** and not in the log is not finished: the
   /// release is still owed, and until it is made the change may yet reach the
@@ -6493,7 +6593,9 @@ class SyncClient {
   /// **A held change just past the head that does not follow the log is not
   /// part of this answer.** The bridge stops before recording anything, and the
   /// held change is neither merged nor answered: `author_chain_fork` is raised
-  /// and both alarms stand until the User rejects it.
+  /// and both alarms stand until the User rejects it. A change at or below the
+  /// head that the log holds nothing for, and a prune attested other bytes for,
+  /// leaves nothing to reject, so it is finished with, unmerged.
   ///
   /// **The decision waits for a release scan that is already running.** The
   /// scan refuses to run twice for one author and returns nothing when it
@@ -6797,9 +6899,26 @@ class SyncClient {
         // answered row is not asked about again.
         var waitingForRelease = false;
         for (final row in held) {
-          if (row.authorSeq != head + 1 || row.resolution != null) continue;
+          final position = row.authorSeq;
+          if (position == null || position > head + 1) continue;
+          if (row.resolution != null) continue;
           final header = await _admissibleHeader(row);
           if (header == null) continue;
+          if (position <= head) {
+            // A change that contests a logged one is left to the merge, which
+            // holds it. Where the log holds nothing and a prune attested other
+            // bytes there is nothing to reject, so the answer finishes with it
+            // here, unmerged.
+            if (await _storedAtAuthorSeq(authorMemberId, position) == null &&
+                await _attestedOtherwise(row) &&
+                (eligibleRowIds?.contains(row.id) ?? true)) {
+              await _db.transaction(() async {
+                await _markReleased(row.id);
+                await _accuseAttestedOtherwise(row);
+              });
+            }
+            continue;
+          }
           final verdict = await _chainVerdictFor(header, row.envelope);
           if (!verdict.isRefusal) {
             waitingForRelease = true;
@@ -7144,7 +7263,9 @@ class SyncClient {
         IntegrityAlarmKind.authorChainFork,
         author,
       );
-      if (fork != null) {
+      // A fork over a dropped change is the only notice of it, so it waits
+      // for the User, whichever pull or answer is settling.
+      if (fork != null && (await _droppedChanges(author)).isEmpty) {
         await _settleWhenNothingUndecided(
           alarm: fork,
           kind: IntegrityAlarmKind.authorChainFork,
@@ -7156,6 +7277,27 @@ class SyncClient {
         );
       }
     });
+  }
+
+  /// The changes of [author] taken upstream that were released while the log
+  /// holds another change at their position, and that the User has not yet
+  /// refused. Rejecting the fork is what refuses them. One that was merged
+  /// without being logged counts: a rebuild no longer replays it.
+  Future<List<QuarantineRow>> _droppedChanges(String? author) async {
+    if (author == null) return const [];
+    final rows = await (_db.select(_db.quarantinedOps)
+          ..where((row) =>
+              row.workspaceId.equals(workspaceId) &
+              row.authorMemberId.equals(author) &
+              row.resolution.equals(AlarmResolution.tookUpstream.code) &
+              row.releasedAt.isNotNull()))
+        .get();
+    return [
+      for (final row in rows)
+        if (await _storedAtAuthorSeq(author, row.authorSeq!) case final stored?
+            when !sameBytes(stored.envelope, row.envelope))
+          row,
+    ];
   }
 
   /// Keep this device's own writes: mark them unsent again, so the next flush
@@ -7346,7 +7488,11 @@ class SyncClient {
       }
       // The snapshot is taken inside the transaction, so the rows it stamps and
       // the rows the settlement asks about are the same rows.
-      final covered = await _rowsCoveredByAlarm(current, kind);
+      final covered = [
+        ...await _rowsCoveredByAlarm(current, kind),
+        if (kind == IntegrityAlarmKind.authorChainFork)
+          ...await _droppedChanges(current.authorMemberId),
+      ];
       for (final row in covered) {
         await (_db.update(_db.quarantinedOps)
               ..where((r) => r.id.equals(row.id)))
