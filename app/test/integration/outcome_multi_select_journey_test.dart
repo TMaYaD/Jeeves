@@ -25,6 +25,7 @@ import 'package:jeeves/screens/trash/trash_screen.dart';
 import 'package:jeeves/screens/waiting_for/waiting_for_screen.dart';
 import 'package:jeeves/sync/collection_codecs.dart';
 import 'package:jeeves/widgets/dotted_add_button.dart';
+import 'package:jeeves/widgets/outcome_multi_select.dart';
 import 'package:jeeves/widgets/tag_text.dart';
 import 'package:jeeves/sync/domain_op_capture.dart';
 
@@ -167,9 +168,15 @@ void main() {
     // Set Project.
     await tester.tap(find.text('Folder'));
     await _settle(tester);
-    // The picker says "folder"; no visible copy of the old word is left.
-    expect(find.textContaining(RegExp('project', caseSensitive: false)),
-        findsNothing);
+    // The picker says "folder". "Project" is now its own action on the bar, so
+    // that button is the only place the word may show.
+    final projectText =
+        find.textContaining(RegExp('project', caseSensitive: false));
+    expect(projectText, findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(OutcomeSelectionBar), matching: projectText),
+        findsOneWidget);
     await tester.tap(find.text('Garden'));
     await _settle(tester);
     expect(await tagIdsOf(tester, 'o1'), {'proj'});
