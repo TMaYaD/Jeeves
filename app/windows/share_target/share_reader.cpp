@@ -12,11 +12,10 @@
 
 #include "share_reader.h"
 
-#include <algorithm>
 #include <cwchar>
-#include <cwctype>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace share_target {
@@ -26,12 +25,15 @@ namespace transfer = winrt::Windows::ApplicationModel::DataTransfer;
 namespace storage = winrt::Windows::Storage;
 namespace streams = winrt::Windows::Storage::Streams;
 
-// A value of nothing but spaces was not shared.
+// What Dart's `String.trim()` removes. The app takes a value of nothing else as
+// empty, so it must not be queued as though it held something.
+constexpr std::wstring_view kBlank =
+    L"\t\n\v\f\r \u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+    L"\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF";
+
+// A value of nothing but blanks was not shared.
 std::optional<std::wstring> NonBlank(std::wstring_view value) {
-  const bool blank = std::all_of(value.begin(), value.end(), [](wchar_t c) {
-    return std::iswspace(c) != 0;
-  });
-  if (blank) {
+  if (value.find_first_not_of(kBlank) == std::wstring_view::npos) {
     return std::nullopt;
   }
   return std::wstring(value);
@@ -79,7 +81,8 @@ std::vector<uint8_t> ReadBytes(
   }
 }
 
-// The first shared file that is an image, or else the shared bitmap.
+// The first shared file that is an image, or else the shared bitmap. An image
+// of no bytes counts as absent.
 std::optional<SharedImage> ReadImage(const transfer::DataPackageView& view) {
   if (view.Contains(transfer::StandardDataFormats::StorageItems())) {
     if (const auto entries = view.GetStorageItemsAsync().get()) {
@@ -93,7 +96,10 @@ std::optional<SharedImage> ReadImage(const transfer::DataPackageView& view) {
           continue;
         }
         if (const auto stream = file.OpenReadAsync().get()) {
-          return SharedImage{ReadBytes(stream), std::wstring(type)};
+          std::vector<uint8_t> bytes = ReadBytes(stream);
+          if (!bytes.empty()) {
+            return SharedImage{std::move(bytes), std::wstring(type)};
+          }
         }
       }
     }
@@ -101,8 +107,11 @@ std::optional<SharedImage> ReadImage(const transfer::DataPackageView& view) {
   if (view.Contains(transfer::StandardDataFormats::Bitmap())) {
     if (const auto bitmap = view.GetBitmapAsync().get()) {
       if (const auto stream = bitmap.OpenReadAsync().get()) {
-        return SharedImage{ReadBytes(stream),
-                           std::wstring(stream.ContentType())};
+        std::vector<uint8_t> bytes = ReadBytes(stream);
+        if (!bytes.empty()) {
+          return SharedImage{std::move(bytes),
+                             std::wstring(stream.ContentType())};
+        }
       }
     }
   }

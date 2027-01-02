@@ -265,6 +265,12 @@ int CheckCases() {
     transfer::DataPackage package;
     ExpectRefused("nothing", package);
   }
+  {
+    // Blanks to the app, which would make no Capture of them.
+    transfer::DataPackage package;
+    package.SetText(L" \r\n\u0085\u00A0\u3000\uFEFF");
+    ExpectRefused("blank-text", package);
+  }
   const std::string image = ImageBytes();
   const QueuedImage png = {image, L"png", L"image/png"};
   {
@@ -300,6 +306,33 @@ int CheckCases() {
     transfer::DataPackage package;
     SetFiles(package, {NewFile(sent, L"notes.txt", "Not an image")});
     ExpectRefused("only-a-text-file", package);
+  }
+  {
+    const fs::path sent = NewFolder("only-an-empty-image-sent");
+    transfer::DataPackage package;
+    SetFiles(package, {NewFile(sent, L"empty.png", "")});
+    ExpectRefused("only-an-empty-image", package);
+  }
+  {
+    transfer::DataPackage package;
+    SetBitmap(package, "");
+    ExpectRefused("empty-bitmap", package);
+  }
+  {
+    const fs::path sent = NewFolder("png-after-empty-image-sent");
+    transfer::DataPackage package;
+    SetFiles(package, {NewFile(sent, L"empty.png", ""),
+                       NewFile(sent, L"photo.png", image)});
+    ExpectQueued("png-after-empty-image", package, std::nullopt, std::nullopt,
+                 png);
+  }
+  {
+    const fs::path sent = NewFolder("text-with-empty-image-sent");
+    transfer::DataPackage package;
+    package.SetText(L"Look at this");
+    SetFiles(package, {NewFile(sent, L"empty.png", "")});
+    ExpectQueued("text-with-empty-image", package, L"Look at this",
+                 std::nullopt);
   }
 
   if (failures > 0) {
