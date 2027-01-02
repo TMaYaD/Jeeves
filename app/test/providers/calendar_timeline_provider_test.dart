@@ -7,6 +7,7 @@ import 'package:jeeves/providers/clock_provider.dart';
 import 'package:jeeves/services/calendar/calendar_types.dart';
 import 'package:jeeves/services/calendar/in_memory_calendar_source.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 /// A fixed morning, so the day the provider reads is exact.
 final _now = DateTime(2030, 3, 15, 9, 0);
@@ -47,6 +48,19 @@ class _ControlledCalendarSource implements CalendarSource {
   void completeRead(int index, List<String> ids) {
     pendingReads[index].complete(
         CalendarReading.events([for (final id in ids) _event(id)]));
+  }
+}
+
+/// A preference store that holds every write until the test releases it.
+class _SlowWriteStore extends InMemorySharedPreferencesStore {
+  _SlowWriteStore() : super.empty();
+
+  final Completer<void> release = Completer<void>();
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    await release.future;
+    return super.setValue(valueType, key, value);
   }
 }
 
@@ -224,6 +238,36 @@ void main() {
 
       final nextContainer = containerWithSource(InMemoryCalendarSource());
       expect(await nextContainer.read(calendarOfferProvider.future), isFalse);
+    });
+
+    test('a screen that closes while the dismissal is being saved leaves it '
+        'saved', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = _SlowWriteStore();
+      SharedPreferencesStorePlatform.instance = store;
+      final container = ProviderContainer(overrides: [
+        calendarSourceProvider.overrideWithValue(InMemoryCalendarSource()),
+        clockProvider.overrideWithValue(() => _now),
+      ]);
+      addTearDown(container.dispose);
+      var screen = container.listen(calendarOfferProvider, (_, _) {});
+      expect(await container.read(calendarOfferProvider.future), isTrue);
+
+      final dismissal =
+          container.read(calendarOfferProvider.notifier).dismiss();
+      screen.close();
+      await container.pump();
+      // Opened again while the write is still pending.
+      screen = container.listen(calendarOfferProvider, (_, _) {});
+      expect(await container.read(calendarOfferProvider.future), isFalse);
+      screen.close();
+      await container.pump();
+
+      store.release.complete();
+      await dismissal;
+
+      screen = container.listen(calendarOfferProvider, (_, _) {});
+      expect(await container.read(calendarOfferProvider.future), isFalse);
     });
 
     test('turning the switch on clears a stored dismissal', () async {

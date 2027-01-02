@@ -230,6 +230,9 @@ class CalendarOfferNotifier extends AsyncNotifier<bool> {
   Future<void> dismiss() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(kCalendarOfferDismissedKey, true);
+    // The screen can close while the write is pending. The next offer reads the
+    // saved flag.
+    if (!ref.mounted) return;
     state = const AsyncData(false);
   }
 }
