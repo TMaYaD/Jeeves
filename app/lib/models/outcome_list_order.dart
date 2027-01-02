@@ -4,6 +4,11 @@
 /// due date first, with the Outcomes that carry none last. Outcomes that tie
 /// keep the order the list already had, so a list ordered by creation date
 /// stays ordered that way inside a Priority (issue #1313).
+///
+/// Next, a Folder's page, Time, Places and Waiting For then keep each
+/// Project's Outcomes together under its name, where the first of them
+/// stands, before the Outcomes with no Project (issue #1342). That grouping
+/// is `groupedByProject` in `project_groups.dart`.
 library;
 
 import 'package:collection/collection.dart';
