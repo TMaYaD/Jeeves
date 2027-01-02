@@ -405,7 +405,8 @@ class SyncHostService implements SyncHost, OutboxDrainer, HeldClockReader {
   /// the link's clock as its tombstone, and that clock names the device that
   /// made the *link* — so keying on it would record the change under another
   /// author's member id, and a link made before this device enrolled would be
-  /// skipped as "node-stamped" and never authored at all.
+  /// skipped as "node-stamped" and never authored at all. The same holds for a
+  /// moved link, whose fields keep the clock the link was chosen at.
   Future<void> _recordUnauthored(
     Change change,
     String changeId,
@@ -827,6 +828,10 @@ class SyncHostService implements SyncHost, OutboxDrainer, HeldClockReader {
   /// so a field written again since, or a change an account has already claimed,
   /// is left alone. The value, the wall time and the counter do not change, so
   /// nothing is projected.
+  ///
+  /// A moved link's fields keep the clock the link was chosen at: the clock
+  /// handed back is the change's stamp, which no field carries, so only the
+  /// record goes.
   ///
   /// A removal re-asserted at an earlier clock keeps that clock whole. The
   /// removal and the link it removes are two views of one clock, and the
