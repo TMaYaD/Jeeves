@@ -1212,6 +1212,25 @@ void main() {
       expect(await linkCount(a), 1);
       expect(await pageOf(a, vanId), isNot(contains('starts_after')));
     });
+
+    test('a loop typed while the app was closed is refused', () async {
+      final (:a, b: _, house: _) = await linked();
+      await a.device.host!.detach(a.plugin.id);
+      final van = await pageOf(a, vanId);
+      final edited = van.replaceFirst(
+          '\n---\n', '\nstarts_after:\n  - $_outcomeId\n---\n');
+      for (final path in await a.folder.listMarkdownFiles('Outcomes')) {
+        if (await a.folder.read(path) == van) {
+          await a.folder.writeAtomically(path, edited);
+        }
+      }
+      a.device.wall.advance(5000);
+
+      final relaunched = await _relaunch(a.device, a.directory);
+
+      expect(await linkCount(relaunched), 1);
+      expect(await pageOf(relaunched, vanId), isNot(contains('starts_after')));
+    });
   });
 
   group('Projects', () {

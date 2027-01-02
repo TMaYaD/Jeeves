@@ -255,6 +255,11 @@ class VaultPlugin implements SyncPlugin {
   /// Every start: read what is in the folder, then write every page that is
   /// missing or differs from merged state. This is the first upload too.
   Future<void> _fullPass() async {
+    // The links the app already holds come first: a link typed into a page is
+    // checked against them, and a page that has not changed is not read.
+    await for (final change in _host.snapshot()) {
+      if (change.collection == outcomeStartsAfterCollection) _register(change);
+    }
     final fromFolder = await _scanAll();
     final keys = <VaultPageKey>{...fromFolder};
     await for (final change in _host.snapshot()) {
