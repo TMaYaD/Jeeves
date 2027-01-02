@@ -31,19 +31,26 @@ class ProjectsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final projects = ref.watch(projectsProvider);
-    return projects.when(
-      loading: () => const ProjectsLoading(),
-      error: (error, stackTrace) {
-        // The detail is not user-facing copy: it goes to the console.
-        debugPrint('The Projects read failed: $error\n$stackTrace');
-        return const ErrorSurface();
-      },
-      data: (listed) => listed.isEmpty
-          ? const ProjectsEmptyState()
-          : ListView.builder(
-              itemCount: listed.length,
-              itemBuilder: (context, index) => ProjectRow(entry: listed[index]),
-            ),
+    return SafeArea(
+      // The shell's title bar owns the top of the body. The bottom belongs to
+      // the system navigation bar: the last row of the list, and the button
+      // at the foot of the empty tab, clear it.
+      top: false,
+      child: projects.when(
+        loading: () => const ProjectsLoading(),
+        error: (error, stackTrace) {
+          // The detail is not user-facing copy: it goes to the console.
+          debugPrint('The Projects read failed: $error\n$stackTrace');
+          return const ErrorSurface();
+        },
+        data: (listed) => listed.isEmpty
+            ? const ProjectsEmptyState()
+            : ListView.builder(
+                itemCount: listed.length,
+                itemBuilder: (context, index) =>
+                    ProjectRow(entry: listed[index]),
+              ),
+      ),
     );
   }
 }
@@ -80,32 +87,41 @@ class ProjectRow extends StatelessWidget {
               padding:
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                // The chevron is centred on the height of the row.
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  // In line with the first line of the name, which may wrap.
-                  const Padding(
-                    padding: EdgeInsets.only(top: 2),
-                    child: Icon(Icons.account_tree_outlined,
-                        size: 20, color: Color(0xFF6B7280)),
-                  ),
-                  const SizedBox(width: 12),
+                  // The name and its counts, with the Project glyph in line
+                  // with the first line of the name, which may wrap.
                   Expanded(
-                    child: Column(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          project.name,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            color: Color(0xFF1F2937),
-                          ),
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Icon(Icons.account_tree_outlined,
+                              size: 20, color: Color(0xFF6B7280)),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          counts,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Color(0xFF6B7280),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                project.name,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  color: Color(0xFF1F2937),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                counts,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: Color(0xFF6B7280),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -193,7 +209,7 @@ class _Block extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: const Color(0xFFF3F4F6),
+        color: const Color(0xFFE5E7EB),
         borderRadius: BorderRadius.circular(4),
       ),
     );

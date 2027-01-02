@@ -49,9 +49,14 @@ void main() {
     Stream<List<ProjectWithCounts>> projects, {
     Size size = const Size(390, 1600),
     double textScale = 1,
+    double bottomInset = 0,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
+    if (bottomInset > 0) {
+      // The system navigation bar takes this many pixels off the bottom.
+      tester.view.padding = FakeViewPadding(bottom: bottomInset);
+    }
     addTearDown(tester.view.reset);
     final router = GoRouter(
       initialLocation: '/projects',
@@ -226,7 +231,7 @@ void main() {
       (tester) async {
     const long =
         'Renovate the cottage kitchen and the bathroom and the roof and the '
-        'boiler and the garden wall';
+        'boiler and the garden wall again!';
     await pump(
       tester,
       Stream.value([_project('long', long, open: 12, done: 34)]),
@@ -262,5 +267,84 @@ void main() {
 
     expect(tester.getRect(find.text('Go to Next')).bottom,
         greaterThan(1200 - 64));
+  });
+
+  testWidgets('Go to Next clears the system navigation bar', (tester) async {
+    await pump(tester, Stream.value(const <ProjectWithCounts>[]),
+        size: const Size(360, 780), bottomInset: 48);
+
+    // The bar takes the bottom 48 pixels: the button is above it, not under.
+    expect(tester.getRect(find.text('Go to Next')).bottom,
+        lessThanOrEqualTo(780 - 48));
+  });
+
+  testWidgets('Go to Next clears the bar when the tab is scrolled to the end',
+      (tester) async {
+    await pump(tester, Stream.value(const <ProjectWithCounts>[]),
+        size: const Size(360, 420), bottomInset: 48);
+
+    await tester.drag(
+        find.byKey(ProjectsEmptyState.surfaceKey), const Offset(0, -600));
+    await tester.pumpAndSettle();
+
+    expect(tester.getRect(find.text('Go to Next')).bottom,
+        lessThanOrEqualTo(420 - 48));
+  });
+
+  testWidgets('the glyph and Jeeves\'s line sit in the middle of the tab',
+      (tester) async {
+    await pump(tester, Stream.value(const <ProjectWithCounts>[]),
+        size: const Size(360, 780));
+
+    final surface = tester.getRect(find.byKey(ProjectsEmptyState.surfaceKey));
+    final glyph = tester.getRect(find.byKey(ProjectsEmptyState.glyphKey));
+    final sentence = tester
+        .getRect(find.text('One begins when an Outcome needs a next step.'));
+    final ways = tester.getRect(find.text('How to begin one'));
+
+    // The glyph is not at the top of the tab: the room above it and the room
+    // below the sentence are about the same.
+    final above = glyph.top - surface.top;
+    final below = ways.top - sentence.bottom;
+    expect(above, greaterThan(60));
+    expect(below, closeTo(above, 40));
+  });
+
+  testWidgets('the chevron is centred on the row', (tester) async {
+    const long =
+        'Renovate the cottage kitchen and the bathroom and the roof and the '
+        'boiler and the garden wall again!';
+    await pump(
+      tester,
+      Stream.value([_project('long', long, open: 12, done: 34)]),
+      size: const Size(320, 800),
+      textScale: 1.3,
+    );
+
+    final row = tester.getRect(find.byKey(const Key('project_row_long')));
+    final chevron = tester.getRect(find.byIcon(Icons.chevron_right));
+
+    expect(chevron.center.dy, closeTo(row.center.dy, 2));
+    // The Project glyph stays in line with the first line of the name.
+    final glyph =
+        tester.getRect(find.byIcon(Icons.account_tree_outlined).first);
+    final name = tester.getRect(find.text(long));
+    expect(glyph.top, closeTo(name.top + 2, 1));
+  });
+
+  testWidgets('the loading blocks are the grey of the design', (tester) async {
+    await pump(
+      tester,
+      Stream.fromFuture(Completer<List<ProjectWithCounts>>().future),
+    );
+
+    final block = tester.widget<Container>(find
+        .descendant(
+          of: find.byKey(ProjectsLoading.surfaceKey),
+          matching: find.byType(Container),
+        )
+        .first);
+    final decoration = block.decoration! as BoxDecoration;
+    expect(decoration.color, const Color(0xFFE5E7EB));
   });
 }
