@@ -111,6 +111,14 @@ class BatchPlacement {
 
   /// The Project this change made, if it made one.
   final String? madeProjectId;
+
+  BatchPlacement withChanges(List<ProjectPlacement> changes) => BatchPlacement(
+        status: status,
+        changes: changes,
+        projectId: projectId,
+        outcomeCount: outcomeCount,
+        madeProjectId: madeProjectId,
+      );
 }
 
 /// One chosen Outcome, as the Project sheet for several speaks of it.

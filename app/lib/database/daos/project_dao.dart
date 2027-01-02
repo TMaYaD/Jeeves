@@ -372,9 +372,13 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
   /// Puts back everything [change] wrote, as one change, by the rule of
   /// [undoPlacement].
   Future<void> undoBatchPlacement(BatchPlacement change) async {
+    final held = [
+      for (final placement in change.changes)
+        (placement, await _heldClocks(placement)),
+    ];
     await attachedDatabase.capturing(() async {
-      for (final placement in change.changes) {
-        await _restore(placement, null);
+      for (final (placement, clocks) in held) {
+        await _restore(placement, clocks);
       }
       await _removeIfEmpty(change.madeProjectId);
     });
@@ -426,11 +430,20 @@ class ProjectDao extends DatabaseAccessor<GtdDatabase> with _$ProjectDaoMixin {
         result.change.stamped(scope?.stampOf(todosCollection, outcomeId)));
   }
 
+  /// [_writing] for several Outcomes: each part of the result is stamped.
   Future<BatchPlacement> _writingBatch(
       Future<BatchPlacement> Function() body) async {
-    final result = await attachedDatabase.capturing(body);
-    if (result.status == BatchPlacementStatus.written) _notify();
-    return result;
+    CaptureScope? scope;
+    final result = await attachedDatabase.capturing(() {
+      scope = attachedDatabase.opCapture.currentScope;
+      return body();
+    });
+    if (result.status != BatchPlacementStatus.written) return result;
+    _notify();
+    return result.withChanges([
+      for (final change in result.changes)
+        change.stamped(scope?.stampOf(todosCollection, change.outcomeId)),
+    ]);
   }
 
   void _notify() {
